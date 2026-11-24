@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView,
+  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextInputProps,
 } from 'react-native';
 
@@ -15,8 +15,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return <KeyboardAvoidingView style={[styles.page, { backgroundColor: c.page }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
       <View style={[styles.panel, { backgroundColor: c.panel, borderColor: c.border }]}>
-        <View style={[styles.logoMark, { backgroundColor: c.soft }]}><Text style={[styles.logoGlyph, { color: c.primary }]}>J</Text></View>
-        <Text style={[styles.brand, { color: c.text }]}>JARVIS</Text>
+        <Image source={require('../../../assets/images/jarvis-logo.png')} style={styles.logoImage} resizeMode="contain" />
         <Text style={[styles.heading, { color: c.text }]}>{title}</Text>
         <Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text>
         <View style={styles.content}>{children}</View>
@@ -87,9 +86,7 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
   panel: { width: '100%', maxWidth: 460, borderWidth: 1, borderRadius: 28, paddingHorizontal: 26, paddingVertical: 30 },
-  logoMark: { width: 48, height: 48, borderRadius: 16, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  logoGlyph: { fontSize: 27, fontWeight: '800' },
-  brand: { textAlign: 'center', fontSize: 11, letterSpacing: 3, fontWeight: '800', marginBottom: 20 },
+  logoImage: { width: 76, height: 76, alignSelf: 'center', marginBottom: 22 },
   heading: { fontSize: 28, fontWeight: '700', textAlign: 'center', letterSpacing: -0.5 },
   subtitle: { fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 8, marginBottom: 26 },
   content: { gap: 16 },
