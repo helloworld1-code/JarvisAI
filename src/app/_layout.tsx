@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, Linking, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';\nimport { useStableColorScheme } from '@/components/auth/auth-ui';
 
 async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
   try {
@@ -28,7 +28,7 @@ async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
 }
 
 export default function RootLayout() {
-  const scheme = useColorScheme();
+  const scheme = useStableColorScheme();
   const segments = useSegments();
   const [sessionReady, setSessionReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
