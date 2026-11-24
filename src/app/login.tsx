@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Linking, Text, View, useColorScheme } from 'react-native';
+import { Text, View, useColorScheme } from 'react-native';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthDivider, SocialButtons, AuthMessage } from '@/components/auth/auth-ui';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
