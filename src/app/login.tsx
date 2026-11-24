@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Text, View, useColorScheme } from 'react-native';
+import { Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthDivider, SocialButtons, AuthMessage } from '@/components/auth/auth-ui';
+import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthDivider, SocialButtons, AuthMessage, useStableColorScheme } from '@/components/auth/auth-ui';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
 export default function LoginScreen() {
@@ -12,7 +12,7 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
 
   const submit = async () => {
     setError('');
