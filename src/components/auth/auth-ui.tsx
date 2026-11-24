@@ -66,7 +66,7 @@ export function AuthDivider({ label }: { label: string }) {
   return <View style={styles.dividerRow}><View style={[styles.divider, { backgroundColor: c.border }]} /><Text style={[styles.dividerText, { color: c.muted }]}>{label}</Text><View style={[styles.divider, { backgroundColor: c.border }]} /></View>;
 }
 
-export function SocialButtons() {
+export function SocialButtons({ onGooglePress, googleLoading = false }: { onGooglePress: () => void; googleLoading?: boolean }) {
   const dark = useColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.socialWrap}>
