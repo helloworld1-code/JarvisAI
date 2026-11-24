@@ -26,3 +26,10 @@ if (Platform.OS !== 'web') {
     else supabase.auth.stopAutoRefresh();
   });
 }
+
+export async function ensureProfile(userId: string) {
+  const { error } = await supabase
+    .from('profiles')
+    .upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw error;
+}
