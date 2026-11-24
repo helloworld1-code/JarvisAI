@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Text, View, useColorScheme } from 'react-native';
-import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthMessage } from '@/components/auth/auth-ui';
+import { Text, View } from 'react-native';
+import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthMessage, useStableColorScheme } from '@/components/auth/auth-ui';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 export default function RegisterScreen() {
@@ -11,7 +11,7 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
 
   const submit = async () => {
     setError(''); setSuccess('');
