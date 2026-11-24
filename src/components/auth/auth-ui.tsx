@@ -4,7 +4,14 @@ import {
   StyleSheet, Text, TextInput, View, useColorScheme, type TextInputProps,
 } from 'react-native';
 
-export function useStableColorScheme() {\n  const scheme = useColorScheme();\n  const [mounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return mounted ? scheme : 'light';\n}\n\nconst palette = {
+export function useStableColorScheme() {
+  const scheme = useColorScheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? scheme : 'light';
+}
+
+const palette = {
   light: { page: '#F4F6FB', panel: '#FFFFFF', text: '#171923', muted: '#74798A', border: '#E1E5EF', field: '#FFFFFF', primary: '#4169E8', soft: '#EEF2FF', danger: '#C43D4D' },
   dark: { page: '#000000', panel: '#191B23', text: '#F4F5FA', muted: '#A6AABD', border: '#343846', field: '#20232D', primary: '#8298FF', soft: '#272E49', danger: '#FF8793' },
 };
