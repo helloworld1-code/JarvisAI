@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextInputProps,
 } from 'react-native';
 
-const palette = {
+export function useStableColorScheme() {\n  const scheme = useColorScheme();\n  const [mounted, setMounted] = useState(false);\n  useEffect(() => setMounted(true), []);\n  return mounted ? scheme : 'light';\n}\n\nconst palette = {
   light: { page: '#F4F6FB', panel: '#FFFFFF', text: '#171923', muted: '#74798A', border: '#E1E5EF', field: '#FFFFFF', primary: '#4169E8', soft: '#EEF2FF', danger: '#C43D4D' },
   dark: { page: '#000000', panel: '#191B23', text: '#F4F5FA', muted: '#A6AABD', border: '#343846', field: '#20232D', primary: '#8298FF', soft: '#272E49', danger: '#FF8793' },
 };
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <KeyboardAvoidingView style={[styles.page, { backgroundColor: c.page }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -25,7 +25,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
 }
 
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.fieldWrap}>
     <Text style={[styles.label, { color: c.text }]}>{label}</Text>
@@ -35,7 +35,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 
 export function PasswordField({ label, ...props }: TextInputProps & { label: string }) {
   const [visible, setVisible] = useState(false);
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.fieldWrap}>
     <Text style={[styles.label, { color: c.text }]}>{label}</Text>
@@ -47,7 +47,7 @@ export function PasswordField({ label, ...props }: TextInputProps & { label: str
 }
 
 export function PrimaryButton({ title, onPress, loading = false, disabled = false }: { title: string; onPress: () => void; loading?: boolean; disabled?: boolean }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <Pressable onPress={onPress} disabled={disabled || loading} style={({ pressed }) => [styles.primary, { backgroundColor: c.primary, opacity: disabled ? 0.55 : pressed ? 0.85 : 1 }]}>
     {loading ? <ActivityIndicator color={dark ? '#11131A' : '#FFFFFF'} /> : <Text style={[styles.primaryText, { color: dark ? '#11131A' : '#FFFFFF' }]}>{title}</Text>}
@@ -55,18 +55,18 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
 }
 
 export function AuthLink({ children, onPress }: { children: ReactNode; onPress: () => void }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   return <Pressable onPress={onPress} hitSlop={8}><Text style={{ color: palette[dark ? 'dark' : 'light'].primary, fontSize: 14, fontWeight: '700' }}>{children}</Text></Pressable>;
 }
 
 export function AuthDivider({ label }: { label: string }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.dividerRow}><View style={[styles.divider, { backgroundColor: c.border }]} /><Text style={[styles.dividerText, { color: c.muted }]}>{label}</Text><View style={[styles.divider, { backgroundColor: c.border }]} /></View>;
 }
 
 export function SocialButtons({ onGooglePress, googleLoading = false }: { onGooglePress: () => void; googleLoading?: boolean }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.socialWrap}>
     <Pressable onPress={onGooglePress} disabled={googleLoading} style={[styles.socialButton, { borderColor: c.border, backgroundColor: c.field, opacity: googleLoading ? 0.65 : 1 }]}>
@@ -77,7 +77,7 @@ export function SocialButtons({ onGooglePress, googleLoading = false }: { onGoog
 }
 
 export function AuthMessage({ children, error = false }: { children: ReactNode; error?: boolean }) {
-  const dark = useColorScheme() === 'dark';
+  const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <Text style={{ color: error ? c.danger : c.muted, fontSize: 13, lineHeight: 19 }}>{children}</Text>;
 }
