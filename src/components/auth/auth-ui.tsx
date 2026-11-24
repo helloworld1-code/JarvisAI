@@ -70,7 +70,9 @@ export function SocialButtons({ onGooglePress, googleLoading = false }: { onGoog
   const dark = useColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.socialWrap}>
-    <View style={[styles.socialButton, { borderColor: c.border, backgroundColor: c.field }]}><Text style={[styles.socialText, { color: c.text }]}>G  Continue with Google</Text></View>
+    <Pressable onPress={onGooglePress} disabled={googleLoading} style={[styles.socialButton, { borderColor: c.border, backgroundColor: c.field, opacity: googleLoading ? 0.65 : 1 }]}>
+      {googleLoading ? <ActivityIndicator color={c.primary} /> : <Text style={[styles.socialText, { color: c.text }]}>G  Continue with Google</Text>}
+    </Pressable>
     <View style={[styles.socialButton, { borderColor: c.border, backgroundColor: c.field, opacity: 0.45 }]}><Text style={[styles.socialText, { color: c.text }]}>Apple  (Not configured)</Text></View>
   </View>;
 }
