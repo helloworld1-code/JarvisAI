@@ -40,11 +40,17 @@ export default function LoginScreen() {
       if (result.type === 'success') {
         const callback = new URL(result.url);
         const params = new URLSearchParams(callback.hash.replace(/^#/, ''));
-        const accessToken = params.get('access_token') ?? callback.searchParams.get('access_token');
-        const refreshToken = params.get('refresh_token') ?? callback.searchParams.get('refresh_token');
-        if (!accessToken || !refreshToken) throw new Error('Google sign-in did not return a valid session.');
-        const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-        if (sessionError) throw sessionError;
+        const code = callback.searchParams.get('code');
+        if (code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) throw exchangeError;
+        } else {
+          const accessToken = params.get('access_token') ?? callback.searchParams.get('access_token');
+          const refreshToken = params.get('refresh_token') ?? callback.searchParams.get('refresh_token');
+          if (!accessToken || !refreshToken) throw new Error('Google sign-in did not return an authorization code or valid session tokens.');
+          const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+          if (sessionError) throw sessionError;
+        }
         router.replace('/');
       } else if (result.type === 'cancel' || result.type === 'dismiss') {
         setError('Google sign-in was cancelled.');
