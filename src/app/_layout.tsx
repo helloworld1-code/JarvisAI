@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { supabase } from '@/lib/supabase';\nimport { useStableColorScheme } from '@/components/auth/auth-ui';
+import { supabase } from '@/lib/supabase';
+import { useStableColorScheme } from '@/components/auth/auth-ui';
 
 async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
   try {
