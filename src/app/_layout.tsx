@@ -4,7 +4,7 @@ import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { supabase } from '@/lib/supabase';
 
-async function handleAuthUrl(url: string) {
+async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
   try {
     const parsed = new URL(url);
     const params = new URLSearchParams(parsed.search);
@@ -14,9 +14,11 @@ async function handleAuthUrl(url: string) {
     const refreshToken = hash.get('refresh_token') ?? params.get('refresh_token');
 
     if (tokenHash) {
+      enterRecoveryMode();
       await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
       router.replace('/reset-password');
     } else if (accessToken && refreshToken) {
+      enterRecoveryMode();
       await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
       router.replace('/reset-password');
     }
@@ -49,8 +51,8 @@ export default function RootLayout() {
       }
       setSessionReady(true);
     });
-    Linking.getInitialURL().then((url) => { if (url) void handleAuthUrl(url); });
-    const linkSubscription = Linking.addEventListener('url', ({ url }) => { void handleAuthUrl(url); });
+    Linking.getInitialURL().then((url) => { if (url) void handleAuthUrl(url, () => setRecoveryMode(true)); });
+    const linkSubscription = Linking.addEventListener('url', ({ url }) => { void handleAuthUrl(url, () => setRecoveryMode(true)); });
     return () => {
       alive = false;
       listener.subscription.unsubscribe();
