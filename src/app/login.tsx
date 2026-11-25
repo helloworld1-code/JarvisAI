@@ -6,6 +6,11 @@ import * as WebBrowser from 'expo-web-browser';
 import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthDivider, SocialButtons, AuthMessage, useStableColorScheme } from '@/components/auth/auth-ui';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
+function passwordSetupRequired(user: { identities?: Array<{ provider: string }> | null } | null) {
+  const providers = user?.identities?.map((identity) => identity.provider) ?? [];
+  return providers.includes('google') && !providers.includes('email');
+}
+
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,10 +23,15 @@ export default function LoginScreen() {
     setError('');
     if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
     setLoading(true);
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setLoading(false);
-    if (signInError) setError(signInError.message);
-    else router.replace('/');
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (signInError) throw signInError;
+      router.replace('/');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to sign in.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const signInWithGoogle = async () => {
@@ -51,7 +61,10 @@ export default function LoginScreen() {
           const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
           if (sessionError) throw sessionError;
         }
-        router.replace('/');
+
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        router.replace(passwordSetupRequired(userData.user) ? '/set-password' : '/');
       } else if (result.type === 'cancel' || result.type === 'dismiss') {
         setError('Google sign-in was cancelled.');
       }
