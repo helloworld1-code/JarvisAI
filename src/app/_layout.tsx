@@ -4,32 +4,26 @@ import { Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { supabase } from '@/lib/supabase';
 import { useStableColorScheme } from '@/components/auth/auth-ui';
-
-function passwordSetupRequired(user: { identities?: Array<{ provider: string }> | null } | null) {
-  const providers = user?.identities?.map((identity) => identity.provider) ?? [];
-  return providers.includes('google') && !providers.includes('email');
-}
+import { completeAuthCallback, requiresGooglePasswordSetup } from '@/lib/auth-callback';
 
 async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
   try {
     const parsed = new URL(url);
-    const params = new URLSearchParams(parsed.search);
-    const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-    const tokenHash = params.get('token_hash') ?? hash.get('token_hash');
-    const accessToken = hash.get('access_token') ?? params.get('access_token');
-    const refreshToken = hash.get('refresh_token') ?? params.get('refresh_token');
+    const hasAuthPayload =
+      parsed.searchParams.has('code') ||
+      parsed.searchParams.has('token_hash') ||
+      parsed.hash.includes('access_token=');
+    if (!hasAuthPayload) return;
 
-    if (tokenHash) {
+    const { user, isRecovery } = await completeAuthCallback(url);
+    if (isRecovery) {
       enterRecoveryMode();
-      await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
       router.replace('/reset-password');
-    } else if (accessToken && refreshToken) {
-      enterRecoveryMode();
-      await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-      router.replace('/reset-password');
+    } else {
+      router.replace(requiresGooglePasswordSetup(user) ? '/set-password' : '/');
     }
-  } catch {
-    // Invalid or unrelated deep links are ignored; auth errors are shown in the destination screen.
+  } catch (error) {
+    console.warn('Unable to complete Supabase auth deep link:', error);
   }
 }
 
@@ -46,12 +40,12 @@ export default function RootLayout() {
     supabase.auth.getSession().then(({ data }) => {
       if (!alive) return;
       setSignedIn(Boolean(data.session));
-      setNeedsPasswordSetup(passwordSetupRequired(data.session?.user ?? null));
+      setNeedsPasswordSetup(requiresGooglePasswordSetup(data.session?.user ?? null));
       setSessionReady(true);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       setSignedIn(Boolean(session));
-      setNeedsPasswordSetup(passwordSetupRequired(session?.user ?? null));
+      setNeedsPasswordSetup(requiresGooglePasswordSetup(session?.user ?? null));
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
         router.replace('/reset-password');
