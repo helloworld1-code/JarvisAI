@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -74,15 +74,31 @@ export default function HomeScreen() {
   };
 
   const drawerWidth = Math.min(320, Math.max(280, width - 56));
+  const drawerProgress = useRef(new Animated.Value(0)).current;
 
-  const icon = (name: string, fallback: string, color = colors.icon, size = 22) => (
+  useEffect(() => {
+    if (drawerOpen) {
+      Animated.timing(drawerProgress, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+    } else {
+      drawerProgress.setValue(0);
+    }
+  }, [drawerOpen, drawerProgress]);
+
+  const icon = (name: string, fallback: string, color = colors.icon, size = 22) => {
+    const androidNames: Record<string, string> = {
+      'line.3.horizontal': 'menu', 'square.and.pencil': 'edit', 'clock.arrow.circlepath': 'history',
+      'books.vertical': 'library_books', 'gearshape': 'settings', 'xmark': 'close',
+      'photo': 'image', 'pencil': 'edit', 'globe': 'public', 'arrow.up': 'arrow_upward',
+    };
+    return (
     <SymbolView
-      name={{ ios: name, android: name, web: name }}
+      name={{ ios: name, android: androidNames[name] ?? name, web: androidNames[name] ?? name }}
       fallback={<Text style={{ color, fontSize: size, lineHeight: size + 2 }}>{fallback}</Text>}
       tintColor={color}
       size={size}
     />
-  );
+    );
+  };
 
   const navRow = (item: NavigationItem, symbol: string, fallback: string, active = false) => (
     <Pressable
@@ -234,6 +250,7 @@ export default function HomeScreen() {
               {
                 width: drawerWidth,
                 backgroundColor: colors.drawer,
+                transform: [{ translateX: drawerProgress.interpolate({ inputRange: [0, 1], outputRange: [-drawerWidth, 0] }) }],
                 paddingTop: insets.top + 54,
                 paddingBottom: Math.max(insets.bottom, 12) + 20,
               },
