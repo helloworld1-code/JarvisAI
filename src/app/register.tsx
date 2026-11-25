@@ -16,14 +16,23 @@ export default function RegisterScreen() {
   const submit = async () => {
     setError(''); setSuccess('');
     if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
+    if (!email.trim()) { setError('Enter your email address.'); return; }
     if (password.length < 8) { setError('Use a password with at least 8 characters.'); return; }
     if (password !== confirm) { setError('Your passwords do not match.'); return; }
     setLoading(true);
-    const { data, error: signUpError } = await supabase.auth.signUp({ email: email.trim(), password });
-    setLoading(false);
-    if (signUpError) setError(signUpError.message);
-    else if (!data.session) setSuccess('Account created. Check your email for the confirmation link, then return here to sign in.');
-    else router.replace('/');
+    try {
+      const { data, error: signUpError } = await supabase.auth.signUp({ email: email.trim(), password });
+      if (signUpError) throw signUpError;
+      if (!data.session) {
+        setSuccess('If this is a new email account, check your inbox for a confirmation link. If you already use Google with this email, choose Continue with Google on the sign-in screen; Jarvis will let you add a password to that same account.');
+      } else {
+        router.replace('/');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to create your account.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return <AuthShell title="Create account" subtitle="Set up your Jarvis workspace.">
