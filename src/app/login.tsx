@@ -5,11 +5,7 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { AuthShell, Field, PasswordField, PrimaryButton, AuthLink, AuthDivider, SocialButtons, AuthMessage, useStableColorScheme } from '@/components/auth/auth-ui';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-
-function passwordSetupRequired(user: { identities?: Array<{ provider: string }> | null } | null) {
-  const providers = user?.identities?.map((identity) => identity.provider) ?? [];
-  return providers.includes('google') && !providers.includes('email');
-}
+import { completeAuthCallback, requiresGooglePasswordSetup } from '@/lib/auth-callback';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -39,6 +35,8 @@ export default function LoginScreen() {
     if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
     setGoogleLoading(true);
     try {
+      // Expo Go generates an exp://.../--/ callback. A development/production
+      // build generates jarvismobile://... from the scheme in app.json.
       const redirectTo = Linking.createURL('auth/callback');
       const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -46,25 +44,15 @@ export default function LoginScreen() {
       });
       if (oauthError) throw oauthError;
       if (!data.url) throw new Error('Supabase did not return a Google sign-in URL.');
+
       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
       if (result.type === 'success') {
-        const callback = new URL(result.url);
-        const params = new URLSearchParams(callback.hash.replace(/^#/, ''));
-        const code = callback.searchParams.get('code');
-        if (code) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-          if (exchangeError) throw exchangeError;
+        const { user, isRecovery } = await completeAuthCallback(result.url);
+        if (isRecovery) {
+          router.replace('/reset-password');
         } else {
-          const accessToken = params.get('access_token') ?? callback.searchParams.get('access_token');
-          const refreshToken = params.get('refresh_token') ?? callback.searchParams.get('refresh_token');
-          if (!accessToken || !refreshToken) throw new Error('Google sign-in did not return an authorization code or valid session tokens.');
-          const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-          if (sessionError) throw sessionError;
+          router.replace(requiresGooglePasswordSetup(user) ? '/set-password' : '/');
         }
-
-        const { data: userData, error: userError } = await supabase.auth.getUser();
-        if (userError) throw userError;
-        router.replace(passwordSetupRequired(userData.user) ? '/set-password' : '/');
       } else if (result.type === 'cancel' || result.type === 'dismiss') {
         setError('Google sign-in was cancelled.');
       }
