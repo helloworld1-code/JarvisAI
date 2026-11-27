@@ -9,6 +9,8 @@ export type StoredConversation = {
   messages: ChatTurn[];
   createdAt: string;
   updatedAt: string;
+  /** The project this chat belongs to, if any. */
+  projectId?: string | null;
   /** False until the latest version has been saved to Supabase. */
   synced: boolean;
 };
@@ -20,6 +22,7 @@ type RemoteConversation = {
   title: string;
   created_at: string;
   updated_at: string;
+  project_id?: string | null;
   chat_messages: {
     position: number;
     role: ChatTurn['role'];
@@ -77,18 +80,24 @@ export async function writeLocalHistory(userId: string, conversations: StoredCon
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify({ conversations }));
 }
 
+const MESSAGE_FIELDS = 'chat_messages(position, role, content, attachments)';
+
 export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
-  const { data, error } = await supabase
-    .from('chat_conversations')
-    .select('id, title, created_at, updated_at, chat_messages(position, role, content, attachments)')
-    .order('updated_at', { ascending: false });
+  const load = (fields: string) =>
+    supabase.from('chat_conversations').select(fields).order('updated_at', { ascending: false });
+  let { data, error } = await load(`id, title, created_at, updated_at, project_id, ${MESSAGE_FIELDS}`);
+  // Before the projects migration runs there is no project_id column; load chats without it.
+  if (error?.code === '42703') {
+    ({ data, error } = await load(`id, title, created_at, updated_at, ${MESSAGE_FIELDS}`));
+  }
   if (error) throw error;
 
-  return ((data ?? []) as RemoteConversation[]).map((row) => ({
+  return ((data ?? []) as unknown as RemoteConversation[]).map((row) => ({
     id: row.id,
     title: row.title,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    projectId: row.project_id ?? null,
     synced: true,
     messages: [...(row.chat_messages ?? [])]
       .sort((first, second) => first.position - second.position)
@@ -106,6 +115,8 @@ export async function pushConversation(conversation: StoredConversation) {
     title: conversation.title,
     created_at: conversation.createdAt,
     updated_at: conversation.updatedAt,
+    // Sent only for project chats, so plain chats still sync before the projects migration.
+    ...(conversation.projectId ? { project_id: conversation.projectId } : {}),
   });
   if (conversationError) throw conversationError;
   if (conversation.messages.length === 0) return;

@@ -42,9 +42,11 @@ export async function getFunctionErrorMessage(error: Error) {
   return error.message;
 }
 
-export async function requestJarvisReply(messages: ChatTurn[]) {
+export async function requestJarvisReply(messages: ChatTurn[], options: { instructions?: string } = {}) {
+  const instructions = options.instructions?.trim();
   const { data, error } = await supabase.functions.invoke<ChatFunctionResponse>('jarvis-chat', {
     body: {
+      ...(instructions ? { instructions } : {}),
       messages: messages.map((turn) => ({
         role: turn.role,
         content: turn.content,

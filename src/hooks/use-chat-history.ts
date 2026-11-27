@@ -129,7 +129,7 @@ export function useChatHistory() {
 
   /** Saves a chat (new or updated) and moves it to the top of the history. */
   const saveConversation = useCallback(
-    (id: string, title: string, messages: ChatTurn[]) => {
+    (id: string, title: string, messages: ChatTurn[], projectId: string | null = null) => {
       if (!userIdRef.current || messages.length === 0) return;
       const now = new Date().toISOString();
       const existing = conversationsRef.current.find((conversation) => conversation.id === id);
@@ -139,6 +139,8 @@ export function useChatHistory() {
         messages: toStorableMessages(messages),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
+        // A chat stays in the project it was started in.
+        projectId: existing ? (existing.projectId ?? null) : projectId,
         synced: false,
       };
       apply(sortConversations([updated, ...conversationsRef.current.filter((conversation) => conversation.id !== id)]));

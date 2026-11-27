@@ -32,9 +32,11 @@ import { createMarkdownIt } from '@ronradtke/react-native-markdown-display';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { useStableColorScheme } from '@/components/auth/auth-ui';
 import { GlassSurface } from '@/components/glass-surface';
+import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
 import { VoiceModeOverlay, type VoiceTurnResult } from '@/components/voice-mode-overlay';
 import { useAppearancePreferences } from '@/context/appearance-preferences';
 import { useChatHistory } from '@/hooks/use-chat-history';
+import { useChatProjects } from '@/hooks/use-chat-projects';
 import { createConversationId } from '@/lib/chat-history';
 import {
   MAX_VOICE_RECORDING_MS,
@@ -47,7 +49,7 @@ import { transcribeRecording } from '@/lib/jarvis-voice';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
 type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
-type SavedConversation = { id: string; title: string; messages: ChatTurn[] };
+type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null };
 const MASCOT_FRAME_SIZE = 236;
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 const replyTextParser = createMarkdownIt();
@@ -153,6 +155,15 @@ export default function HomeScreen() {
   const { saveConversation } = chatHistory;
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [showAllChats, setShowAllChats] = useState(false);
+  const projectStore = useChatProjects();
+  const { saveProject } = projectStore;
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [showProjects, setShowProjects] = useState(false);
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
+  const [projectEditorKey, setProjectEditorKey] = useState(0);
+  const activeProject = !incognitoMode && activeProjectId
+    ? projectStore.projects.find((project) => project.id === activeProjectId) ?? null
+    : null;
   const [temporaryConversations, setTemporaryConversations] = useState<SavedConversation[]>([]);
   const [copiedReplyKey, setCopiedReplyKey] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -178,7 +189,12 @@ export default function HomeScreen() {
   const mascotFrame = useMemo(() => new Animated.Value(0), []);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
-  const visibleConversations: SavedConversation[] = incognitoMode ? temporaryConversations : chatHistory.conversations;
+  // Inside a project the menu lists that project's chats; otherwise every saved chat.
+  const visibleConversations: SavedConversation[] = incognitoMode
+    ? temporaryConversations
+    : activeProjectId
+      ? chatHistory.conversations.filter((conversation) => conversation.projectId === activeProjectId)
+      : chatHistory.conversations;
   const hasConversation = activeMessages.length > 0;
 
   const measureAttachmentMenu = useCallback(() => {
@@ -415,6 +431,7 @@ export default function HomeScreen() {
     } else {
       setNormalMessages([...conversation.messages]);
       setActiveConversationId(conversation.id);
+      setActiveProjectId(conversation.projectId ?? null);
     }
     setMessage('');
     setPendingAttachments([]);
@@ -438,7 +455,7 @@ export default function HomeScreen() {
       const branchId = createConversationId();
       setNormalMessages(branchMessages);
       setActiveConversationId(branchId);
-      saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages);
+      saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages, activeProjectId);
     }
     setMessage('');
     setPendingAttachments([]);
@@ -501,7 +518,14 @@ export default function HomeScreen() {
       return;
     }
     if (item === 'Chat History') {
+      setShowProjects(false);
       setShowAllChats((current) => !current);
+      return;
+    }
+    if (item === 'Projects') {
+      setShowAllChats(false);
+      setShowProjects((current) => !current);
+      void projectStore.refresh();
       return;
     }
     setDrawerOpen(false);
@@ -510,6 +534,39 @@ export default function HomeScreen() {
       return;
     }
     Alert.alert(item, 'This section is not available yet.');
+  };
+
+  // Opening a project (or leaving one with null) starts a fresh chat in it.
+  const enterProject = (projectId: string | null) => {
+    requestGeneration.current += 1;
+    if (incognitoMode) {
+      setIncognitoMode(false);
+      setIncognitoMessages([]);
+      setTemporaryConversations([]);
+    }
+    setActiveProjectId(projectId);
+    setNormalMessages([]);
+    setActiveConversationId(null);
+    setMessage('');
+    setPendingAttachments([]);
+    setChatError(null);
+    setIsSending(false);
+    setShowProjects(false);
+    setDrawerOpen(false);
+    Keyboard.dismiss();
+  };
+
+  const openProjectEditor = (project?: { id: string; name: string; instructions: string }) => {
+    setProjectEditorKey((current) => current + 1);
+    setProjectDraft(project ? { id: project.id, name: project.name, instructions: project.instructions } : { id: null, name: '', instructions: '' });
+  };
+
+  const saveProjectDraft = (name: string, instructions: string) => {
+    const isNew = !projectDraft?.id;
+    const projectId = projectDraft?.id ?? createConversationId();
+    saveProject(projectId, name, instructions);
+    setProjectDraft(null);
+    if (isNew) enterProject(projectId);
   };
 
   const chooseQuickAction = (prompt: string) => {
@@ -717,7 +774,7 @@ export default function HomeScreen() {
     const conversationId = mode ? null : (activeConversationId ?? createConversationId());
     if (conversationId) {
       if (!activeConversationId) setActiveConversationId(conversationId);
-      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages);
+      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId);
     }
     if (!fromVoice) {
       setMessage('');
@@ -732,7 +789,9 @@ export default function HomeScreen() {
     else setNormalMessages(nextMessages);
 
     try {
-      const reply = await requestJarvisReply(messagesForRequest);
+      const reply = await requestJarvisReply(messagesForRequest, {
+        instructions: mode ? undefined : activeProject?.instructions,
+      });
       const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
       // Keep the reply in history even if you switched chats while it was loading.
       if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
@@ -977,8 +1036,10 @@ export default function HomeScreen() {
                   setAttachmentMenuPage('main');
                   setAttachmentMenuPosition(null);
                   setShowAllChats(false);
+                  setShowProjects(false);
                   setDrawerOpen(true);
                   void chatHistory.refresh();
+                  void projectStore.refresh();
                 }}
                 style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
                 {icon('line.3.horizontal', '☰', colors.icon, 20)}
@@ -1002,6 +1063,38 @@ export default function HomeScreen() {
               </Pressable>
             </GlassSurface>
           </View>
+          {activeProject ? (
+            <View style={styles.projectBannerRow}>
+              <GlassSurface
+                dark={dark}
+                accent={colors.accent}
+                fallbackColor={colors.surface}
+                tintColor={dark ? 'rgba(15,17,23,0.44)' : 'rgba(240,243,249,0.42)'}
+                style={styles.projectBanner}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Project ${activeProject.name}. Edit project`}
+                  onPress={() => openProjectEditor(activeProject)}
+                  style={({ pressed }) => [styles.projectBannerMain, pressed && styles.pressed]}>
+                  {icon('folder', '▱', colors.accentText, 15)}
+                  <Text numberOfLines={1} style={[styles.projectBannerName, { color: colors.primaryText }]}>
+                    {activeProject.name}
+                  </Text>
+                  {activeProject.instructions ? (
+                    <Text style={[styles.projectBannerMeta, { color: colors.tertiaryText }]}>· Instructions on</Text>
+                  ) : null}
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Leave project"
+                  hitSlop={8}
+                  onPress={() => enterProject(null)}
+                  style={({ pressed }) => [styles.projectBannerClose, pressed && styles.pressed]}>
+                  {icon('xmark', '×', colors.secondaryText, 13)}
+                </Pressable>
+              </GlassSurface>
+            </View>
+          ) : null}
         </View>
 
         <ScrollView
@@ -1354,6 +1447,17 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
+      {projectDraft ? (
+        <ProjectEditorSheet
+          key={projectEditorKey}
+          draft={projectDraft}
+          accent={colors.accent}
+          colors={colors}
+          onSave={saveProjectDraft}
+          onClose={() => setProjectDraft(null)}
+        />
+      ) : null}
+
       {voiceModeOpen ? (
         <VoiceModeOverlay
           dark={dark}
@@ -1414,14 +1518,82 @@ export default function HomeScreen() {
             <View style={styles.primaryNavigation}>
               {navRow('New Chat', 'plus', '+', true)}
               {navRow('Chat History', 'clock.arrow.circlepath', '◴', showAllChats)}
-              {navRow('Projects', 'folder', '▱')}
+              {navRow('Projects', 'folder', '▱', showProjects)}
               {navRow('Library', 'books.vertical', '▤')}
             </View>
 
+            {showProjects ? (
+              <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
+                <View style={styles.recentHeader}>
+                  <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
+                    {`PROJECTS · ${projectStore.projects.length}`}
+                  </Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="New project" hitSlop={8} onPress={() => openProjectEditor()}>
+                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>+ NEW</Text>
+                  </Pressable>
+                </View>
+                {projectStore.projects.length === 0 ? (
+                  <View style={styles.emptyHistory}>
+                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
+                      {icon('folder', '▱', colors.tertiaryText, 18)}
+                    </View>
+                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>No projects yet</Text>
+                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
+                      Group related chats and give Jarvis instructions for them.
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => openProjectEditor()}
+                      style={({ pressed }) => [styles.newProjectButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
+                      <Text style={styles.newProjectButtonText}>Create project</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <ScrollView style={styles.conversationScroll} contentContainerStyle={styles.recentConversationList}>
+                    {projectStore.projects.map((project) => {
+                      const isActive = project.id === activeProjectId;
+                      const chatCount = chatHistory.conversations.filter((conversation) => conversation.projectId === project.id).length;
+                      return (
+                        <View key={project.id} style={[styles.projectRow, isActive && { backgroundColor: colors.accentSoft }]}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open project ${project.name}`}
+                            accessibilityState={{ selected: isActive }}
+                            onPress={() => enterProject(project.id)}
+                            style={({ pressed }) => [styles.projectRowMain, pressed && styles.pressed]}>
+                            <View style={styles.navigationIcon}>
+                              {icon('folder', '▱', isActive ? colors.accentText : colors.secondaryText, 17)}
+                            </View>
+                            <View style={styles.projectRowCopy}>
+                              <Text numberOfLines={1} style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
+                                {project.name}
+                              </Text>
+                              <Text style={[styles.projectRowMeta, { color: colors.tertiaryText }]}>
+                                {chatCount === 1 ? '1 chat' : `${chatCount} chats`}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit project ${project.name}`}
+                            hitSlop={8}
+                            onPress={() => openProjectEditor(project)}
+                            style={({ pressed }) => [styles.projectEditButton, pressed && styles.pressed]}>
+                            {icon('pencil', '✎', colors.tertiaryText, 15)}
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </View>
+            ) : (
             <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
               <View style={styles.recentHeader}>
                 <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
-                  {showAllChats ? `ALL CHATS · ${visibleConversations.length}` : 'RECENT'}
+                  {showAllChats
+                    ? `${activeProject ? 'PROJECT CHATS' : 'ALL CHATS'} · ${visibleConversations.length}`
+                    : activeProject ? 'IN THIS PROJECT' : 'RECENT'}
                 </Text>
                 {!showAllChats && visibleConversations.length > 5 ? (
                   <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats(true)}>
@@ -1472,6 +1644,7 @@ export default function HomeScreen() {
                   </ScrollView>
                 )}
             </View>
+            )}
 
             <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
               <Pressable
@@ -1722,6 +1895,19 @@ const styles = StyleSheet.create({
   emptyHistory: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 16 },
   recentConversationList: { gap: 2, paddingTop: 2, paddingBottom: 8 },
   conversationScroll: { flex: 1 },
+  projectBannerRow: { alignItems: 'center', paddingHorizontal: 16, paddingBottom: 6 },
+  projectBanner: { maxWidth: 360, borderRadius: 18, flexDirection: 'row', alignItems: 'center' },
+  projectBannerMain: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingLeft: 13, paddingRight: 4, paddingVertical: 8 },
+  projectBannerName: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
+  projectBannerMeta: { fontSize: 12 },
+  projectBannerClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: 3 },
+  projectRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, borderCurve: 'continuous' },
+  projectRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingLeft: 4 },
+  projectRowCopy: { flex: 1, gap: 1 },
+  projectRowMeta: { fontSize: 11 },
+  projectEditButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  newProjectButton: { marginTop: 14, paddingHorizontal: 18, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  newProjectButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
   recentConversationItem: {
     width: '100%',
     minHeight: 42,

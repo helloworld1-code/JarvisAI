@@ -16,6 +16,7 @@ const MAX_FILE_TEXT_LENGTH = 20_000;
 const MAX_IMAGE_BASE64_LENGTH = 1_500_000;
 const MAX_ATTACHMENTS_PER_MESSAGE = 3;
 const MAX_TOTAL_LENGTH = 36_000;
+const MAX_INSTRUCTIONS_LENGTH = 4_000;
 
 type ChatRole = 'user' | 'assistant';
 type OpenRouterContentPart =
@@ -149,6 +150,16 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: 'Send up to 14 chat messages with text or supported attachments.' }, 400);
   }
 
+  // Optional instructions from the chat's project, written by the user.
+  const rawInstructions = body?.instructions;
+  if (rawInstructions !== undefined && (typeof rawInstructions !== 'string' || rawInstructions.length > MAX_INSTRUCTIONS_LENGTH)) {
+    return jsonResponse({ error: 'Project instructions must be 4,000 characters or fewer.' }, 400);
+  }
+  const instructions = typeof rawInstructions === 'string' ? rawInstructions.trim() : '';
+  const systemPrompt = instructions
+    ? `${SYSTEM_PROMPT}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${instructions}`
+    : SYSTEM_PROMPT;
+
   try {
     const openRouterResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -159,7 +170,7 @@ Deno.serve(async (request: Request) => {
       },
       body: JSON.stringify({
         model: 'openrouter/free',
-        messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...chatMessages],
+        messages: [{ role: 'system', content: systemPrompt }, ...chatMessages],
         temperature: 0.7,
         max_tokens: 700,
       }),
