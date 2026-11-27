@@ -105,12 +105,27 @@ export function useChatHistory() {
     };
   }, [userId, apply, persistLocal, uploadPending]);
 
+  // Pulls chats made on your other devices, then uploads anything still pending here.
+  const refresh = useCallback(async () => {
+    if (!userIdRef.current) return;
+    const owner = userIdRef.current;
+    try {
+      const remote = await fetchRemoteHistory();
+      if (userIdRef.current !== owner) return;
+      apply(mergeHistories(conversationsRef.current, remote));
+      persistLocal();
+    } catch (error) {
+      console.warn('Could not refresh chat history from Supabase:', error);
+    }
+    await uploadPending();
+  }, [apply, persistLocal, uploadPending]);
+
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void uploadPending();
+      if (state === 'active') void refresh();
     });
     return () => subscription.remove();
-  }, [uploadPending]);
+  }, [refresh]);
 
   /** Saves a chat (new or updated) and moves it to the top of the history. */
   const saveConversation = useCallback(
@@ -135,5 +150,5 @@ export function useChatHistory() {
     [apply, markSynced, persistLocal],
   );
 
-  return { conversations, saveConversation, retryUpload: uploadPending };
+  return { conversations, saveConversation, refresh };
 }

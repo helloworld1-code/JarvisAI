@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View, useColorScheme, type TextInputProps,
@@ -57,7 +57,9 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   </KeyboardAvoidingView>;
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+type FieldProps = TextInputProps & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> };
+
+export function Field({ label, ...props }: FieldProps) {
   const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];
   return <View style={styles.fieldWrap}>
@@ -66,7 +68,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   </View>;
 }
 
-export function PasswordField({ label, ...props }: TextInputProps & { label: string }) {
+export function PasswordField({ label, ...props }: FieldProps) {
   const [visible, setVisible] = useState(false);
   const dark = useStableColorScheme() === 'dark';
   const c = palette[dark ? 'dark' : 'light'];

@@ -10,8 +10,8 @@ import {
 import { getAuthRedirectUrl } from "@/lib/auth-redirect";
 import { isSupabaseConfigured, supabaseSignupClient } from "@/lib/supabase";
 import { router } from "expo-router";
-import { useState } from "react";
-import { Text, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Text, TextInput, View } from "react-native";
 
 export default function RegisterScreen() {
   const [email, setEmail] = useState("");
@@ -20,8 +20,11 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const dark = useStableColorScheme() === "dark";
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const submit = async () => {
+    if (loading) return;
     setError("");
     if (!isSupabaseConfigured) {
       setError(
@@ -78,20 +81,30 @@ export default function RegisterScreen() {
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="email"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
       <PasswordField
+        ref={passwordRef}
         label="Password"
         value={password}
         onChangeText={setPassword}
         placeholder="Create a password"
         autoCapitalize="none"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => confirmRef.current?.focus()}
       />
       <PasswordField
+        ref={confirmRef}
         label="Confirm Password"
         value={confirm}
         onChangeText={setConfirm}
         placeholder="Re-enter your password"
         autoCapitalize="none"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
       />
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton

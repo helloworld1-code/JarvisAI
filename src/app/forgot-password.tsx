@@ -12,6 +12,7 @@ export default function ForgotPasswordScreen() {
   const [success, setSuccess] = useState('');
 
   const submit = async () => {
+    if (loading) return;
     setError(''); setSuccess('');
     if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
     setLoading(true);
@@ -27,7 +28,7 @@ export default function ForgotPasswordScreen() {
   };
 
   return <AuthShell title="Forgot password?" subtitle="Enter the email address linked to your Jarvis account.">
-    <Field label="Email Address" value={email} onChangeText={setEmail} placeholder="Enter your email address" keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+    <Field label="Email Address" value={email} onChangeText={setEmail} placeholder="Enter your email address" keyboardType="email-address" autoCapitalize="none" autoComplete="email" returnKeyType="send" onSubmitEditing={() => void submit()} />
     {error ? <AuthMessage error>{error}</AuthMessage> : null}
     {success ? <AuthMessage>{success}</AuthMessage> : null}
     <PrimaryButton title="Send Reset Link" onPress={submit} loading={loading} />

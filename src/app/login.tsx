@@ -9,8 +9,8 @@ import {
 } from "@/components/auth/auth-ui";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Text, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Text, TextInput, View } from "react-native";
 
 export default function LoginScreen() {
   const { signup } = useLocalSearchParams<{ signup?: string }>();
@@ -19,8 +19,10 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const dark = useStableColorScheme() === "dark";
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const submit = async () => {
+    if (loading) return;
     setError("");
     if (!isSupabaseConfigured) {
       setError(
@@ -56,13 +58,19 @@ export default function LoginScreen() {
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="email"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
       <PasswordField
+        ref={passwordRef}
         label="Password"
         value={password}
         onChangeText={setPassword}
         placeholder="Enter your password"
         autoCapitalize="none"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
       />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <AuthLink onPress={() => router.push("/forgot-password")}>

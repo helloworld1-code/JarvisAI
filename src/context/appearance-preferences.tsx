@@ -58,6 +58,8 @@ function isAccentPreference(value: unknown): value is AccentPreference {
 }
 
 function applyTheme(theme: ThemePreference) {
+  // React Native Web has no setColorScheme; the web app follows the browser's theme.
+  if (typeof Appearance.setColorScheme !== 'function') return;
   Appearance.setColorScheme(theme === 'system' ? 'auto' : theme);
 }
 

@@ -47,6 +47,8 @@ export const supabaseSignupClient = createClient(
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+      // Its own key keeps it from sharing (and warning about) the main client's session slot.
+      storageKey: 'jarvis-signup-auth',
       flowType: 'implicit',
       detectSessionInUrl: false,
     },

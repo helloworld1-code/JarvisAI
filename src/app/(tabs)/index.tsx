@@ -978,6 +978,7 @@ export default function HomeScreen() {
                   setAttachmentMenuPosition(null);
                   setShowAllChats(false);
                   setDrawerOpen(true);
+                  void chatHistory.refresh();
                 }}
                 style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
                 {icon('line.3.horizontal', '☰', colors.icon, 20)}

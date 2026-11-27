@@ -25,6 +25,10 @@ create table if not exists public.chat_messages (
 
 create index if not exists chat_messages_user_idx on public.chat_messages (user_id);
 
+-- This project does not expose new tables automatically: allow signed-in users only.
+grant select, insert, update on public.chat_conversations to authenticated;
+grant select, insert, update on public.chat_messages to authenticated;
+
 alter table public.chat_conversations enable row level security;
 alter table public.chat_messages enable row level security;
 
