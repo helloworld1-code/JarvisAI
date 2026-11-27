@@ -1,5 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 
+import { requireUser } from '../_shared/require-user.ts';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
@@ -123,23 +125,8 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: 'Use POST to send a chat message.' }, 405);
   }
 
-  // Only signed-in Jarvis users may spend the OpenRouter key.
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const authorization = request.headers.get('Authorization');
-  if (!supabaseUrl || !supabaseAnonKey || !authorization?.startsWith('Bearer ')) {
-    return jsonResponse({ error: 'Sign in to Jarvis to send a message.' }, 401);
-  }
-  try {
-    const userResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: { Authorization: authorization, apikey: supabaseAnonKey },
-    });
-    if (!userResponse.ok) {
-      return jsonResponse({ error: 'Your session has expired. Sign in again.' }, 401);
-    }
-  } catch {
-    return jsonResponse({ error: 'Jarvis could not verify your session. Please try again.' }, 502);
-  }
+  const authFailure = await requireUser(request);
+  if (authFailure) return jsonResponse({ error: authFailure.error }, authFailure.status);
 
   const apiKey = Deno.env.get('OPENROUTER_API_KEY');
   if (!apiKey) {

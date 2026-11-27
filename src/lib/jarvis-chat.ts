@@ -17,14 +17,23 @@ type ChatFunctionResponse = {
   error?: unknown;
 };
 
-async function getFunctionErrorMessage(error: Error) {
+export async function getFunctionErrorMessage(error: Error) {
   if (error instanceof FunctionsHttpError) {
+    const status = (error.context as Response | undefined)?.status;
+    let detail: string | null = null;
     try {
       const body = await error.context.json();
-      if (typeof body?.error === 'string') return body.error;
+      // Jarvis functions send `error`; the Supabase gateway sends `message` or `msg`.
+      const candidate = body?.error ?? body?.message ?? body?.msg;
+      if (typeof candidate === 'string') detail = candidate;
     } catch {
-      // Fall back to the Supabase error message below.
+      // Not JSON: fall back to the status below.
     }
+    if (status === 404) {
+      return 'This Jarvis feature is not deployed yet. Deploy its Supabase Edge Function and try again.';
+    }
+    if (detail) return detail;
+    if (status) return `Jarvis's server returned an error (HTTP ${status}). Please try again.`;
   }
 
   if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) {

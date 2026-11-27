@@ -34,7 +34,7 @@
         {
           "photosPermission": "Allow Jarvis to choose a photo you attach to a chat.",
           "cameraPermission": "Allow Jarvis to take a photo you attach to a chat.",
-          "microphonePermission": false
+          "microphonePermission": "Allow Jarvis to hear you when you dictate or use voice mode."
         }
       ],
       [
@@ -43,6 +43,12 @@
           "backgroundColor": "#208AEF",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Jarvis to hear you when you dictate or use voice mode."
         }
       ]
     ],

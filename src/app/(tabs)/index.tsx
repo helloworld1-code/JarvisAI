@@ -32,8 +32,18 @@ import { createMarkdownIt } from '@ronradtke/react-native-markdown-display';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { useStableColorScheme } from '@/components/auth/auth-ui';
 import { GlassSurface } from '@/components/glass-surface';
+import { VoiceModeOverlay, type VoiceTurnResult } from '@/components/voice-mode-overlay';
 import { useAppearancePreferences } from '@/context/appearance-preferences';
+import { useChatHistory } from '@/hooks/use-chat-history';
+import { createConversationId } from '@/lib/chat-history';
+import {
+  MAX_VOICE_RECORDING_MS,
+  MicrophonePermissionError,
+  formatRecordingDuration,
+  useVoiceRecorder,
+} from '@/hooks/use-voice-recorder';
 import { requestJarvisReply, type ChatAttachment, type ChatTurn } from '@/lib/jarvis-chat';
+import { transcribeRecording } from '@/lib/jarvis-voice';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
 type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
@@ -90,7 +100,9 @@ type IconName =
   | 'chevron.left'
   | 'square.and.arrow.up'
   | 'arrow.triangle.branch'
-  | 'waveform';
+  | 'waveform'
+  | 'stop.fill'
+  | 'mic.slash';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -119,6 +131,8 @@ const androidSymbolNames = {
   'square.and.arrow.up': 'ios_share',
   'arrow.triangle.branch': 'call_split',
   waveform: 'graphic_eq',
+  'stop.fill': 'stop',
+  'mic.slash': 'mic_off',
 } satisfies Record<IconName, AndroidSymbol>;
 
 export default function HomeScreen() {
@@ -135,7 +149,10 @@ export default function HomeScreen() {
   const [incognitoMode, setIncognitoMode] = useState(false);
   const [normalMessages, setNormalMessages] = useState<ChatTurn[]>([]);
   const [incognitoMessages, setIncognitoMessages] = useState<ChatTurn[]>([]);
-  const [savedConversations, setSavedConversations] = useState<SavedConversation[]>([]);
+  const chatHistory = useChatHistory();
+  const { saveConversation } = chatHistory;
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [showAllChats, setShowAllChats] = useState(false);
   const [temporaryConversations, setTemporaryConversations] = useState<SavedConversation[]>([]);
   const [copiedReplyKey, setCopiedReplyKey] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -147,6 +164,10 @@ export default function HomeScreen() {
   const [isSending, setIsSending] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const voiceInput = useVoiceRecorder();
+  const { stop: stopVoiceInput } = voiceInput;
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const composerAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const messageListRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -157,7 +178,7 @@ export default function HomeScreen() {
   const mascotFrame = useMemo(() => new Animated.Value(0), []);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
-  const visibleConversations = incognitoMode ? temporaryConversations : savedConversations;
+  const visibleConversations: SavedConversation[] = incognitoMode ? temporaryConversations : chatHistory.conversations;
   const hasConversation = activeMessages.length > 0;
 
   const measureAttachmentMenu = useCallback(() => {
@@ -334,19 +355,17 @@ export default function HomeScreen() {
     }
   }, [activeMessages.length, hasConversation, isSending]);
 
+  // Normal chats are saved to history as they happen; only incognito chats are
+  // kept in this short, in-memory list that ends when incognito is turned off.
   const archiveConversation = (messages: ChatTurn[], temporary: boolean) => {
-    if (messages.length === 0) return;
+    if (messages.length === 0 || !temporary) return;
 
     const conversation: SavedConversation = {
-      id: String(++conversationIdCounter.current),
+      id: `temporary-${++conversationIdCounter.current}`,
       title: conversationTitle(messages),
       messages: [...messages],
     };
-    if (temporary) {
-      setTemporaryConversations((current) => [conversation, ...current].slice(0, 8));
-    } else {
-      setSavedConversations((current) => [conversation, ...current].slice(0, 8));
-    }
+    setTemporaryConversations((current) => [conversation, ...current].slice(0, 8));
   };
 
   const startNewChat = () => {
@@ -359,7 +378,10 @@ export default function HomeScreen() {
     setIsSending(false);
     archiveConversation(activeMessages, incognitoMode);
     if (incognitoMode) setIncognitoMessages([]);
-    else setNormalMessages([]);
+    else {
+      setNormalMessages([]);
+      setActiveConversationId(null);
+    }
     setDrawerOpen(false);
     Keyboard.dismiss();
   };
@@ -385,13 +407,14 @@ export default function HomeScreen() {
   };
 
   const openConversation = (conversation: SavedConversation) => {
+    requestGeneration.current += 1;
     archiveConversation(activeMessages, incognitoMode);
     if (incognitoMode) {
       setIncognitoMessages([...conversation.messages]);
       setTemporaryConversations((current) => current.filter((item) => item.id !== conversation.id));
     } else {
       setNormalMessages([...conversation.messages]);
-      setSavedConversations((current) => current.filter((item) => item.id !== conversation.id));
+      setActiveConversationId(conversation.id);
     }
     setMessage('');
     setPendingAttachments([]);
@@ -410,7 +433,13 @@ export default function HomeScreen() {
     requestGeneration.current += 1;
     archiveConversation(activeMessages, incognitoMode);
     if (incognitoMode) setIncognitoMessages(branchMessages);
-    else setNormalMessages(branchMessages);
+    else {
+      // A branch becomes its own saved chat; the original stays as it was.
+      const branchId = createConversationId();
+      setNormalMessages(branchMessages);
+      setActiveConversationId(branchId);
+      saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages);
+    }
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
@@ -469,6 +498,10 @@ export default function HomeScreen() {
   const chooseNavigation = (item: NavigationItem) => {
     if (item === 'New Chat') {
       startNewChat();
+      return;
+    }
+    if (item === 'Chat History') {
+      setShowAllChats((current) => !current);
       return;
     }
     setDrawerOpen(false);
@@ -658,22 +691,38 @@ export default function HomeScreen() {
     setPendingAttachments((current) => current.filter((_, attachmentIndex) => attachmentIndex !== index));
   };
 
-  const sendMessage = async () => {
-    const content = message.trim();
-    if ((!content && pendingAttachments.length === 0) || isSending || !isOnline) return;
+  // `spokenText` comes from voice mode: it sends that text instead of the
+  // composer's draft and attachments, and leaves the draft untouched.
+  const sendMessage = async (spokenText?: string): Promise<VoiceTurnResult> => {
+    const fromVoice = spokenText !== undefined;
+    const content = (fromVoice ? spokenText : message).trim();
+    const attachments = fromVoice ? [] : pendingAttachments;
+    if (!isOnline) return { ok: false, error: 'You are offline. Reconnect to talk to Jarvis.' };
+    if ((!content && attachments.length === 0) || isSending) {
+      return { ok: false, error: 'Jarvis is still answering. Try again in a moment.' };
+    }
 
     const mode = incognitoMode;
     const currentMessages = mode ? incognitoMessages : normalMessages;
     const nextMessages: ChatTurn[] = [
       ...currentMessages,
-      { role: 'user', content, ...(pendingAttachments.length > 0 ? { attachments: pendingAttachments } : {}) },
+      { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) },
     ];
     const messagesForRequest = nextMessages.slice(-14).map((turn, index, turns) =>
       index === turns.length - 1 || !turn.attachments ? turn : { role: turn.role, content: turn.content },
     );
     const requestId = ++requestGeneration.current;
-    setMessage('');
-    setPendingAttachments([]);
+    // Normal chats are saved when sent and again when the reply arrives, so
+    // nothing is lost if the reply fails or the app closes in between.
+    const conversationId = mode ? null : (activeConversationId ?? createConversationId());
+    if (conversationId) {
+      if (!activeConversationId) setActiveConversationId(conversationId);
+      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages);
+    }
+    if (!fromVoice) {
+      setMessage('');
+      setPendingAttachments([]);
+    }
     setAttachmentMenuOpen(false);
     setAttachmentMenuPage('main');
     setChatError(null);
@@ -684,17 +733,90 @@ export default function HomeScreen() {
 
     try {
       const reply = await requestJarvisReply(messagesForRequest);
-      if (requestGeneration.current !== requestId) return;
       const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
+      // Keep the reply in history even if you switched chats while it was loading.
+      if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
+      if (requestGeneration.current !== requestId) return { ok: false, error: 'This conversation changed.' };
       if (mode) setIncognitoMessages(withReply);
       else setNormalMessages(withReply);
+      return { ok: true, reply };
     } catch (error) {
-      if (requestGeneration.current !== requestId) return;
-      setChatError(error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.');
+      const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
+      if (requestGeneration.current === requestId) setChatError(failure);
+      return { ok: false, error: failure };
     } finally {
       if (requestGeneration.current === requestId) setIsSending(false);
     }
   };
+
+  const finishVoiceInput = useCallback(async () => {
+    setIsTranscribing(true);
+    try {
+      const uri = await stopVoiceInput();
+      if (!uri) return;
+      const text = await transcribeRecording(uri);
+      if (!text) {
+        setChatError("Jarvis didn't catch any words. Try again.");
+        return;
+      }
+      setMessage((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+      inputRef.current?.focus();
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Jarvis could not transcribe that recording.');
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, [stopVoiceInput]);
+
+  const showMicrophoneSettingsAlert = (error: unknown) => {
+    if (error instanceof MicrophonePermissionError) {
+      Alert.alert('Microphone access needed', error.message, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+      ]);
+    } else {
+      setChatError(error instanceof Error ? error.message : 'Jarvis could not start listening.');
+    }
+  };
+
+  const toggleVoiceInput = async () => {
+    if (isTranscribing) return;
+    if (voiceInput.isRecording) {
+      await finishVoiceInput();
+      return;
+    }
+    if (!isOnline) return;
+    setChatError(null);
+    setAttachmentMenuOpen(false);
+    Keyboard.dismiss();
+    try {
+      await voiceInput.start();
+    } catch (error) {
+      showMicrophoneSettingsAlert(error);
+    }
+  };
+
+  // Dictation stops on its own at the length limit.
+  useEffect(() => {
+    if (!voiceInput.isRecording) return;
+    const timer = setTimeout(() => void finishVoiceInput(), MAX_VOICE_RECORDING_MS);
+    return () => clearTimeout(timer);
+  }, [voiceInput.isRecording, finishVoiceInput]);
+
+  const openVoiceMode = () => {
+    if (!isOnline || voiceInput.isRecording || isTranscribing) return;
+    Keyboard.dismiss();
+    setAttachmentMenuOpen(false);
+    setChatError(null);
+    setVoiceModeOpen(true);
+  };
+
+  const voiceModeIcon = (name: 'close' | 'mic' | 'micOff', color: string, size: number) =>
+    name === 'close'
+      ? icon('xmark', '×', color, size)
+      : name === 'micOff'
+        ? icon('mic.slash', '⌀', color, size)
+        : icon('mic', '⌁', color, size);
 
   const drawerWidth = Math.min(328, Math.max(280, width - 48));
   const mascotFrameTranslateX = mascotFrame.interpolate({
@@ -854,6 +976,7 @@ export default function HomeScreen() {
                   setAttachmentMenuOpen(false);
                   setAttachmentMenuPage('main');
                   setAttachmentMenuPosition(null);
+                  setShowAllChats(false);
                   setDrawerOpen(true);
                 }}
                 style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
@@ -1149,7 +1272,18 @@ export default function HomeScreen() {
                     ref={inputRef}
                     value={message}
                     onChangeText={setMessage}
-                    placeholder={!isOnline ? 'Offline — reconnect to send a message' : incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
+                    editable={!voiceInput.isRecording && !isTranscribing}
+                    placeholder={
+                      voiceInput.isRecording
+                        ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
+                        : isTranscribing
+                          ? 'Transcribing…'
+                          : !isOnline
+                            ? 'Offline — reconnect to send a message'
+                            : incognitoMode
+                              ? 'Temporary chat'
+                              : 'Ask Jarvis'
+                    }
                     placeholderTextColor={colors.tertiaryText}
                     multiline
                     maxLength={4000}
@@ -1161,22 +1295,32 @@ export default function HomeScreen() {
                   />
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Voice input"
-                    onPress={() => Alert.alert('Voice input', 'Voice input will be available in a future update.')}
-                    style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
-                    {icon('mic', '⌁', colors.secondaryText, 20)}
+                    accessibilityLabel={voiceInput.isRecording ? 'Stop dictation' : 'Dictate a message'}
+                    accessibilityState={{ disabled: isTranscribing || (!isOnline && !voiceInput.isRecording) }}
+                    disabled={isTranscribing || (!isOnline && !voiceInput.isRecording)}
+                    onPress={() => void toggleVoiceInput()}
+                    style={({ pressed }) => [
+                      styles.composerToolButton,
+                      voiceInput.isRecording && { backgroundColor: dark ? 'rgba(255,90,95,0.18)' : 'rgba(225,45,57,0.12)' },
+                      pressed && styles.pressed,
+                    ]}>
+                    {isTranscribing
+                      ? <ActivityIndicator size="small" color={colors.accent} />
+                      : voiceInput.isRecording
+                        ? icon('stop.fill', '■', dark ? '#FF6B70' : '#E12D39', 18)
+                        : icon('mic', '⌁', colors.secondaryText, 20)}
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
-                    accessibilityState={{ disabled: isSending || !isOnline }}
-                    disabled={isSending || !isOnline}
-                    onPress={() => message.trim() || pendingAttachments.length > 0 ? void sendMessage() : Alert.alert('Voice mode', 'Voice conversations will be available in a future update.')}
+                    accessibilityState={{ disabled: isSending || !isOnline || voiceInput.isRecording || isTranscribing }}
+                    disabled={isSending || !isOnline || voiceInput.isRecording || isTranscribing}
+                    onPress={() => (message.trim() || pendingAttachments.length > 0 ? void sendMessage() : openVoiceMode())}
                     style={({ pressed }) => [
                       styles.sendButton,
                       { backgroundColor: isOnline ? colors.accent : colors.sendDisabled },
                       pressed && styles.pressed,
-                      (isSending || !isOnline) && styles.disabledButton,
+                      (isSending || !isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
                     ]}>
                     {message.trim() || pendingAttachments.length > 0
                       ? icon('arrow.up', '↑', isOnline ? '#FFFFFF' : colors.sendDisabledIcon, 20)
@@ -1207,6 +1351,20 @@ export default function HomeScreen() {
           />
           {attachmentMenuPosition ? attachmentMenu : null}
         </View>
+      ) : null}
+
+      {voiceModeOpen ? (
+        <VoiceModeOverlay
+          dark={dark}
+          accent={colors.accent}
+          colors={colors}
+          reduceMotion={reduceMotion}
+          temporary={incognitoMode}
+          onSubmit={(text) => sendMessage(text)}
+          toSpeech={markdownToPlainText}
+          onClose={() => setVoiceModeOpen(false)}
+          renderIcon={voiceModeIcon}
+        />
       ) : null}
 
       {drawerOpen ? (
@@ -1254,14 +1412,21 @@ export default function HomeScreen() {
             <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>WORKSPACE</Text>
             <View style={styles.primaryNavigation}>
               {navRow('New Chat', 'plus', '+', true)}
-              {navRow('Chat History', 'clock.arrow.circlepath', '◴')}
+              {navRow('Chat History', 'clock.arrow.circlepath', '◴', showAllChats)}
               {navRow('Projects', 'folder', '▱')}
               {navRow('Library', 'books.vertical', '▤')}
             </View>
 
             <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
               <View style={styles.recentHeader}>
-                <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>RECENT</Text>
+                <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
+                  {showAllChats ? `ALL CHATS · ${visibleConversations.length}` : 'RECENT'}
+                </Text>
+                {!showAllChats && visibleConversations.length > 5 ? (
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats(true)}>
+                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>SEE ALL</Text>
+                  </Pressable>
+                ) : null}
               </View>
                 {visibleConversations.length === 0 ? (
                   <View style={styles.emptyHistory}>
@@ -1274,21 +1439,36 @@ export default function HomeScreen() {
                     </Text>
                   </View>
                 ) : (
-                  <View style={styles.recentConversationList}>
-                    {visibleConversations.slice(0, 5).map((conversation) => (
-                      <Pressable
-                        key={conversation.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open conversation ${conversation.title}`}
-                        onPress={() => openConversation(conversation)}
-                        style={({ pressed }) => [styles.recentConversationItem, pressed && styles.pressed]}>
-                        <View style={styles.navigationIcon}>{icon('bubble.left', '◌', colors.secondaryText, 17)}</View>
-                        <Text numberOfLines={1} style={[styles.recentConversationTitle, { color: colors.primaryText }]}>
-                          {conversation.title}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                  <ScrollView
+                    style={styles.conversationScroll}
+                    contentContainerStyle={styles.recentConversationList}
+                    showsVerticalScrollIndicator={showAllChats}>
+                    {(showAllChats ? visibleConversations : visibleConversations.slice(0, 5)).map((conversation) => {
+                      const isActive = !incognitoMode && conversation.id === activeConversationId;
+                      return (
+                        <Pressable
+                          key={conversation.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open conversation ${conversation.title}`}
+                          accessibilityState={{ selected: isActive }}
+                          onPress={() => openConversation(conversation)}
+                          style={({ pressed }) => [
+                            styles.recentConversationItem,
+                            isActive && { backgroundColor: colors.accentSoft },
+                            pressed && styles.pressed,
+                          ]}>
+                          <View style={styles.navigationIcon}>
+                            {icon('bubble.left', '◌', isActive ? colors.accentText : colors.secondaryText, 17)}
+                          </View>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
+                            {conversation.title}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
                 )}
             </View>
 
@@ -1539,7 +1719,8 @@ const styles = StyleSheet.create({
   recentChats: { flex: 1, minHeight: 120, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 20, marginTop: 24 },
   recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   emptyHistory: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 16 },
-  recentConversationList: { gap: 2, paddingTop: 2 },
+  recentConversationList: { gap: 2, paddingTop: 2, paddingBottom: 8 },
+  conversationScroll: { flex: 1 },
   recentConversationItem: {
     width: '100%',
     minHeight: 42,
