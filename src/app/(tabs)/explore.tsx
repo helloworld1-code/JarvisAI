@@ -1,15 +1,18 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ExternalLink } from '@/components/external-link';
+import { GlassSurface } from '@/components/glass-surface';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Collapsible } from '@/components/ui/collapsible';
 import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useAppearancePreferences } from '@/context/appearance-preferences';
+import { useStableColorScheme } from '@/components/auth/auth-ui';
 
 export default function TabTwoScreen() {
   const safeAreaInsets = useSafeAreaInsets();
@@ -18,6 +21,8 @@ export default function TabTwoScreen() {
     bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
   };
   const theme = useTheme();
+  const dark = useStableColorScheme() === 'dark';
+  const { accentTokens } = useAppearancePreferences();
 
   const contentPlatformStyle = Platform.select({
     android: {
@@ -37,8 +42,13 @@ export default function TabTwoScreen() {
       style={[styles.scrollView, { backgroundColor: theme.background }]}
       contentInset={insets}
       contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
+      <View style={styles.container}>
+        <GlassSurface
+          dark={dark}
+          accent={accentTokens.accent}
+          fallbackColor={theme.backgroundElement}
+          style={styles.titleSurface}>
+        <ThemedView style={[styles.titleContainer, styles.transparentSurface]}>
           <ThemedText type="subtitle">Explore</ThemedText>
           <ThemedText style={styles.centerText} themeColor="textSecondary">
             This starter app includes example{'\n'}code to help you get started.
@@ -57,8 +67,14 @@ export default function TabTwoScreen() {
             </Pressable>
           </ExternalLink>
         </ThemedView>
+        </GlassSurface>
 
-        <ThemedView style={styles.sectionsWrapper}>
+        <GlassSurface
+          dark={dark}
+          accent={accentTokens.accent}
+          fallbackColor={theme.backgroundElement}
+          style={styles.sectionsSurface}>
+        <ThemedView style={[styles.sectionsWrapper, styles.transparentSurface]}>
           <Collapsible title="File-based routing">
             <ThemedText type="small">
               This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
@@ -119,8 +135,9 @@ export default function TabTwoScreen() {
             </ThemedText>
           </Collapsible>
         </ThemedView>
+        </GlassSurface>
         {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
+      </View>
     </ScrollView>
   );
 }
@@ -137,6 +154,9 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     flexGrow: 1,
   },
+  transparentSurface: { backgroundColor: 'transparent' },
+  titleSurface: { marginHorizontal: Spacing.four, borderRadius: Spacing.four },
+  sectionsSurface: { marginHorizontal: Spacing.four, marginTop: Spacing.four, marginBottom: Spacing.four, borderRadius: Spacing.four },
   titleContainer: {
     gap: Spacing.three,
     alignItems: 'center',

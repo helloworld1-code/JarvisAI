@@ -29,7 +29,26 @@ export const supabase = createClient(
       storage: Platform.OS === 'web' ? webStorage : AsyncStorage,
       autoRefreshToken: true,
       persistSession: true,
+      flowType: 'pkce',
       detectSessionInUrl: Platform.OS === 'web',
+    },
+  },
+);
+
+// Signup must not establish the app's persisted session: Jarvis sends the new
+// user to the login screen after account creation, and only login should enter
+// the authenticated part of the app.
+// It uses the implicit flow because a PKCE code verifier would only live in this
+// client's memory, so the email-confirmation link could never be exchanged.
+export const supabaseSignupClient = createClient(
+  supabaseUrl || 'https://placeholder.supabase.co',
+  supabasePublishableKey || 'placeholder-key',
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      flowType: 'implicit',
+      detectSessionInUrl: false,
     },
   },
 );

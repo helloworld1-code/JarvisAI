@@ -1,30 +1,38 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, View } from 'react-native';
-import { Stack, router, useSegments } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { supabase } from '@/lib/supabase';
-import { useStableColorScheme } from '@/components/auth/auth-ui';
-import { completeAuthCallback, requiresGooglePasswordSetup } from '@/lib/auth-callback';
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Linking, Platform, View } from "react-native";
+import { Stack, router, useSegments } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useStableColorScheme } from "@/components/auth/auth-ui";
+import { AppearancePreferencesProvider } from "@/context/appearance-preferences";
+import { GlassEffectProvider } from "@/context/glass-effect";
+import { completeAuthCallback } from "@/lib/auth-callback";
+import { supabase } from "@/lib/supabase";
 
-async function handleAuthUrl(url: string, enterRecoveryMode: () => void) {
-  try {
-    const parsed = new URL(url);
-    const hasAuthPayload =
-      parsed.searchParams.has('code') ||
-      parsed.searchParams.has('token_hash') ||
-      parsed.hash.includes('access_token=');
-    if (!hasAuthPayload) return;
+type AuthDestination = "/" | "/reset-password";
+type PendingAuthRoute = { destination: AuthDestination };
 
-    const { user, isRecovery } = await completeAuthCallback(url);
-    if (isRecovery) {
-      enterRecoveryMode();
-      router.replace('/reset-password');
-    } else {
-      router.replace(requiresGooglePasswordSetup(user) ? '/set-password' : '/');
-    }
-  } catch (error) {
-    console.warn('Unable to complete Supabase auth deep link:', error);
-  }
+function hasAuthPayload(url: URL) {
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
+  const parameters = [
+    "access_token",
+    "refresh_token",
+    "code",
+    "token_hash",
+    "error",
+    "error_code",
+    "error_description",
+  ];
+  return parameters.some((parameter) =>
+    url.searchParams.has(parameter) || hash.has(parameter),
+  );
+}
+
+async function getAuthDestination(url: string): Promise<AuthDestination | null> {
+  const parsed = new URL(url);
+  if (!hasAuthPayload(parsed)) return null;
+
+  const { isRecovery } = await completeAuthCallback(url);
+  return isRecovery ? "/reset-password" : "/";
 }
 
 export default function RootLayout() {
@@ -32,31 +40,66 @@ export default function RootLayout() {
   const segments = useSegments();
   const [sessionReady, setSessionReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
+  const [pendingRoute, setPendingRoute] =
+    useState<PendingAuthRoute | null>(null);
 
   useEffect(() => {
     let alive = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return;
-      setSignedIn(Boolean(data.session));
-      setNeedsPasswordSetup(requiresGooglePasswordSetup(data.session?.user ?? null));
-      setSessionReady(true);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      setSignedIn(Boolean(session));
-      setNeedsPasswordSetup(requiresGooglePasswordSetup(session?.user ?? null));
-      if (event === 'PASSWORD_RECOVERY') {
-        setRecoveryMode(true);
-        router.replace('/reset-password');
-      } else if (event === 'SIGNED_OUT') {
-        setRecoveryMode(false);
-        setNeedsPasswordSetup(false);
+    const enqueueRoute = (destination: AuthDestination) => {
+      setPendingRoute({ destination });
+    };
+
+    const processAuthUrl = async (url: string) => {
+      try {
+        const destination = await getAuthDestination(url);
+        if (alive && destination) {
+          if (destination === "/reset-password") setRecoveryMode(true);
+          enqueueRoute(destination);
+        }
+      } catch (error) {
+        console.warn("Unable to complete Supabase auth deep link:", error);
       }
-      setSessionReady(true);
+    };
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        setSignedIn(Boolean(session));
+        if (event === "PASSWORD_RECOVERY") {
+          setRecoveryMode(true);
+          enqueueRoute("/reset-password");
+        } else if (event === "SIGNED_OUT") {
+          setRecoveryMode(false);
+          setPendingRoute(null);
+        }
+      },
+    );
+
+    const initialize = async () => {
+      try {
+        const initialUrl =
+          Platform.OS === "web"
+            ? typeof window === "undefined"
+              ? null
+              : window.location.href
+            : await Linking.getInitialURL();
+        if (initialUrl) await processAuthUrl(initialUrl);
+
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!alive) return;
+        setSignedIn(Boolean(data.session));
+      } catch (error) {
+        console.warn("Unable to restore the Supabase session:", error);
+      } finally {
+        if (alive) setSessionReady(true);
+      }
+    };
+    void initialize();
+
+    const linkSubscription = Linking.addEventListener("url", ({ url }) => {
+      void processAuthUrl(url);
     });
-    Linking.getInitialURL().then((url) => { if (url) void handleAuthUrl(url, () => setRecoveryMode(true)); });
-    const linkSubscription = Linking.addEventListener('url', ({ url }) => { void handleAuthUrl(url, () => setRecoveryMode(true)); });
     return () => {
       alive = false;
       listener.subscription.unsubscribe();
@@ -65,42 +108,82 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (!sessionReady || recoveryMode) return;
-    const route = String(segments[0] ?? '');
-    const authRoutes = ['login', 'register', 'forgot-password', 'reset-password', 'set-password'];
+    if (!sessionReady || !pendingRoute) return;
+    router.replace(pendingRoute.destination);
+  }, [sessionReady, pendingRoute]);
+
+  useEffect(() => {
+    const route = String(segments[0] ?? "");
+    const isCallbackRoute =
+      route === "auth" && String(segments[1] ?? "") === "callback";
+    if (
+      !sessionReady ||
+      recoveryMode ||
+      (pendingRoute !== null && isCallbackRoute)
+    )
+      return;
+    const authRoutes = [
+      "login",
+      "register",
+      "forgot-password",
+      "reset-password",
+      "auth",
+    ];
     const inAuthRoute = authRoutes.includes(route);
 
-    if (!signedIn && route !== 'login' && route !== 'register' && route !== 'forgot-password' && route !== 'reset-password') {
-      router.replace('/login');
+    if (!signedIn && !inAuthRoute) {
+      router.replace("/login");
       return;
     }
-    if (signedIn && needsPasswordSetup && route !== 'set-password') {
-      router.replace('/set-password');
-      return;
+    if (signedIn && inAuthRoute && !isCallbackRoute) {
+      router.replace("/");
     }
-    if (signedIn && inAuthRoute && route !== 'set-password') {
-      router.replace('/');
-      return;
-    }
-    if (signedIn && route === 'set-password' && !needsPasswordSetup) {
-      router.replace('/');
-    }
-  }, [sessionReady, signedIn, needsPasswordSetup, recoveryMode, segments]);
+  }, [
+    sessionReady,
+    signedIn,
+    recoveryMode,
+    pendingRoute,
+    segments,
+  ]);
 
-  if (!sessionReady) {
-    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: scheme === 'dark' ? '#000000' : '#F4F6FB' }}><ActivityIndicator color="#5278F5" /></View>;
-  }
-
-  return <>
-    <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: scheme === 'dark' ? '#000000' : '#F4F6FB' }, animation: 'fade' }}>
-      <Stack.Screen name="index" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="login" />
-      <Stack.Screen name="register" />
-      <Stack.Screen name="forgot-password" />
-      <Stack.Screen name="reset-password" />
-      <Stack.Screen name="set-password" />
-    </Stack>
-  </>;
+  return (
+    <AppearancePreferencesProvider>
+      <GlassEffectProvider>
+        {!sessionReady ? (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: scheme === "dark" ? "#000000" : "#F4F6FB",
+          }}
+        >
+          <ActivityIndicator color="#5278F5" />
+        </View>
+      ) : (
+        <>
+          <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: {
+                backgroundColor: scheme === "dark" ? "#000000" : "#F4F6FB",
+              },
+              animation: "fade",
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="register" />
+            <Stack.Screen name="forgot-password" />
+            <Stack.Screen name="reset-password" />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="auth/callback" />
+          </Stack>
+        </>
+        )}
+      </GlassEffectProvider>
+    </AppearancePreferencesProvider>
+  );
 }
