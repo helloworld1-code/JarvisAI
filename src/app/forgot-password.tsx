@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { AuthShell, Field, PrimaryButton, AuthLink, AuthMessage } from '@/components/auth/auth-ui';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { getAuthRedirectUrl } from '@/lib/auth-redirect';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
@@ -14,10 +15,15 @@ export default function ForgotPasswordScreen() {
     setError(''); setSuccess('');
     if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
     setLoading(true);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: 'jarvismobile://reset-password' });
-    setLoading(false);
-    if (resetError) setError(resetError.message);
-    else setSuccess('If an account exists for that email, a password-reset link has been sent.');
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: getAuthRedirectUrl() });
+      if (resetError) setError(resetError.message);
+      else setSuccess('If an account exists for that email, a password-reset link has been sent.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to create a password-reset link.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return <AuthShell title="Forgot password?" subtitle="Enter the email address linked to your Jarvis account.">

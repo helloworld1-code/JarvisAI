@@ -17,13 +17,17 @@ export default function ResetPasswordScreen() {
     if (password.length < 8) { setError('Use a password with at least 8 characters.'); return; }
     if (password !== confirm) { setError('Your passwords do not match.'); return; }
     setLoading(true);
-    const { error: updateError } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-    if (updateError) setError(updateError.message);
-    else {
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
       setSuccess('Your password has been updated.');
-      await supabase.auth.signOut();
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (signOutError) throw signOutError;
       setTimeout(() => router.replace('/login'), 900);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update your password.');
+    } finally {
+      setLoading(false);
     }
   };
 
