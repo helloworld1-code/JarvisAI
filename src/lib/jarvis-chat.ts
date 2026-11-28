@@ -15,7 +15,13 @@ export type ChatAttachment =
 type ChatFunctionResponse = {
   reply?: unknown;
   error?: unknown;
+  model?: unknown;
+  fellBack?: unknown;
+  fallbackReason?: unknown;
 };
+
+/** A reply and the free model that wrote it (`fellBack`: the chosen model was unavailable, so Auto answered) */
+export type JarvisReply = { reply: string; model: string | null; fellBack: boolean; fallbackReason: string | null };
 
 export async function getFunctionErrorMessage(error: Error) {
   if (error instanceof FunctionsHttpError) {
@@ -42,11 +48,15 @@ export async function getFunctionErrorMessage(error: Error) {
   return error.message;
 }
 
-export async function requestJarvisReply(messages: ChatTurn[], options: { instructions?: string } = {}) {
+export async function requestJarvisReply(
+  messages: ChatTurn[],
+  options: { instructions?: string; model?: string } = {},
+): Promise<JarvisReply> {
   const instructions = options.instructions?.trim();
   const { data, error } = await supabase.functions.invoke<ChatFunctionResponse>('jarvis-chat', {
     body: {
       ...(instructions ? { instructions } : {}),
+      ...(options.model ? { model: options.model } : {}),
       messages: messages.map((turn) => ({
         role: turn.role,
         content: turn.content,
@@ -82,5 +92,10 @@ export async function requestJarvisReply(messages: ChatTurn[], options: { instru
   if (typeof data?.reply !== 'string' || !data.reply.trim()) {
     throw new Error('Jarvis did not receive a text response. Please try again.');
   }
-  return data.reply.trim();
+  return {
+    reply: data.reply.trim(),
+    model: typeof data.model === 'string' ? data.model : null,
+    fellBack: data.fellBack === true,
+    fallbackReason: typeof data.fallbackReason === 'string' ? data.fallbackReason : null,
+  };
 }

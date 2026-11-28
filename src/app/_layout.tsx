@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { Geist_400Regular, Geist_500Medium } from "@expo-google-fonts/geist";
 import { GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
+import { AppDialogHost } from "@/components/app-dialog";
 import { useStableColorScheme } from "@/components/auth/auth-ui";
 import { AppearancePreferencesProvider } from "@/context/appearance-preferences";
 import { GlassEffectProvider } from "@/context/glass-effect";
@@ -191,6 +192,8 @@ export default function RootLayout() {
             <Stack.Screen name="profile" />
             <Stack.Screen name="auth/callback" />
           </Stack>
+          {/* Jarvis's own alerts and confirmations, above every screen */}
+          <AppDialogHost />
         </>
         )}
         </SavedRepliesProvider>

@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -15,6 +13,7 @@ import { router } from 'expo-router';
 import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { appAlert } from '@/components/app-dialog';
 import { Surface as GlassSurface } from '@/components/pip-surface';
 import { FONT, usePipColors, useStableColorScheme } from '@/theme/pip';
 import { useSavedReplies } from '@/context/saved-replies';
@@ -84,17 +83,13 @@ export default function LibraryScreen() {
     try {
       await Share.share({ message: text, title: 'Jarvis reply' });
     } catch {
-      Alert.alert('Share unavailable', 'Jarvis could not open the share menu.');
+      appAlert('Share unavailable', 'Jarvis could not open the share menu.');
     }
   };
 
   const confirmRemove = (reply: SavedReply) => {
     const remove = () => removeReply(reply.sourceKey);
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('Remove this reply from your Library? The chat stays in your history.')) remove();
-      return;
-    }
-    Alert.alert('Remove from Library?', 'The chat itself stays in your history.', [
+    appAlert('Remove from Library?', 'The chat itself stays in your history.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: remove },
     ]);

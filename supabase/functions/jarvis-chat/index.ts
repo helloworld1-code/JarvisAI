@@ -17,6 +17,11 @@ const MAX_IMAGE_BASE64_LENGTH = 1_500_000;
 const MAX_ATTACHMENTS_PER_MESSAGE = 3;
 const MAX_TOTAL_LENGTH = 36_000;
 const MAX_INSTRUCTIONS_LENGTH = 4_000;
+// Jarvis only uses free models: OpenRouter's free router, or any model whose id ends in ":free". Anything else is
+// refused, so this function's API key can never be spent on a paid model.
+const AUTO_MODEL = 'openrouter/free';
+const FREE_MODEL_ID = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*:free$/i;
+const MAX_MODEL_ID_LENGTH = 120;
 
 type ChatRole = 'user' | 'assistant';
 type OpenRouterContentPart =
@@ -160,8 +165,20 @@ Deno.serve(async (request: Request) => {
     ? `${SYSTEM_PROMPT}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${instructions}`
     : SYSTEM_PROMPT;
 
-  try {
-    const openRouterResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  // The model to use: "Auto" (the free router) unless a specific free model was chosen.
+  const rawModel = body?.model;
+  if (
+    rawModel !== undefined &&
+    (typeof rawModel !== 'string' ||
+      rawModel.length > MAX_MODEL_ID_LENGTH ||
+      (rawModel !== AUTO_MODEL && !FREE_MODEL_ID.test(rawModel)))
+  ) {
+    return jsonResponse({ error: 'Jarvis can only use free models.' }, 400);
+  }
+  const model = typeof rawModel === 'string' ? rawModel : AUTO_MODEL;
+
+  const ask = (modelId: string) =>
+    fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -169,14 +186,32 @@ Deno.serve(async (request: Request) => {
         'X-Title': 'Jarvis',
       },
       body: JSON.stringify({
-        model: 'openrouter/free',
+        model: modelId,
         messages: [{ role: 'system', content: systemPrompt }, ...chatMessages],
         temperature: 0.7,
-        max_tokens: 700,
+        // the free models all think before answering; keep that short and out of the reply, and leave room for both
+        reasoning: { effort: 'low', exclude: true },
+        max_tokens: 2_000,
       }),
     });
 
-    const result = await openRouterResponse.json().catch(() => null);
+  try {
+    let usedModel = model;
+    let openRouterResponse = await ask(model);
+    let result = await openRouterResponse.json().catch(() => null);
+    let reply = result?.choices?.[0]?.message?.content;
+    // A chosen free model can be busy, retired or return nothing; then answer with the free router instead.
+    const failed = !openRouterResponse.ok || typeof reply !== 'string' || !reply.trim();
+    let fallbackReason: string | null = null;
+    if (failed && model !== AUTO_MODEL) {
+      const detail = result?.error?.message;
+      fallbackReason = `${openRouterResponse.status}${typeof detail === 'string' ? `: ${detail.slice(0, 200)}` : !openRouterResponse.ok ? '' : ': empty reply'}`;
+      usedModel = AUTO_MODEL;
+      openRouterResponse = await ask(AUTO_MODEL);
+      result = await openRouterResponse.json().catch(() => null);
+      reply = result?.choices?.[0]?.message?.content;
+    }
+
     if (!openRouterResponse.ok) {
       const detail = result?.error?.message;
       const message =
@@ -188,12 +223,18 @@ Deno.serve(async (request: Request) => {
       return jsonResponse({ error: message }, openRouterResponse.status === 429 ? 429 : 502);
     }
 
-    const reply = result?.choices?.[0]?.message?.content;
     if (typeof reply !== 'string' || !reply.trim()) {
-      return jsonResponse({ error: 'The selected free model did not return a text response. Please try again.' }, 502);
+      return jsonResponse({ error: 'The free model did not return a text response. Please try again.' }, 502);
     }
 
-    return jsonResponse({ reply: reply.trim() });
+    // `model` is the model OpenRouter actually used (the router names the one it picked); `fellBack` says the
+    // chosen model was unavailable and the router answered instead
+    return jsonResponse({
+      reply: reply.trim(),
+      model: typeof result?.model === 'string' ? result.model : usedModel,
+      fellBack: usedModel !== model,
+      ...(fallbackReason ? { fallbackReason } : {}),
+    });
   } catch {
     return jsonResponse({ error: 'Jarvis could not reach OpenRouter. Check your connection and try again.' }, 502);
   }

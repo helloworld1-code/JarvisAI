@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   Animated,
   FlatList,
   Keyboard,
@@ -30,9 +29,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Head from 'expo-router/head';
 
+import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
+import { ComposerOptions } from '@/components/chat/composer-options';
 import { ThinkingIndicator } from '@/components/chat/thinking-indicator';
+import { getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
 import { Surface } from '@/components/pip-surface';
@@ -217,6 +219,7 @@ export default function HomeScreen() {
   const [isSending, setIsSending] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [modelNotice, setModelNotice] = useState<string | null>(null);
   const voiceInput = useVoiceRecorder();
   const { stop: stopVoiceInput } = voiceInput;
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -426,11 +429,7 @@ export default function HomeScreen() {
       }
     };
     const title = conversation.title || 'this chat';
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Delete \u201c${title}\u201d?\n\nIt will be removed from all your devices. This can\u2019t be undone.`)) remove();
-      return;
-    }
-    Alert.alert('Delete chat?', `\u201c${title}\u201d will be removed from all your devices. This can\u2019t be undone.`, [
+    appAlert('Delete chat?', `\u201c${title}\u201d will be removed from all your devices. This can\u2019t be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: remove },
     ]);
@@ -504,13 +503,13 @@ export default function HomeScreen() {
     try {
       const copied = await Clipboard.setStringAsync(markdownToPlainText(content));
       if (!copied) {
-        Alert.alert('Copy unavailable', 'Your browser could not copy this reply.');
+        appAlert('Copy unavailable', 'Your browser could not copy this reply.');
         return;
       }
       setCopiedReplyKey(replyKey);
       setTimeout(() => setCopiedReplyKey((current) => current === replyKey ? null : current), 1800);
     } catch {
-      Alert.alert('Copy unavailable', 'Jarvis could not copy this reply.');
+      appAlert('Copy unavailable', 'Jarvis could not copy this reply.');
     }
   };
 
@@ -523,7 +522,7 @@ export default function HomeScreen() {
           return;
         }
         const copied = await Clipboard.setStringAsync(plainText);
-        Alert.alert(
+        appAlert(
           copied ? 'Reply copied' : 'Sharing unavailable',
           copied ? 'This browser does not offer a share sheet, so the reply was copied.' : 'Your browser could not share or copy this reply.',
         );
@@ -532,7 +531,7 @@ export default function HomeScreen() {
       await Share.share({ message: plainText, title: 'Jarvis response' }, { dialogTitle: 'Share Jarvis response' });
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
-      Alert.alert('Share unavailable', 'Jarvis could not open the share menu.');
+      appAlert('Share unavailable', 'Jarvis could not open the share menu.');
     }
   };
 
@@ -542,7 +541,7 @@ export default function HomeScreen() {
     try {
       await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(query)}`);
     } catch {
-      Alert.alert('Search unavailable', 'Jarvis could not open web search.');
+      appAlert('Search unavailable', 'Jarvis could not open web search.');
     }
   };
 
@@ -571,14 +570,14 @@ export default function HomeScreen() {
       router.push('/library');
       return;
     }
-    Alert.alert(item, 'This section is not available yet.');
+    appAlert(item, 'This section is not available yet.');
   };
 
   // The Library's "Open chat" lands here, switching out of incognito if needed.
   const openChatById = (conversationId: string) => {
     const conversation = chatHistory.conversations.find((item) => item.id === conversationId);
     if (!conversation) {
-      Alert.alert('Chat not found', 'This chat has not reached this device yet. Try again in a moment.');
+      appAlert('Chat not found', 'This chat has not reached this device yet. Try again in a moment.');
       return;
     }
     requestGeneration.current += 1;
@@ -862,6 +861,7 @@ export default function HomeScreen() {
     setAttachmentMenuOpen(false);
     setAttachmentMenuPage('main');
     setChatError(null);
+    setModelNotice(null);
     setIsSending(true);
     pip.setStatus('loading');
     Keyboard.dismiss();
@@ -869,7 +869,9 @@ export default function HomeScreen() {
     else setNormalMessages(nextMessages);
 
     try {
-      const reply = await requestJarvisReply(messagesForRequest, {
+      const chosenModel = modelForMessage(getModelChoice(), attachments.some((item) => item.kind === 'image'));
+      const answer = await requestJarvisReply(messagesForRequest, {
+        model: chosenModel,
         instructions: [
           mode ? undefined : activeProject?.instructions,
           fromVoice && replyLanguage() ? `Reply only in ${replyLanguage()}, whatever language the user speaks.` : undefined,
@@ -877,6 +879,14 @@ export default function HomeScreen() {
           .filter(Boolean)
           .join('\n\n') || undefined,
       });
+      const reply = answer.reply;
+      // say so when the picked model was busy or retired and Auto answered instead
+      if (answer.fellBack && __DEV__) console.warn(`[jarvis] ${chosenModel} fell back: ${answer.fallbackReason}`);
+      setModelNotice(
+        answer.fellBack
+          ? `${modelName(chosenModel)} ${answer.fallbackReason?.startsWith('429') ? 'is busy right now' : 'couldn\u2019t answer this time'}, so Auto answered with ${modelName(answer.model)}.`
+          : null,
+      );
       const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
       // Keep the reply in history even if you switched chats while it was loading.
       if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
@@ -918,7 +928,7 @@ export default function HomeScreen() {
 
   const showMicrophoneSettingsAlert = (error: unknown) => {
     if (error instanceof MicrophonePermissionError) {
-      Alert.alert('Microphone access needed', error.message, [
+      appAlert('Microphone access needed', error.message, [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open Settings', onPress: () => void Linking.openSettings() },
       ]);
@@ -1441,6 +1451,15 @@ export default function HomeScreen() {
                 </View>
               </View>
             </Surface>
+            {/* project, model and Auto/Manual, under the message box */}
+            <ComposerOptions
+              projects={projectStore.projects}
+              projectId={activeProjectId}
+              showProject={!incognitoMode && !hasConversation}
+              // a new chat can change project without losing what you've typed
+              onPickProject={setActiveProjectId}
+              onNewProject={() => openProjectEditor()}
+            />
           </View>
   );
 
@@ -1599,6 +1618,7 @@ export default function HomeScreen() {
               <>
                 {isSending ? <ThinkingIndicator reduceMotion={reduceMotion} /> : null}
                 {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
+                {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
               </>
             }
             renderItem={({ item: turn, index }) => {

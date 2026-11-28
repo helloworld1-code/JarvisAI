@@ -5,7 +5,6 @@ import Head from 'expo-router/head';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -18,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { appAlert } from '@/components/app-dialog';
 import { BirthdatePickerSheet, CountryPickerSheet, formatBirthdate } from '@/components/profile/pickers';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
 import { countryByCode, flagOf } from '@/lib/countries';
@@ -79,7 +79,7 @@ export default function ProfileScreen() {
   const changePhoto = async (kind: PhotoKind) => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert('Photos access needed', 'Allow Jarvis to use your photos to set a profile picture or cover.', [
+      appAlert('Photos access needed', 'Allow Jarvis to use your photos to set a profile picture or cover.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open Settings', onPress: () => void Linking.openSettings() },
       ]);

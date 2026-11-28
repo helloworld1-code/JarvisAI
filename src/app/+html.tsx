@@ -8,6 +8,12 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
+/* browser autofill paints fields light blue; keep the field's own colours */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
+  -webkit-text-fill-color: currentColor;
+  caret-color: currentColor;
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
 `;
 
 export default function Root({ children }: PropsWithChildren) {

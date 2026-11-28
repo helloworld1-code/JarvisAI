@@ -3,9 +3,10 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { appAlert } from '@/components/app-dialog';
 import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
 import { VoicePickerSheet } from '@/components/voice/voice-picker-sheet';
@@ -75,7 +76,7 @@ export default function SettingsScreen() {
     async (next: ThemePreference) => {
       pip.poke();
       const saved = await setTheme(next);
-      if (!saved) Alert.alert('Appearance', 'Your choice could not be saved on this device.');
+      if (!saved) appAlert('Appearance', 'Your choice could not be saved on this device.');
     },
     [pip, setTheme],
   );
@@ -88,18 +89,14 @@ export default function SettingsScreen() {
       setSigningOut(false);
       pip.setAsleep(false);
       pip.error();
-      Alert.alert('Could not log out', error.message);
+      appAlert('Could not log out', error.message);
       return;
     }
     router.replace('/login');
   }, [pip]);
 
   const confirmSignOut = useCallback(() => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('Log out of Jarvis?')) void performSignOut();
-      return;
-    }
-    Alert.alert('Log out?', 'Your chats stay saved to your account. You can sign in again at any time.', [
+    appAlert('Log out?', 'Your chats stay saved to your account. You can sign in again at any time.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: () => void performSignOut() },
     ]);
