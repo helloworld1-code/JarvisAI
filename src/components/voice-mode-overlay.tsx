@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
 import { DotWave } from '@/components/voice/dot-wave';
+import { VoicePickerSheet } from '@/components/voice/voice-picker-sheet';
 import {
   MAX_VOICE_RECORDING_MS,
   MicrophonePermissionError,
@@ -13,6 +14,7 @@ import {
   useVoiceRecorder,
 } from '@/hooks/use-voice-recorder';
 import { transcribeRecording } from '@/lib/jarvis-voice';
+import { TONES, accentName, speakAsJarvis, useSpeakingVoice } from '@/lib/speaking-voice';
 import { FONT, usePipColors } from '@/theme/pip';
 
 export type VoiceTurnResult = { ok: true; reply: string } | { ok: false; error: string };
@@ -109,7 +111,7 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
       const spoken = toSpeech(result.reply).slice(0, Speech.maxSpeechInputLength);
       setReply(spoken);
       setPhase('speaking');
-      Speech.speak(spoken, {
+      speakAsJarvis(spoken, {
         onDone: () => void listen(),
         onError: () => void listen(),
       });
@@ -137,6 +139,25 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
       void listen();
     }
   };
+
+  // choosing Jarvis's voice pauses the conversation so the previews aren't heard as you talking
+  const speakingVoice = useSpeakingVoice();
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const resumeAfterPickerRef = useRef(false);
+  const openVoicePicker = async () => {
+    if (phase === 'speaking') {
+      void Speech.stop();
+      setPhase('listening');
+    }
+    resumeAfterPickerRef.current = !mutedRef.current;
+    if (!mutedRef.current) await toggleMute();
+    setVoicePickerOpen(true);
+  };
+  const closeVoicePicker = () => {
+    setVoicePickerOpen(false);
+    if (resumeAfterPickerRef.current && mutedRef.current) void toggleMute();
+  };
+  const voiceSummary = `${accentName(speakingVoice.accent)} · ${TONES.find((tone) => tone.id === speakingVoice.tone)?.label ?? 'Balanced'}`;
 
   const handleOrbPress = () => {
     if (muted) void toggleMute();
@@ -245,7 +266,16 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
       style={[StyleSheet.absoluteFill, styles.overlay, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
       <View style={[styles.topBar, { paddingTop: insets.top + 14 }]}>
         <Text style={[styles.wordmark, { color: c.ink }]}>{temporary ? 'Temporary voice chat' : 'Voice mode'}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Jarvis's voice: ${voiceSummary}. Change voice`}
+          onPress={() => void openVoicePicker()}
+          style={({ pressed }) => [styles.voiceButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          <Text style={[styles.voiceButtonLabel, { color: c.ink }]}>Voice</Text>
+          <Text numberOfLines={1} style={[styles.voiceButtonDetail, { color: c.muted }]}>{voiceSummary}</Text>
+        </Pressable>
       </View>
+      <VoicePickerSheet visible={voicePickerOpen} onClose={closeVoicePicker} />
 
       <View style={styles.stage}>
         <PipPeekCard pip={pip} width={Math.min(width - 32, 520)} cardStyle={styles.card}>
@@ -304,7 +334,10 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
 
 const styles = StyleSheet.create({
   overlay: { zIndex: 120, elevation: 120 },
-  topBar: { alignItems: 'center', paddingHorizontal: 20 },
+  topBar: { alignItems: 'center', paddingHorizontal: 20, gap: 12 },
+  voiceButton: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, borderRadius: 18, borderWidth: 1, paddingHorizontal: 14, maxWidth: '100%' },
+  voiceButtonLabel: { fontFamily: FONT.medium, fontSize: 13 },
+  voiceButtonDetail: { fontFamily: FONT.regular, fontSize: 13, flexShrink: 1 },
   wordmark: { fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   card: { padding: 0 },

@@ -121,7 +121,8 @@ type IconName =
   | 'mic.slash'
   | 'bookmark'
   | 'bookmark.fill'
-  | 'magnifyingglass';
+  | 'magnifyingglass'
+  | 'trash';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -155,6 +156,7 @@ const androidSymbolNames = {
   bookmark: 'bookmark_border',
   'bookmark.fill': 'bookmark',
   magnifyingglass: 'search',
+  trash: 'delete',
 } satisfies Record<IconName, AndroidSymbol>;
 
 export default function HomeScreen() {
@@ -189,6 +191,7 @@ export default function HomeScreen() {
   const [copiedReplyKey, setCopiedReplyKey] = useState<string | null>(null);
   const [chatQuery, setChatQuery] = useState('');
   const [hoveredReply, setHoveredReply] = useState<number | null>(null);
+  const [hoveredChat, setHoveredChat] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
@@ -385,6 +388,34 @@ export default function HomeScreen() {
     }
     setDrawerOpen(false);
     Keyboard.dismiss();
+  };
+
+  // deleting asks first; it removes the chat from this device and from your account (so every device)
+  const confirmDeleteConversation = (conversation: SavedConversation) => {
+    const remove = () => {
+      if (incognitoMode) {
+        setTemporaryConversations((current) => current.filter((item) => item.id !== conversation.id));
+        return;
+      }
+      chatHistory.deleteConversation(conversation.id);
+      if (conversation.id === activeConversationId) {
+        // leave the deleted chat without saving it again
+        requestGeneration.current += 1;
+        setIsSending(false);
+        setChatError(null);
+        setNormalMessages([]);
+        setActiveConversationId(null);
+      }
+    };
+    const title = conversation.title || 'this chat';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`Delete \u201c${title}\u201d?\n\nIt will be removed from all your devices. This can\u2019t be undone.`)) remove();
+      return;
+    }
+    Alert.alert('Delete chat?', `\u201c${title}\u201d will be removed from all your devices. This can\u2019t be undone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: remove },
+    ]);
   };
 
   const toggleIncognito = () => {
@@ -1172,18 +1203,22 @@ export default function HomeScreen() {
                     <Text style={[styles.historyGroupLabel, { color: colors.tertiaryText }]}>{group.label}</Text>
                     {group.items.map((conversation) => {
                       const isActive = !incognitoMode && conversation.id === activeConversationId;
+                      // the trash button shows on the open chat, and on desktop on the chat you point at
+                      const showDelete = isActive || hoveredChat === conversation.id;
                       return (
-                        <Pressable
+                        <View
                           key={conversation.id}
+                          onPointerEnter={() => setHoveredChat(conversation.id)}
+                          onPointerLeave={() => setHoveredChat((current) => (current === conversation.id ? null : current))}
+                          style={[styles.chatRow, (isActive || hoveredChat === conversation.id) && { backgroundColor: colors.accentSoft }]}>
+                        <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Open conversation ${conversation.title}`}
+                          accessibilityHint="Press and hold to delete"
                           accessibilityState={{ selected: isActive }}
                           onPress={() => openConversation(conversation)}
-                          style={(state) => [
-                            styles.recentConversationItem, isHovered(state) && { backgroundColor: colors.accentSoft },
-                            isActive && { backgroundColor: colors.accentSoft },
-                            state.pressed && styles.pressed,
-                          ]}>
+                          onLongPress={() => confirmDeleteConversation(conversation)}
+                          style={(state) => [styles.recentConversationItem, styles.chatRowMain, state.pressed && styles.pressed]}>
                           <View style={styles.navigationIcon}>
                             {icon('bubble.left', '◌', isActive ? colors.accentText : colors.secondaryText, 17)}
                           </View>
@@ -1193,6 +1228,21 @@ export default function HomeScreen() {
                             {conversation.title}
                           </Text>
                         </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete conversation ${conversation.title}`}
+                          hitSlop={6}
+                          disabled={!showDelete}
+                          onPress={() => confirmDeleteConversation(conversation)}
+                          style={(state) => [
+                            styles.chatDeleteButton,
+                            !showDelete && styles.hiddenActions,
+                            isHovered(state) && { backgroundColor: colors.background },
+                            state.pressed && styles.pressed,
+                          ]}>
+                          {icon('trash', '🗑', colors.secondaryText, 15)}
+                        </Pressable>
+                        </View>
                       );
                     })}
                     </View>
@@ -1658,11 +1708,11 @@ export default function HomeScreen() {
                   {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : 'Jarvis'}
                 </Text>
                 <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.primaryText }]}>
-                  {incognitoMode ? 'Pip isn\u2019t looking' : !isOnline ? 'Pip is resting' : 'What can I help with?'}
+                  {incognitoMode ? 'Jarvis isn\u2019t looking' : !isOnline ? 'Jarvis is resting' : 'What can I help with?'}
                 </Text>
                 {incognitoMode ? (
                   <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                    This chat isn\u2019t saved and disappears when you leave it. Messages are still sent to the AI for
+                    This chat isn’t saved and disappears when you leave it. Messages are still sent to the AI for
                     replies.
                   </Text>
                 ) : !isOnline ? (
@@ -1936,6 +1986,9 @@ const styles = StyleSheet.create({
   wideColumn: { maxWidth: 760 },
   assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
   hiddenActions: { opacity: 0 },
+  chatRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, borderCurve: 'continuous' },
+  chatRowMain: { flex: 1, width: 'auto', minWidth: 0 },
+  chatDeleteButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginRight: 5 },
   centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
   chatSearch: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 21, borderWidth: 1, paddingHorizontal: 14, marginBottom: 18 },
   chatSearchInput: { flex: 1, minWidth: 0, height: 40, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },

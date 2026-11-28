@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import {
+  deleteRemoteConversation,
   fetchRemoteHistory,
   mergeHistories,
   pushConversation,
+  readDeletedIds,
   readLocalHistory,
   sortConversations,
   toStorableMessages,
+  writeDeletedIds,
   writeLocalHistory,
   type StoredConversation,
 } from '@/lib/chat-history';
@@ -26,6 +29,37 @@ export function useChatHistory() {
   const userIdRef = useRef<string | null>(null);
   const localWrite = useRef(Promise.resolve());
   const syncing = useRef(false);
+  // chats you deleted that may still be in your account (e.g. deleted while offline)
+  const deletedRef = useRef<Set<string>>(new Set());
+
+  const persistDeleted = useCallback(() => {
+    const owner = userIdRef.current;
+    if (!owner) return;
+    void writeDeletedIds(owner, [...deletedRef.current]).catch(() => undefined);
+  }, []);
+
+  const deletePending = useCallback(async () => {
+    for (const id of [...deletedRef.current]) {
+      try {
+        await deleteRemoteConversation(id);
+      } catch (error) {
+        console.warn('A deleted chat will be removed from your account when Jarvis can reach it:', error);
+        return;
+      }
+    }
+  }, []);
+
+  /** Merges in the account's copy, and forgets deletions the account has caught up with. */
+  const mergeRemote = useCallback(
+    (remote: StoredConversation[], fetchedAt: number) => {
+      const stillThere = new Set(remote.map((conversation) => conversation.id));
+      const before = deletedRef.current.size;
+      deletedRef.current = new Set([...deletedRef.current].filter((id) => stillThere.has(id)));
+      if (deletedRef.current.size !== before) persistDeleted();
+      return mergeHistories(conversationsRef.current, remote, deletedRef.current, fetchedAt);
+    },
+    [persistDeleted],
+  );
 
   const apply = useCallback((next: StoredConversation[]) => {
     conversationsRef.current = next;
@@ -87,38 +121,43 @@ export function useChatHistory() {
     let cancelled = false;
     void (async () => {
       const local = userId ? await readLocalHistory(userId) : [];
+      deletedRef.current = new Set(userId ? await readDeletedIds(userId) : []);
       if (cancelled) return;
-      apply(local);
+      apply(local.filter((conversation) => !deletedRef.current.has(conversation.id)));
       if (!userId) return;
       try {
+        const fetchedAt = Date.now();
         const remote = await fetchRemoteHistory();
         if (cancelled) return;
-        apply(mergeHistories(conversationsRef.current, remote));
+        apply(mergeRemote(remote, fetchedAt));
         persistLocal();
       } catch (error) {
         console.warn('Showing chats saved on this device; Supabase history is unavailable:', error);
       }
+      if (!cancelled) await deletePending();
       if (!cancelled) await uploadPending();
     })();
     return () => {
       cancelled = true;
     };
-  }, [userId, apply, persistLocal, uploadPending]);
+  }, [userId, apply, persistLocal, uploadPending, deletePending, mergeRemote]);
 
   // Pulls chats made on your other devices, then uploads anything still pending here.
   const refresh = useCallback(async () => {
     if (!userIdRef.current) return;
     const owner = userIdRef.current;
     try {
+      await deletePending();
+      const fetchedAt = Date.now();
       const remote = await fetchRemoteHistory();
       if (userIdRef.current !== owner) return;
-      apply(mergeHistories(conversationsRef.current, remote));
+      apply(mergeRemote(remote, fetchedAt));
       persistLocal();
     } catch (error) {
       console.warn('Could not refresh chat history from Supabase:', error);
     }
     await uploadPending();
-  }, [apply, persistLocal, uploadPending]);
+  }, [apply, persistLocal, uploadPending, deletePending, mergeRemote]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -152,5 +191,19 @@ export function useChatHistory() {
     [apply, markSynced, persistLocal],
   );
 
-  return { conversations, saveConversation, refresh };
+  /** Deletes a chat from this device and from your account (or as soon as the account can be reached). */
+  const deleteConversation = useCallback(
+    (id: string) => {
+      deletedRef.current.add(id);
+      persistDeleted();
+      apply(conversationsRef.current.filter((conversation) => conversation.id !== id));
+      persistLocal();
+      void deleteRemoteConversation(id).catch((error) =>
+        console.warn('Chat deleted on this device; it will be removed from your account later:', error),
+      );
+    },
+    [apply, persistDeleted, persistLocal],
+  );
+
+  return { conversations, saveConversation, refresh, deleteConversation };
 }

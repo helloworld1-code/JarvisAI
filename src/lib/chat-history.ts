@@ -136,14 +136,50 @@ export async function pushConversation(conversation: StoredConversation) {
   if (messagesError) throw messagesError;
 }
 
-/** Combines both copies; whichever side changed most recently wins for each chat. */
-export function mergeHistories(local: StoredConversation[], remote: StoredConversation[]) {
+/**
+ * Combines both copies; whichever side changed most recently wins for each chat. Chats you deleted are left out, and
+ * so is a chat that was already uploaded but is no longer in the account (deleted on another device). Chats saved
+ * in the last minute are kept, in case they were uploaded just after the account was read.
+ */
+export function mergeHistories(
+  local: StoredConversation[],
+  remote: StoredConversation[],
+  deleted: ReadonlySet<string> = new Set(),
+  fetchedAt = Date.now(),
+) {
   const merged = new Map<string, StoredConversation>();
-  for (const conversation of remote) merged.set(conversation.id, conversation);
+  for (const conversation of remote) {
+    if (!deleted.has(conversation.id)) merged.set(conversation.id, conversation);
+  }
   for (const conversation of local) {
+    if (deleted.has(conversation.id)) continue;
     const remoteCopy = merged.get(conversation.id);
+    if (!remoteCopy && conversation.synced && Date.parse(conversation.updatedAt) < fetchedAt - 60_000) continue;
     // On a tie keep the device copy: it still has local image previews.
     if (!remoteCopy || conversation.updatedAt >= remoteCopy.updatedAt) merged.set(conversation.id, conversation);
   }
   return sortConversations([...merged.values()]);
+}
+
+// Chats you deleted while Jarvis could not reach your account are remembered here and deleted there later.
+const deletedKey = (userId: string) => `jarvis.chatHistory.deleted.v1.${userId}`;
+
+export async function readDeletedIds(userId: string): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(deletedKey(userId));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function writeDeletedIds(userId: string, ids: string[]) {
+  await AsyncStorage.setItem(deletedKey(userId), JSON.stringify(ids));
+}
+
+/** Deletes a chat and its messages from the account */
+export async function deleteRemoteConversation(id: string) {
+  const { error } = await supabase.from('chat_conversations').delete().eq('id', id);
+  if (error) throw error;
 }

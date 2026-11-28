@@ -8,8 +8,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
+import { VoicePickerSheet } from '@/components/voice/voice-picker-sheet';
 import { useAppearancePreferences, type ThemePreference } from '@/context/appearance-preferences';
 import { fetchProfile, photoUrl } from '@/lib/profile';
+import { TONES, accentName, useSpeakingVoice } from '@/lib/speaking-voice';
 import { supabase } from '@/lib/supabase';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -28,6 +30,8 @@ export default function SettingsScreen() {
   const { theme, setTheme } = useAppearancePreferences();
   const [email, setEmail] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const speakingVoice = useSpeakingVoice();
   const [profile, setProfile] = useState<{ name: string; avatar: string | null; cover: string | null }>({
     name: '',
     avatar: null,
@@ -170,6 +174,28 @@ export default function SettingsScreen() {
           </View>
 
           <View style={styles.section}>
+            <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>Voice</Text>
+            <View style={card}>
+              <View style={styles.infoRow}>
+                <View style={styles.voiceCopy}>
+                  <Text style={[styles.rowTitle, { color: c.ink }]}>Jarvis&apos;s voice</Text>
+                  <Text style={[styles.rowDetail, { color: c.muted }]}>
+                    {`${accentName(speakingVoice.accent)} accent · ${TONES.find((tone) => tone.id === speakingVoice.tone)?.label ?? 'Balanced'} tone`}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change Jarvis's voice"
+                  onPress={() => setVoicePickerOpen(true)}
+                  style={({ pressed }) => [styles.changeButton, { backgroundColor: c.field, borderColor: c.fieldRim }, pressed && styles.pressed]}>
+                  <Text style={[styles.editLabel, { color: c.ink }]}>Change</Text>
+                </Pressable>
+              </View>
+              <Text style={[styles.rowDetail, { color: c.muted }]}>Used when Jarvis talks back in voice mode.</Text>
+            </View>
+          </View>
+
+          <View style={styles.section}>
             <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>About</Text>
             <View style={card}>
               <View style={styles.infoRow}>
@@ -207,6 +233,7 @@ export default function SettingsScreen() {
       <Head>
         <title>Settings · Jarvis</title>
       </Head>
+      <VoicePickerSheet visible={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
@@ -274,6 +301,8 @@ const styles = StyleSheet.create({
   logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
   pressed: { opacity: 0.7 },
+  voiceCopy: { flex: 1, minWidth: 0, gap: 2 },
+  changeButton: { height: 40, borderRadius: 20, borderWidth: 1, paddingHorizontal: 18, justifyContent: 'center' },
   columns: { alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 28, paddingTop: 12 },
   settingsColumn: { flex: 1, minWidth: 0, gap: 22, paddingTop: 24 },
 });
