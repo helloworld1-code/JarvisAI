@@ -172,7 +172,17 @@ export default function RegisterScreen() {
         <AuthText>Already have an account?</AuthText>
         <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
-      <AgreementSheet visible={agreementOpen} busy={loading} onAgree={() => void createAccount()} onDisagree={disagree} />
+      <AgreementSheet
+        visible={agreementOpen}
+        busy={loading}
+        onAgree={() => void createAccount()}
+        onDisagree={disagree}
+        onOpenDocument={(document) => {
+          // the sheet closes so the page can show; tap Create account again to come back to it
+          setAgreementOpen(false);
+          router.push(document === "terms" ? "/terms" : "/privacy");
+        }}
+      />
     </AuthShell>
   );
 }

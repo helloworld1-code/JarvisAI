@@ -146,6 +146,8 @@ export default function RootLayout() {
       "auth",
     ];
     const inAuthRoute = authRoutes.includes(route);
+    // the Terms of Use and Privacy Policy are open to everyone, signed in or not
+    if (route === "terms" || route === "privacy") return;
 
     if (!signedIn && !inAuthRoute) {
       router.replace("/login");
@@ -199,6 +201,8 @@ export default function RootLayout() {
             <Stack.Screen name="library" />
             <Stack.Screen name="profile" />
             <Stack.Screen name="auth/callback" />
+            <Stack.Screen name="terms" />
+            <Stack.Screen name="privacy" />
           </Stack>
           {/* Jarvis's own alerts and confirmations, above every screen */}
           <AppDialogHost />

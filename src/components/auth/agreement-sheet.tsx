@@ -9,7 +9,8 @@ import { FONT, usePipColors } from '@/theme/pip';
  * agreements to switch on. Agree creates the account; Disagree creates nothing. Bump AGREEMENT_VERSION when the text
  * changes in a way people should agree to again (it is saved on the account with the time they agreed).
  */
-export const AGREEMENT_VERSION = 1;
+// 2: the agreement became the Terms of Use and Privacy Policy (src/lib/legal.ts), with the 13+ age requirement
+export const AGREEMENT_VERSION = 2;
 
 const DATA_POINTS: [string, string][] = [
   ['Your account', 'Your email and password (stored securely by Supabase), plus any profile details you add.'],
@@ -24,12 +25,15 @@ export function AgreementSheet({
   busy,
   onAgree,
   onDisagree,
+  onOpenDocument,
 }: {
   visible: boolean;
   /** the account is being created */
   busy: boolean;
   onAgree: () => void;
   onDisagree: () => void;
+  /** open the full document (the sheet closes; your switches stay as you left them) */
+  onOpenDocument: (document: 'terms' | 'privacy') => void;
 }) {
   const c = usePipColors();
   const insets = useSafeAreaInsets();
@@ -50,15 +54,16 @@ export function AgreementSheet({
         <Text style={[styles.toggleTitle, { color: c.ink }]}>{title}</Text>
         <Text style={[styles.toggleDetail, { color: c.muted }]}>{detail}</Text>
       </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        trackColor={{ false: c.fieldRim, true: c.ink }}
-        thumbColor={value ? c.buttonText : c.card}
-        ios_backgroundColor={c.fieldRim}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
+      {/* the whole row is the switch for screen readers, so the inner one is hidden from them */}
+      <View aria-hidden>
+        <Switch
+          value={value}
+          onValueChange={onChange}
+          trackColor={{ false: c.fieldRim, true: c.ink }}
+          thumbColor={value ? c.buttonText : c.card}
+          ios_backgroundColor={c.fieldRim}
+        />
+      </View>
     </Pressable>
   );
 
@@ -85,12 +90,21 @@ export function AgreementSheet({
               ))}
             </View>
 
-            {toggle(dataOk, setDataOk, 'I understand how my data is used', 'As described above.')}
+            <View style={styles.links}>
+              <Pressable accessibilityRole="link" hitSlop={8} onPress={() => onOpenDocument('privacy')}>
+                <Text style={[styles.link, { color: c.ink }]}>Read the Privacy Policy</Text>
+              </Pressable>
+              <Pressable accessibilityRole="link" hitSlop={8} onPress={() => onOpenDocument('terms')}>
+                <Text style={[styles.link, { color: c.ink }]}>Read the Terms of Use</Text>
+              </Pressable>
+            </View>
+
+            {toggle(dataOk, setDataOk, 'I agree to the Privacy Policy', 'How JarvisAI collects and uses my data, summarised above.')}
             {toggle(
               useOk,
               setUseOk,
-              'I’ll use JarvisAI responsibly',
-              'AI can make mistakes, so I’ll check important answers and won’t share passwords or other sensitive details.',
+              'I agree to the Terms of Use',
+              'I’m 13 or older, I’ll use JarvisAI responsibly, and I know AI can make mistakes.',
             )}
           </ScrollView>
 
@@ -135,6 +149,8 @@ const styles = StyleSheet.create({
   point: { gap: 2 },
   pointHeading: { fontFamily: FONT.medium, fontSize: 14 },
   pointText: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
+  link: { fontFamily: FONT.medium, fontSize: 14, textDecorationLine: 'underline' },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 18, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 12 },
   toggleCopy: { flex: 1, minWidth: 0, gap: 2 },
   toggleTitle: { fontFamily: FONT.medium, fontSize: 15 },

@@ -209,6 +209,22 @@ export default function SettingsScreen() {
                 Saved to your account and on this device. Temporary chats are never saved. Messages are sent to the AI
                 service for replies, and voice to Groq for transcription.
               </Text>
+              <View style={[styles.divider, { backgroundColor: c.rim }]} />
+              {(
+                [
+                  ['Privacy Policy', '/privacy'],
+                  ['Terms of Use', '/terms'],
+                ] as const
+              ).map(([label, href]) => (
+                <Pressable
+                  key={href}
+                  accessibilityRole="link"
+                  onPress={() => router.push(href)}
+                  style={({ pressed }) => [styles.infoRow, pressed && styles.pressed]}>
+                  <Text style={[styles.rowTitle, { color: c.ink }]}>{label}</Text>
+                  <Text style={[styles.rowValue, { color: c.muted }]}>›</Text>
+                </Pressable>
+              ))}
             </View>
           </View>
 
