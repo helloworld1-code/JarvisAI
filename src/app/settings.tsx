@@ -231,7 +231,7 @@ export default function SettingsScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
       <Head>
-        <title>Settings · Jarvis</title>
+        <title>Settings · JarvisAI</title>
       </Head>
       <VoicePickerSheet visible={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>

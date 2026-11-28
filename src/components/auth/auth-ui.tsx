@@ -92,7 +92,7 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
     <PipContext.Provider value={controller}>
       <RevealContext.Provider value={reveal}>
       <Head>
-        <title>{`${title} · Jarvis`}</title>
+        <title>{`${title} · JarvisAI`}</title>
       </Head>
       {/* "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts content above the keyboard */}
       <KeyboardAvoidingView

@@ -1436,7 +1436,7 @@ export default function HomeScreen() {
         { backgroundColor: colors.background, experimental_backgroundImage: colors.glow },
       ]}>
       <Head>
-        <title>{incognitoMode ? 'Temporary chat · Jarvis' : activeProject ? `${activeProject.name} · Jarvis` : 'Jarvis'}</title>
+        <title>{incognitoMode ? 'Temporary chat · JarvisAI' : activeProject ? `${activeProject.name} · JarvisAI` : 'JarvisAI'}</title>
       </Head>
       {wide ? (
         <View

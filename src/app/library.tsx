@@ -103,7 +103,7 @@ export default function LibraryScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: palette.background, experimental_backgroundImage: pc.glow }]}>
       <Head>
-        <title>Library · Jarvis</title>
+        <title>Library · JarvisAI</title>
       </Head>
 
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>

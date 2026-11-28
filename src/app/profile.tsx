@@ -141,7 +141,7 @@ export default function ProfileScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
       <Head>
-        <title>Edit profile · Jarvis</title>
+        <title>Edit profile · JarvisAI</title>
       </Head>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
