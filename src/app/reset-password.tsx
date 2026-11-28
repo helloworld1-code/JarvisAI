@@ -1,44 +1,103 @@
-import { useRef, useState, type ComponentRef } from 'react';
 import { router } from 'expo-router';
-import { TextInput, View } from 'react-native';
-import { AuthShell, PasswordField, PrimaryButton, AuthLink, AuthMessage } from '@/components/auth/auth-ui';
+import { useRef, useState, type ComponentRef } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+
+import { AuthLink, AuthMessage, AuthShell, PasswordField, PrimaryButton } from '@/components/auth/auth-ui';
+import { usePip } from '@/components/pip/use-pip';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 export default function ResetPasswordScreen() {
+  const pip = usePip();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [mismatch, setMismatch] = useState(false);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const ready = password.length >= 8 && password === confirm;
+
+  const fail = (message: string) => {
+    setError(message);
+    pip.error();
+  };
 
   const submit = async () => {
-    if (loading) return;
-    setError(''); setSuccess('');
-    if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
-    if (password.length < 8) { setError('Use a password with at least 8 characters.'); return; }
-    if (password !== confirm) { setError('Your passwords do not match.'); return; }
+    if (loading || done) return;
+    setError('');
+    if (!isSupabaseConfigured) return fail('Add your Supabase URL and publishable key to the local .env file first.');
+    if (password.length < 8) return fail('Use a password with at least 8 characters.');
+    if (password !== confirm) {
+      setMismatch(true);
+      return fail('Your passwords do not match.');
+    }
     setLoading(true);
+    pip.setStatus('loading');
     try {
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
-      setSuccess('Your password has been updated.');
+      setDone(true);
+      pip.setStatus('success');
       const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
       if (signOutError) throw signOutError;
-      setTimeout(() => router.replace('/login'), 900);
+      setTimeout(() => router.replace('/login'), 1100);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to update your password.');
+      pip.setStatus('idle');
+      fail(cause instanceof Error ? cause.message : 'Unable to update your password.');
     } finally {
       setLoading(false);
     }
   };
 
-  return <AuthShell title="Set new password" subtitle="Choose a new password for your Jarvis account.">
-    <PasswordField label="New Password" value={password} onChangeText={setPassword} placeholder="Enter a new password" autoCapitalize="none" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => confirmRef.current?.focus()} />
-    <PasswordField ref={confirmRef} label="Confirm New Password" value={confirm} onChangeText={setConfirm} placeholder="Re-enter your new password" autoCapitalize="none" returnKeyType="go" onSubmitEditing={() => void submit()} />
-    {error ? <AuthMessage error>{error}</AuthMessage> : null}
-    {success ? <AuthMessage>{success}</AuthMessage> : null}
-    <PrimaryButton title="Update Password" onPress={submit} loading={loading} />
-    <View style={{ alignItems: 'center', marginTop: 8 }}><AuthLink onPress={() => router.replace('/login')}>Back to Sign In</AuthLink></View>
-  </AuthShell>;
+  return (
+    <AuthShell title="New password" subtitle="Choose a new password for your Jarvis account." pip={pip} ready={ready && !loading && !done}>
+      <PasswordField
+        label="Password"
+        value={password}
+        onChangeText={(text) => {
+          setPassword(text);
+          setMismatch(false);
+        }}
+        placeholder="8+ characters"
+        autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => confirmRef.current?.focus()}
+      />
+      <PasswordField
+        ref={confirmRef}
+        label="Confirm password"
+        value={confirm}
+        error={mismatch ? 'No match' : undefined}
+        onChangeText={(text) => {
+          setConfirm(text);
+          setMismatch(false);
+        }}
+        placeholder="Type it again"
+        autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+      />
+      {done ? <AuthMessage success>Password updated. Sign in with your new password.</AuthMessage> : null}
+      {error ? <AuthMessage error>{error}</AuthMessage> : null}
+      <PrimaryButton
+        title="Update password"
+        loadingLabel="Saving"
+        onPress={() => void submit()}
+        loading={loading}
+        done={done ? 'Password updated' : undefined}
+      />
+      <View style={styles.center}>
+        <AuthLink onPress={() => router.replace('/login')}>Back to sign in</AuthLink>
+      </View>
+    </AuthShell>
+  );
 }
+
+const styles = StyleSheet.create({
+  center: { alignItems: 'center', marginTop: 6 },
+});

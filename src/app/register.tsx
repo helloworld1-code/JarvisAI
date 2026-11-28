@@ -1,51 +1,54 @@
+import { router } from "expo-router";
+import { useRef, useState, type ComponentRef } from "react";
+import { StyleSheet, TextInput, View } from "react-native";
+
 import {
   AuthLink,
   AuthMessage,
   AuthShell,
+  AuthText,
   Field,
   PasswordField,
   PrimaryButton,
-  useStableColorScheme,
 } from "@/components/auth/auth-ui";
+import { usePip } from "@/components/pip/use-pip";
 import { getAuthRedirectUrl } from "@/lib/auth-redirect";
 import { isSupabaseConfigured, supabaseSignupClient } from "@/lib/supabase";
-import { router } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
-import { Text, TextInput, View } from "react-native";
+
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegisterScreen() {
+  const pip = usePip();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState("");
-  const dark = useStableColorScheme() === "dark";
+  const [mismatch, setMismatch] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const ready = EMAIL_OK.test(email.trim()) && password.length >= 8 && password === confirm;
+  const tooShort = password.length > 0 && password.length < 8;
+
+  const fail = (message: string) => {
+    setError(message);
+    pip.error();
+  };
 
   const submit = async () => {
-    if (loading) return;
+    if (loading || done) return;
     setError("");
-    if (!isSupabaseConfigured) {
-      setError(
-        "Add your Supabase URL and publishable key to the local .env file first.",
-      );
-      return;
-    }
-    if (!email.trim()) {
-      setError("Enter your email address.");
-      return;
-    }
-    if (password.length < 8) {
-      setError("Use a password with at least 8 characters.");
-      return;
-    }
+    if (!isSupabaseConfigured) return fail("Add your Supabase URL and publishable key to the local .env file first.");
+    if (!EMAIL_OK.test(email.trim())) return fail("Enter a full email address, like you@example.com.");
+    if (password.length < 8) return fail("Use a password with at least 8 characters.");
     if (password !== confirm) {
-      setError("Your passwords do not match.");
-      return;
+      setMismatch(true);
+      return fail("Your passwords do not match.");
     }
 
     setLoading(true);
+    pip.setStatus("loading");
     try {
       let emailRedirectTo: string | undefined;
       try {
@@ -53,34 +56,37 @@ export default function RegisterScreen() {
       } catch {
         // Local web dev has no public callback; Supabase falls back to its Site URL.
       }
-      const { data, error: signUpError } =
-        await supabaseSignupClient.auth.signUp({
-          email: email.trim(),
-          password,
-          options: emailRedirectTo ? { emailRedirectTo } : undefined,
-        });
-      if (signUpError) throw signUpError;
-      router.replace({
-        pathname: "/login",
-        params: { signup: data.session ? "created" : "confirm" },
+      const { data, error: signUpError } = await supabaseSignupClient.auth.signUp({
+        email: email.trim(),
+        password,
+        options: emailRedirectTo ? { emailRedirectTo } : undefined,
       });
+      if (signUpError) throw signUpError;
+      setDone(true);
+      pip.setStatus("success");
+      setTimeout(
+        () => router.replace({ pathname: "/login", params: { signup: data.session ? "created" : "confirm" } }),
+        900,
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to create your account.");
+      pip.setStatus("idle");
+      fail(e instanceof Error ? e.message : "Unable to create your account.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <AuthShell title="Create account" subtitle="Set up your Jarvis workspace.">
+    <AuthShell title="Create account" pip={pip} ready={ready && !loading && !done}>
       <Field
-        label="Email Address"
+        label="Email"
         value={email}
         onChangeText={setEmail}
-        placeholder="Enter your email address"
+        placeholder="you@example.com"
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="email"
+        textContentType="emailAddress"
         returnKeyType="next"
         submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}
@@ -89,43 +95,57 @@ export default function RegisterScreen() {
         ref={passwordRef}
         label="Password"
         value={password}
-        onChangeText={setPassword}
-        placeholder="Create a password"
+        onChangeText={(text) => {
+          setPassword(text);
+          setMismatch(false);
+        }}
+        placeholder="8+ characters"
         autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
         returnKeyType="next"
         submitBehavior="submit"
         onSubmitEditing={() => confirmRef.current?.focus()}
       />
       <PasswordField
         ref={confirmRef}
-        label="Confirm Password"
+        label="Confirm password"
         value={confirm}
-        onChangeText={setConfirm}
-        placeholder="Re-enter your password"
+        error={mismatch ? "No match" : undefined}
+        onChangeText={(text) => {
+          setConfirm(text);
+          setMismatch(false);
+        }}
+        onBlur={() => {
+          if (confirm && password && confirm !== password) {
+            setMismatch(true);
+            pip.error();
+          }
+        }}
+        placeholder="Type it again"
         autoCapitalize="none"
+        autoComplete="new-password"
+        textContentType="newPassword"
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
+      {tooShort && !error ? <AuthMessage>{8 - password.length} more characters to go.</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton
-        title="Create Account"
-        onPress={submit}
+        title="Create account"
+        loadingLabel="Creating"
+        onPress={() => void submit()}
         loading={loading}
+        done={done ? "Account created" : undefined}
       />
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "center",
-          gap: 6,
-          flexWrap: "wrap",
-          marginTop: 8,
-        }}
-      >
-        <Text style={{ color: dark ? "#C3C6D7" : "#434655", fontSize: 14 }}>
-          Already have an account?
-        </Text>
-        <AuthLink onPress={() => router.replace("/login")}>Sign In</AuthLink>
+      <View style={styles.row}>
+        <AuthText>Already have an account?</AuthText>
+        <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
     </AuthShell>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, marginTop: 6, flexWrap: "wrap" },
+});

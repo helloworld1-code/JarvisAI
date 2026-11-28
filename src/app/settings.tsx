@@ -1,82 +1,61 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { router } from 'expo-router';
+import Constants from 'expo-constants';
+import { Image } from 'expo-image';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useStableColorScheme } from '@/components/auth/auth-ui';
-import { GlassSurface } from '@/components/glass-surface';
-import {
-  ACCENT_CHOICES,
-  useAppearancePreferences,
-  type AccentPreference,
-  type ThemePreference,
-} from '@/context/appearance-preferences';
+import { PipPeekCard } from '@/components/auth/auth-ui';
+import { usePip } from '@/components/pip/use-pip';
+import { useAppearancePreferences, type ThemePreference } from '@/context/appearance-preferences';
+import { fetchProfile, photoUrl } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
+import { FONT, usePipColors } from '@/theme/pip';
 
-const THEME_CHOICES: { id: ThemePreference; label: string; icon: string }[] = [
-  { id: 'system', label: 'System', icon: '◉' },
-  { id: 'light', label: 'Light', icon: '☼' },
-  { id: 'dark', label: 'Dark', icon: '◐' },
+const THEME_CHOICES: { id: ThemePreference; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
-function withAlpha(hex: string, alpha: number) {
-  const normalized = hex.replace('#', '');
-  const value = Number.parseInt(normalized, 16);
-  const red = (value >> 16) & 255;
-  const green = (value >> 8) & 255;
-  const blue = value & 255;
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-}
-
+/** Settings in the Pip look: Pip peeks over the account card; appearance, about and log out below */
 export default function SettingsScreen() {
-  const dark = useStableColorScheme() === 'dark';
+  const c = usePipColors();
   const insets = useSafeAreaInsets();
-  const { theme, accent, accentTokens, setTheme, setAccent } = useAppearancePreferences();
+  const { width } = useWindowDimensions();
+  const pip = usePip();
+  const { theme, setTheme } = useAppearancePreferences();
   const [email, setEmail] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [profile, setProfile] = useState<{ name: string; avatar: string | null; cover: string | null }>({
+    name: '',
+    avatar: null,
+    cover: null,
+  });
 
-  const palette = useMemo(
-    () =>
-      dark
-        ? {
-            background: '#080A11',
-            surface: '#171A24',
-            text: '#F5F6FA',
-            secondary: '#B3B8C7',
-            tertiary: '#82899B',
-            border: 'rgba(255,255,255,0.14)',
-            separator: 'rgba(255,255,255,0.11)',
-            selectionTrack: 'rgba(255,255,255,0.08)',
-            shadow: '#000000',
-            danger: '#FF8D98',
-          }
-        : {
-            background: '#F4F6FC',
-            surface: '#FFFFFF',
-            text: '#171923',
-            secondary: '#62697A',
-            tertiary: '#858B9A',
-            border: 'rgba(32,43,76,0.12)',
-            separator: 'rgba(32,43,76,0.10)',
-            selectionTrack: 'rgba(32,43,76,0.07)',
-            shadow: '#273858',
-            danger: '#B83243',
-          },
-    [dark],
+  // the profile (from your account) reloads each time Settings comes back into view, e.g. after editing it
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void (async () => {
+        try {
+          const loaded = await fetchProfile();
+          const [avatar, cover] = await Promise.all([photoUrl(loaded.avatarPath), photoUrl(loaded.coverPath)]);
+          if (active) setProfile({ name: loaded.fullName, avatar, cover });
+        } catch {
+          // shown without profile details until the account can be reached
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
   );
+  const cardWidth = Math.min(width - 32, 560);
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
+    void supabase.auth.getSession().then(({ data }) => {
       if (active) setEmail(data.session?.user.email ?? '');
     });
     return () => {
@@ -85,40 +64,34 @@ export default function SettingsScreen() {
   }, []);
 
   const chooseTheme = useCallback(
-    async (nextTheme: ThemePreference) => {
-      const saved = await setTheme(nextTheme);
+    async (next: ThemePreference) => {
+      pip.poke();
+      const saved = await setTheme(next);
       if (!saved) Alert.alert('Appearance', 'Your choice could not be saved on this device.');
     },
-    [setTheme],
-  );
-
-  const chooseAccent = useCallback(
-    async (nextAccent: AccentPreference) => {
-      const saved = await setAccent(nextAccent);
-      if (!saved) Alert.alert('Accent color', 'Your choice could not be saved on this device.');
-    },
-    [setAccent],
+    [pip, setTheme],
   );
 
   const performSignOut = useCallback(async () => {
     setSigningOut(true);
+    pip.setAsleep(true);
     const { error } = await supabase.auth.signOut({ scope: 'local' });
     if (error) {
       setSigningOut(false);
+      pip.setAsleep(false);
+      pip.error();
       Alert.alert('Could not log out', error.message);
       return;
     }
     router.replace('/login');
-  }, []);
+  }, [pip]);
 
   const confirmSignOut = useCallback(() => {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('Log out of Jarvis?')) {
-        void performSignOut();
-      }
+      if (typeof window !== 'undefined' && window.confirm('Log out of Jarvis?')) void performSignOut();
       return;
     }
-    Alert.alert('Log out?', 'You can sign in again at any time.', [
+    Alert.alert('Log out?', 'Your chats stay saved to your account. You can sign in again at any time.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: () => void performSignOut() },
     ]);
@@ -129,177 +102,117 @@ export default function SettingsScreen() {
     else router.replace('/');
   };
 
-  return (
-    <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <View
-          style={[
-            styles.glow,
-            styles.glowTop,
-            { backgroundColor: withAlpha(accentTokens.accent, dark ? 0.18 : 0.12) },
-          ]}
-        />
-        <View
-          style={[
-            styles.glow,
-            styles.glowLower,
-            { backgroundColor: withAlpha(accentTokens.accent, dark ? 0.11 : 0.08) },
-          ]}
-        />
-      </View>
+  const version = Constants.expoConfig?.version ?? '1.0.0';
+  const card = [styles.card, { backgroundColor: c.card, borderColor: c.rim }];
 
+  return (
+    <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Go back"
           hitSlop={10}
           onPress={goBack}
-          style={({ pressed }) => [styles.backButtonPressable, pressed && styles.pressed]}>
-          <GlassSurface
-            dark={dark}
-            accent={accentTokens.accent}
-            fallbackColor={palette.surface}
-            style={styles.backButton}>
-            <Text style={[styles.backIcon, { color: palette.text }]}>‹</Text>
-          </GlassSurface>
+          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
         </Pressable>
-        <Text style={[styles.headerTitle, { color: palette.text }]}>Settings</Text>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
+          Settings
+        </Text>
         <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 20) + 20 },
-        ]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 24 }]}
         showsVerticalScrollIndicator={false}>
-        <View style={styles.content}>
-          <Text style={[styles.sectionEyebrow, { color: palette.tertiary }]}>ACCOUNT</Text>
-          <GlassSurface
-            dark={dark}
-            accent={accentTokens.accent}
-            fallbackColor={palette.surface}
-            style={styles.accountCard}>
-            <View style={styles.accountRow}>
-              <View style={[styles.avatar, { backgroundColor: accentTokens.soft }]}>
-                <Text style={[styles.avatarInitial, { color: accentTokens.text }]}>
-                  {(email.trim()[0] ?? 'J').toUpperCase()}
-                </Text>
+        <View style={{ width: cardWidth, alignSelf: 'center', gap: 22 }}>
+          <PipPeekCard pip={pip} width={cardWidth} cardStyle={styles.accountCard}>
+            <View style={[styles.cover, { backgroundColor: c.field }]}>
+              {profile.cover ? <Image source={{ uri: profile.cover }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
+            </View>
+            <View style={styles.accountBody}>
+              <View style={[styles.avatar, { backgroundColor: c.ink, borderColor: c.card }]}>
+                {profile.avatar ? (
+                  <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} />
+                ) : (
+                  <Text style={[styles.avatarInitial, { color: c.buttonText }]}>
+                    {((profile.name || email).trim()[0] ?? 'J').toUpperCase()}
+                  </Text>
+                )}
               </View>
-              <View style={styles.accountCopy}>
-                <Text style={[styles.accountName, { color: palette.text }]} numberOfLines={1}>
-                  {email || 'Your Jarvis account'}
-                </Text>
-                <Text style={[styles.accountCaption, { color: palette.secondary }]}>Signed in</Text>
+              <Text numberOfLines={1} style={[styles.accountName, { color: c.ink }]}>
+                {profile.name || 'Add your name'}
+              </Text>
+              <Text numberOfLines={1} style={[styles.accountMeta, { color: c.muted }]}>
+                {email || 'Your Jarvis account'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/profile')}
+                style={({ pressed }) => [styles.editButton, { backgroundColor: c.button }, pressed && styles.pressed]}>
+                <Text style={[styles.editLabel, { color: c.buttonText }]}>Edit profile</Text>
+              </Pressable>
+            </View>
+          </PipPeekCard>
+
+          <View style={styles.section}>
+            <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>Appearance</Text>
+            <View style={card}>
+              <Text style={[styles.rowTitle, { color: c.ink }]}>Theme</Text>
+              <Text style={[styles.rowDetail, { color: c.muted }]}>System follows your phone&apos;s light or dark mode.</Text>
+              <View style={[styles.segments, { backgroundColor: c.field, borderColor: c.fieldRim }]}>
+                {THEME_CHOICES.map((choice) => {
+                  const selected = theme === choice.id;
+                  return (
+                    <Pressable
+                      key={choice.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${choice.label} theme`}
+                      accessibilityState={{ selected }}
+                      onPress={() => void chooseTheme(choice.id)}
+                      style={({ pressed }) => [
+                        styles.segment,
+                        selected && { backgroundColor: c.ink },
+                        pressed && !selected && styles.pressed,
+                      ]}>
+                      <Text style={[styles.segmentLabel, { color: selected ? c.buttonText : c.muted }]}>{choice.label}</Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
-          </GlassSurface>
+          </View>
 
-          <Text style={[styles.sectionEyebrow, styles.appearanceLabel, { color: palette.tertiary }]}>
-            APPEARANCE
-          </Text>
-          <GlassSurface
-            dark={dark}
-            accent={accentTokens.accent}
-            fallbackColor={palette.surface}
-            style={styles.appearanceCard}>
-            <View style={styles.settingHeading}>
-              <Text style={[styles.settingTitle, { color: palette.text }]}>Theme</Text>
-              <Text style={[styles.settingSubtitle, { color: palette.secondary }]}>Use the look that feels right</Text>
+          <View style={styles.section}>
+            <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>About</Text>
+            <View style={card}>
+              <View style={styles.infoRow}>
+                <Text style={[styles.rowTitle, { color: c.ink }]}>Version</Text>
+                <Text style={[styles.mono, { color: c.muted }]}>{version}</Text>
+              </View>
+              <View style={[styles.divider, { backgroundColor: c.rim }]} />
+              <View style={styles.infoRow}>
+                <Text style={[styles.rowTitle, { color: c.ink }]}>Your data</Text>
+                <Text style={[styles.rowValue, { color: c.muted }]}>Chats, projects and Library</Text>
+              </View>
+              <Text style={[styles.rowDetail, { color: c.muted }]}>
+                Saved to your account and on this device. Temporary chats are never saved. Messages are sent to the AI
+                service for replies, and voice to Groq for transcription.
+              </Text>
             </View>
-            <View style={[styles.themePicker, { backgroundColor: palette.selectionTrack }]}>
-              {THEME_CHOICES.map((choice) => {
-                const selected = theme === choice.id;
-                return (
-                  <Pressable
-                    key={choice.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${choice.label} appearance`}
-                    accessibilityState={{ selected }}
-                    onPress={() => void chooseTheme(choice.id)}
-                    style={({ pressed }) => [
-                      styles.themeOption,
-                      selected && { backgroundColor: accentTokens.soft },
-                      pressed && styles.pressed,
-                    ]}>
-                    <Text style={[styles.themeIcon, { color: selected ? accentTokens.text : palette.secondary }]}>
-                      {choice.icon}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.themeLabel,
-                        { color: selected ? accentTokens.text : palette.secondary },
-                        selected && styles.themeLabelSelected,
-                      ]}>
-                      {choice.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+          </View>
 
-            <View style={[styles.separator, { backgroundColor: palette.separator }]} />
-
-            <View style={styles.settingHeading}>
-              <Text style={[styles.settingTitle, { color: palette.text }]}>Accent color</Text>
-              <Text style={[styles.settingSubtitle, { color: palette.secondary }]}>Choose Jarvis’s highlight color</Text>
-            </View>
-            <View style={styles.accentPicker}>
-              {ACCENT_CHOICES.map((choice) => {
-                const selected = accent === choice.id;
-                return (
-                  <Pressable
-                    key={choice.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${choice.label} accent color`}
-                    accessibilityState={{ selected }}
-                    onPress={() => void chooseAccent(choice.id)}
-                    style={({ pressed }) => [styles.accentOption, pressed && styles.pressed]}>
-                    <View
-                      style={[
-                        styles.accentRing,
-                        { borderColor: selected ? choice.swatch : 'transparent' },
-                      ]}>
-                      <View style={[styles.accentSwatch, { backgroundColor: choice.swatch }]} />
-                    </View>
-                    <Text
-                      style={[
-                        styles.accentLabel,
-                        { color: selected ? palette.text : palette.secondary },
-                        selected && styles.accentLabelSelected,
-                      ]}>
-                      {choice.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </GlassSurface>
-          <Text style={[styles.footnote, { color: palette.tertiary }]}>
-            Theme and accent choices apply throughout Jarvis and stay on this device.
-          </Text>
-
-          <Text style={[styles.sectionEyebrow, styles.accountActionsLabel, { color: palette.tertiary }]}>
-            ACCOUNT ACTIONS
-          </Text>
-          <GlassSurface
-            dark={dark}
-            accent={accentTokens.accent}
-            fallbackColor={palette.surface}
-            style={styles.logoutCard}>
+          <View style={styles.section}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Log out"
               disabled={signingOut}
               onPress={confirmSignOut}
-              style={({ pressed }) => [styles.logoutRow, pressed && styles.pressed]}>
-              <View style={[styles.logoutIcon, { backgroundColor: withAlpha(palette.danger, 0.12) }]}>
-                <Text style={[styles.logoutIconText, { color: palette.danger }]}>↗</Text>
-              </View>
-              <Text style={[styles.logoutLabel, { color: palette.danger }]}>Log out</Text>
-              {signingOut ? <ActivityIndicator color={palette.danger} /> : null}
+              style={({ pressed }) => [styles.logout, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+              <Text style={[styles.logoutLabel, { color: c.error }]}>Log out</Text>
+              {signingOut ? <ActivityIndicator color={c.error} /> : null}
             </Pressable>
-          </GlassSurface>
+          </View>
         </View>
       </ScrollView>
     </View>
@@ -307,62 +220,36 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, overflow: 'hidden' },
-  glow: { position: 'absolute', width: 310, height: 310, borderRadius: 155 },
-  glowTop: { top: -155, right: -108 },
-  glowLower: { top: 360, left: -220, width: 360, height: 360, borderRadius: 180 },
-  header: {
-    minHeight: 58,
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backButtonPressable: { width: 38, height: 38, borderRadius: 19 },
-  backIcon: { fontSize: 31, lineHeight: 34, fontWeight: '400', marginTop: -3 },
-  headerTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3 },
-  headerSpacer: { width: 38, height: 38 },
-  scrollContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 20 },
-  content: { width: '100%', maxWidth: 560, alignSelf: 'center' },
-  sectionEyebrow: { fontSize: 10, lineHeight: 14, fontWeight: '700', letterSpacing: 1.35, marginLeft: 8, marginBottom: 10 },
-  accountCard: { paddingHorizontal: 16, paddingVertical: 14, borderRadius: 23 },
-  accountRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 13 },
-  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  avatarInitial: { fontSize: 18, fontWeight: '700' },
-  accountCopy: { flex: 1, minWidth: 0, gap: 4 },
-  accountName: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
-  accountCaption: { fontSize: 12, lineHeight: 16 },
-  appearanceLabel: { marginTop: 26 },
-  appearanceCard: { paddingHorizontal: 17, paddingTop: 18, paddingBottom: 17, borderRadius: 25 },
-  settingHeading: { gap: 4 },
-  settingTitle: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  settingSubtitle: { fontSize: 12, lineHeight: 17 },
-  themePicker: { flexDirection: 'row', gap: 5, padding: 4, borderRadius: 16, marginTop: 14 },
-  themeOption: { flex: 1, minHeight: 54, borderRadius: 13, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  themeIcon: { fontSize: 15, lineHeight: 18 },
-  themeLabel: { fontSize: 11, lineHeight: 15, fontWeight: '500' },
-  themeLabelSelected: { fontWeight: '700' },
-  separator: { height: StyleSheet.hairlineWidth, marginVertical: 19 },
-  accentPicker: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 14 },
-  accentOption: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 2, borderRadius: 14 },
-  accentRing: { width: 42, height: 42, borderWidth: 2, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  accentSwatch: { width: 29, height: 29, borderRadius: 15 },
-  accentLabel: { fontSize: 11, lineHeight: 15, fontWeight: '500' },
-  accentLabelSelected: { fontWeight: '700' },
-  footnote: { fontSize: 11, lineHeight: 17, marginHorizontal: 9, marginTop: 10 },
-  accountActionsLabel: { marginTop: 26 },
-  logoutCard: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 21 },
-  logoutRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 2 },
-  logoutIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  logoutIconText: { fontSize: 17, lineHeight: 20, fontWeight: '700', transform: [{ rotate: '45deg' }] },
-  logoutLabel: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  pressed: { opacity: 0.72 },
+  screen: { flex: 1 },
+  header: { minHeight: 58, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  backButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  backIcon: { fontSize: 30, lineHeight: 32, marginTop: -3 },
+  headerTitle: { fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
+  headerSpacer: { width: 44, height: 44 },
+  scroll: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 4 },
+  accountCard: { padding: 0, overflow: 'hidden' },
+  cover: { height: 96, overflow: 'hidden' },
+  accountBody: { paddingHorizontal: 22, paddingBottom: 22, marginTop: -36, gap: 4 },
+  editButton: { alignSelf: 'flex-start', height: 40, borderRadius: 20, paddingHorizontal: 18, justifyContent: 'center', marginTop: 12 },
+  editLabel: { fontFamily: FONT.medium, fontSize: 14 },
+  caption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  avatar: { width: 72, height: 72, borderRadius: 36, borderWidth: 4, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  avatarInitial: { fontFamily: FONT.medium, fontSize: 26 },
+  accountName: { fontFamily: FONT.medium, fontSize: 18, letterSpacing: -0.3 },
+  accountMeta: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18 },
+  section: { gap: 10 },
+  sectionLabel: { marginLeft: 6 },
+  card: { borderWidth: 1, borderRadius: 26, borderCurve: 'continuous', padding: 20, gap: 8 },
+  rowTitle: { fontFamily: FONT.medium, fontSize: 16 },
+  rowDetail: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
+  rowValue: { fontFamily: FONT.regular, fontSize: 14 },
+  mono: { fontFamily: FONT.mono, fontSize: 13 },
+  segments: { flexDirection: 'row', borderWidth: 1, borderRadius: 26, padding: 4, marginTop: 8 },
+  segment: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  segmentLabel: { fontFamily: FONT.medium, fontSize: 14 },
+  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32 },
+  divider: { height: 1, marginVertical: 6 },
+  logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
+  pressed: { opacity: 0.7 },
 });

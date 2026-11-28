@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  Easing,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -27,49 +26,36 @@ import { useNetworkState } from 'expo-network';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { createMarkdownIt } from '@ronradtke/react-native-markdown-display';
 
 import { AssistantMarkdown } from '@/components/assistant-markdown';
-import { useStableColorScheme } from '@/components/auth/auth-ui';
-import { GlassSurface } from '@/components/glass-surface';
+import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
+import { usePip } from '@/components/pip/use-pip';
+import { Surface } from '@/components/pip-surface';
+import { DotWave } from '@/components/voice/dot-wave';
+import { FONT, PALETTE } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
 import { VoiceModeOverlay, type VoiceTurnResult } from '@/components/voice-mode-overlay';
-import { useAppearancePreferences } from '@/context/appearance-preferences';
 import { useChatHistory } from '@/hooks/use-chat-history';
 import { useChatProjects } from '@/hooks/use-chat-projects';
+import { useSavedReplies } from '@/context/saved-replies';
+import { subscribeToOpenChat } from '@/lib/open-chat-request';
+import { replySourceKey } from '@/lib/saved-replies';
 import { createConversationId } from '@/lib/chat-history';
 import {
   MAX_VOICE_RECORDING_MS,
   MicrophonePermissionError,
   formatRecordingDuration,
+  normalizeMicLevel,
   useVoiceRecorder,
 } from '@/hooks/use-voice-recorder';
 import { requestJarvisReply, type ChatAttachment, type ChatTurn } from '@/lib/jarvis-chat';
 import { transcribeRecording } from '@/lib/jarvis-voice';
+import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
 type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
 type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null };
-const MASCOT_FRAME_SIZE = 236;
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
-const replyTextParser = createMarkdownIt();
-
-function markdownToPlainText(markdown: string) {
-  return replyTextParser.render(markdown)
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<li(?:\s[^>]*)?>/gi, '• ')
-    .replace(/<\/(?:p|h[1-6]|li|blockquote|pre|tr)>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 function conversationTitle(messages: ChatTurn[]) {
   const firstPrompt = messages.find((turn) => turn.role === 'user')?.content.trim();
   if (!firstPrompt) return 'New conversation';
@@ -104,7 +90,9 @@ type IconName =
   | 'arrow.triangle.branch'
   | 'waveform'
   | 'stop.fill'
-  | 'mic.slash';
+  | 'mic.slash'
+  | 'bookmark'
+  | 'bookmark.fill';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -135,11 +123,13 @@ const androidSymbolNames = {
   waveform: 'graphic_eq',
   'stop.fill': 'stop',
   'mic.slash': 'mic_off',
+  bookmark: 'bookmark_border',
+  'bookmark.fill': 'bookmark',
 } satisfies Record<IconName, AndroidSymbol>;
 
 export default function HomeScreen() {
   const dark = useStableColorScheme() === 'dark';
-  const { accentTokens } = useAppearancePreferences();
+  const [composerFocused, setComposerFocused] = useState(false);
   const networkState = useNetworkState();
   const [networkProbeFailed, setNetworkProbeFailed] = useState(false);
   const isOnline = networkState.isConnected !== false
@@ -156,6 +146,7 @@ export default function HomeScreen() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [showAllChats, setShowAllChats] = useState(false);
   const projectStore = useChatProjects();
+  const savedReplies = useSavedReplies();
   const { saveProject } = projectStore;
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showProjects, setShowProjects] = useState(false);
@@ -184,9 +175,6 @@ export default function HomeScreen() {
   const messageListRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
-  const mascotFloat = useMemo(() => new Animated.Value(0), []);
-  const mascotGlow = useMemo(() => new Animated.Value(0), []);
-  const mascotFrame = useMemo(() => new Animated.Value(0), []);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
   // Inside a project the menu lists that project's chats; otherwise every saved chat.
@@ -196,6 +184,8 @@ export default function HomeScreen() {
       ? chatHistory.conversations.filter((conversation) => conversation.projectId === activeProjectId)
       : chatHistory.conversations;
   const hasConversation = activeMessages.length > 0;
+  // Pip only animates while he is on screen: the empty home, not a conversation, voice mode or the open menu
+  const pip = usePip({ active: !hasConversation && !voiceModeOpen && !drawerOpen });
 
   const measureAttachmentMenu = useCallback(() => {
     if (!attachmentMenuOpen) return;
@@ -210,27 +200,39 @@ export default function HomeScreen() {
     });
   }, [attachmentMenuOpen, height]);
 
-  const colors = useMemo(
-    () => ({
-      background: dark ? '#000000' : '#F7F8FC',
-      surface: dark ? '#101116' : '#FFFFFF',
-      surfaceElevated: dark ? '#191B23' : '#FFFFFF',
-      composer: dark ? '#191B23' : '#FFFFFF',
-      primaryText: dark ? '#F2F3F8' : '#171923',
-      secondaryText: dark ? '#A0A5B5' : '#73798A',
-      tertiaryText: dark ? '#73798B' : '#969BA9',
-      accent: accentTokens.accent,
-      accentSoft: accentTokens.soft,
-      accentText: accentTokens.text,
-      icon: dark ? '#C8CBDA' : '#555D70',
-      border: dark ? '#292C36' : '#E7E9F0',
-      scrim: 'rgba(0,0,0,0.58)',
-      sendDisabled: dark ? '#303342' : '#E6E9F2',
-      sendDisabledIcon: dark ? '#898FA5' : '#A2A8B8',
-      shadow: dark ? '#000000' : '#18213A',
-    }),
-    [dark, accentTokens],
-  );
+  // the Pip look (see src/theme/pip.ts); the keys are the screen's long-standing colour roles
+  const colors = useMemo(() => {
+    const p = dark ? PALETTE.dark : PALETTE.light;
+    return {
+      background: p.page,
+      glow: p.glow,
+      surface: p.card,
+      surfaceElevated: p.card,
+      composer: p.card,
+      primaryText: p.ink,
+      secondaryText: p.muted,
+      tertiaryText: p.faint,
+      accent: p.ink,
+      accentSoft: p.field,
+      accentText: p.ink,
+      icon: p.ink,
+      border: p.rim,
+      scrim: p.scrim,
+      sendDisabled: p.field,
+      sendDisabledIcon: p.faint,
+      shadow: p.shadow,
+      buttonText: p.buttonText,
+      error: p.error,
+    };
+  }, [dark]);
+
+  // Pip reacts to the chat: he reads while you type, covers his eyes in a temporary chat, dozes while offline
+  useEffect(() => {
+    pip.focus(incognitoMode ? 'secret' : composerFocused ? 'email' : 'none');
+  }, [pip, incognitoMode, composerFocused]);
+  useEffect(() => {
+    pip.setAsleep(!isOnline);
+  }, [pip, isOnline]);
 
   useEffect(() => {
     if (drawerOpen) {
@@ -303,67 +305,13 @@ export default function HomeScreen() {
     };
   }, []);
 
+  // when the keyboard opens during a conversation, keep the latest messages in view above the composer
   useEffect(() => {
-    mascotFloat.stopAnimation();
-    mascotGlow.stopAnimation();
-    mascotFrame.stopAnimation();
-    mascotFloat.setValue(0);
-    mascotGlow.setValue(0);
-    mascotFrame.setValue(isOnline ? 0 : 3);
-    if (reduceMotion || !isOnline) {
-      return;
-    }
-
-    const floating = Animated.loop(
-      Animated.sequence([
-        Animated.timing(mascotFloat, {
-          toValue: 1,
-          duration: 1800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-        Animated.timing(mascotFloat, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: USE_NATIVE_DRIVER,
-        }),
-      ]),
-    );
-    const glowing = Animated.loop(
-      Animated.sequence([
-        Animated.timing(mascotGlow, { toValue: 1, duration: 1900, useNativeDriver: USE_NATIVE_DRIVER }),
-        Animated.timing(mascotGlow, { toValue: 0, duration: 1900, useNativeDriver: USE_NATIVE_DRIVER }),
-      ]),
-    );
-    const changePose = (toValue: number) =>
-      Animated.timing(mascotFrame, { toValue, duration: 1, useNativeDriver: USE_NATIVE_DRIVER });
-    const posing = Animated.loop(
-      Animated.sequence([
-        Animated.delay(320),
-        changePose(1),
-        Animated.delay(420),
-        changePose(0),
-        Animated.delay(420),
-        changePose(1),
-        Animated.delay(420),
-        changePose(2),
-        Animated.delay(850),
-        changePose(1),
-        Animated.delay(420),
-        changePose(0),
-        Animated.delay(780),
-      ]),
-    );
-    floating.start();
-    glowing.start();
-    posing.start();
-    return () => {
-      floating.stop();
-      glowing.stop();
-      posing.stop();
-    };
-  }, [isOnline, mascotFloat, mascotFrame, mascotGlow, reduceMotion]);
+    const subscription = Keyboard.addListener('keyboardDidShow', () => {
+      messageListRef.current?.scrollToEnd({ animated: true });
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     if (hasConversation || isSending) {
@@ -533,7 +481,52 @@ export default function HomeScreen() {
       router.push('/settings');
       return;
     }
+    if (item === 'Library') {
+      router.push('/library');
+      return;
+    }
     Alert.alert(item, 'This section is not available yet.');
+  };
+
+  // The Library's "Open chat" lands here, switching out of incognito if needed.
+  const openChatById = (conversationId: string) => {
+    const conversation = chatHistory.conversations.find((item) => item.id === conversationId);
+    if (!conversation) {
+      Alert.alert('Chat not found', 'This chat has not reached this device yet. Try again in a moment.');
+      return;
+    }
+    requestGeneration.current += 1;
+    if (incognitoMode) {
+      setIncognitoMode(false);
+      setIncognitoMessages([]);
+      setTemporaryConversations([]);
+    }
+    setNormalMessages([...conversation.messages]);
+    setActiveConversationId(conversation.id);
+    setActiveProjectId(conversation.projectId ?? null);
+    setMessage('');
+    setPendingAttachments([]);
+    setChatError(null);
+    setIsSending(false);
+    setDrawerOpen(false);
+  };
+  const openChatByIdRef = useRef(openChatById);
+  useEffect(() => {
+    openChatByIdRef.current = openChatById;
+  });
+  useEffect(() => subscribeToOpenChat((conversationId) => openChatByIdRef.current(conversationId)), []);
+
+  // Saving needs a saved chat to point back to, so incognito replies can't be saved.
+  const toggleSavedReply = (index: number, content: string) => {
+    if (incognitoMode || !activeConversationId) return;
+    const sourceKey = replySourceKey(activeConversationId, index);
+    if (savedReplies.isSaved(sourceKey)) {
+      savedReplies.removeReply(sourceKey);
+      return;
+    }
+    const title = chatHistory.conversations.find((conversation) => conversation.id === activeConversationId)?.title
+      ?? conversationTitle(activeMessages);
+    savedReplies.saveReply({ sourceKey, conversationId: activeConversationId, conversationTitle: title, content });
   };
 
   // Opening a project (or leaving one with null) starts a fresh chat in it.
@@ -784,6 +777,7 @@ export default function HomeScreen() {
     setAttachmentMenuPage('main');
     setChatError(null);
     setIsSending(true);
+    pip.setStatus('loading');
     Keyboard.dismiss();
     if (mode) setIncognitoMessages(nextMessages);
     else setNormalMessages(nextMessages);
@@ -795,12 +789,16 @@ export default function HomeScreen() {
       const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
       // Keep the reply in history even if you switched chats while it was loading.
       if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
+      pip.setStatus('success');
+      setTimeout(() => pip.setStatus('idle'), 1400);
       if (requestGeneration.current !== requestId) return { ok: false, error: 'This conversation changed.' };
       if (mode) setIncognitoMessages(withReply);
       else setNormalMessages(withReply);
       return { ok: true, reply };
     } catch (error) {
       const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
+      pip.setStatus('idle');
+      pip.error();
       if (requestGeneration.current === requestId) setChatError(failure);
       return { ok: false, error: failure };
     } finally {
@@ -878,17 +876,6 @@ export default function HomeScreen() {
         : icon('mic', '⌁', color, size);
 
   const drawerWidth = Math.min(328, Math.max(280, width - 48));
-  const mascotFrameTranslateX = mascotFrame.interpolate({
-    inputRange: [0, 1, 2, 3],
-    outputRange: [0, -MASCOT_FRAME_SIZE, 0, -MASCOT_FRAME_SIZE],
-    extrapolate: 'clamp',
-  });
-  const mascotFrameTranslateY = mascotFrame.interpolate({
-    inputRange: [0, 1, 2, 3],
-    outputRange: [0, 0, -MASCOT_FRAME_SIZE, -MASCOT_FRAME_SIZE],
-    extrapolate: 'clamp',
-  });
-
   const icon = (name: IconName, fallback: string, color = colors.icon, size = 21) => {
     const platformName: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } = {
       ios: name,
@@ -958,10 +945,6 @@ export default function HomeScreen() {
     </Pressable>
   );
 
-  // Floating panels over the conversation (plus menu, drawer) share one denser
-  // material so text behind them never competes with their contents.
-  const overlayGlassTint = dark ? 'rgba(16,17,22,0.82)' : 'rgba(242,244,250,0.82)';
-
   const attachmentMenu = attachmentMenuOpen ? (
     <View
       accessibilityViewIsModal
@@ -973,14 +956,13 @@ export default function HomeScreen() {
           shadowColor: colors.shadow,
         },
       ]}>
-      <GlassSurface
+      <Surface
         dark={dark}
         accent={colors.accent}
         fallbackColor={colors.composer}
-        tintColor={overlayGlassTint}
-        style={[StyleSheet.absoluteFill, styles.attachmentMenuGlass]}>
+        style={[StyleSheet.absoluteFill, { borderRadius: 26 }]}>
         <View />
-      </GlassSurface>
+      </Surface>
       <View style={styles.attachmentMenuContents}>
       {attachmentMenuPage === 'main' ? (
         <>
@@ -1012,14 +994,15 @@ export default function HomeScreen() {
   ) : null;
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+    <View style={[styles.screen, { backgroundColor: colors.background, experimental_backgroundImage: colors.glow }]}>
       <KeyboardAvoidingView
         style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        // "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts the composer
+        behavior="padding"
         keyboardVerticalOffset={0}>
         <View style={[styles.headerSafeArea, { paddingTop: insets.top }]}>
           <View style={styles.header}>
-            <GlassSurface
+            <Surface
               dark={dark}
               accent={colors.accent}
               fallbackColor={colors.surface}
@@ -1044,11 +1027,14 @@ export default function HomeScreen() {
                 style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
                 {icon('line.3.horizontal', '☰', colors.icon, 20)}
               </Pressable>
-            </GlassSurface>
-            <GlassSurface
+            </Surface>
+            <Text numberOfLines={1} style={[styles.headerTitle, { color: colors.primaryText }]}>
+              {incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
+            </Text>
+            <Surface
               dark={dark}
               accent={colors.accent}
-              fallbackColor={incognitoMode ? colors.accentSoft : colors.surface}
+              fallbackColor={incognitoMode ? colors.primaryText : colors.surface}
               tintColor={dark ? 'rgba(15,17,23,0.44)' : 'rgba(240,243,249,0.42)'}
               style={styles.headerButtonSurface}
               interactive>
@@ -1059,13 +1045,13 @@ export default function HomeScreen() {
               hitSlop={8}
                 onPress={toggleIncognito}
                 style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-                {icon(incognitoMode ? 'checkmark.circle' : 'eyeglasses', incognitoMode ? '✓' : '◉', incognitoMode ? colors.accentText : colors.icon, 20)}
+                {icon('eyeglasses', '◉', incognitoMode ? colors.buttonText : colors.icon, 20)}
               </Pressable>
-            </GlassSurface>
+            </Surface>
           </View>
           {activeProject ? (
             <View style={styles.projectBannerRow}>
-              <GlassSurface
+              <Surface
                 dark={dark}
                 accent={colors.accent}
                 fallbackColor={colors.surface}
@@ -1092,7 +1078,7 @@ export default function HomeScreen() {
                   style={({ pressed }) => [styles.projectBannerClose, pressed && styles.pressed]}>
                   {icon('xmark', '×', colors.secondaryText, 13)}
                 </Pressable>
-              </GlassSurface>
+              </Surface>
             </View>
           ) : null}
         </View>
@@ -1149,6 +1135,20 @@ export default function HomeScreen() {
                             style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                             {icon('square.and.arrow.up', '↑', colors.tertiaryText, 16)}
                           </Pressable>
+                          {!incognitoMode && activeConversationId ? (() => {
+                            const saved = savedReplies.isSaved(replySourceKey(activeConversationId, index));
+                            return (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={saved ? 'Remove from Library' : 'Save to Library'}
+                                accessibilityState={{ selected: saved }}
+                                hitSlop={7}
+                                onPress={() => toggleSavedReply(index, turn.content)}
+                                style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
+                                {icon(saved ? 'bookmark.fill' : 'bookmark', saved ? '★' : '☆', saved ? colors.accent : colors.tertiaryText, 16)}
+                              </Pressable>
+                            );
+                          })() : null}
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Branch a new chat from this reply"
@@ -1215,85 +1215,52 @@ export default function HomeScreen() {
                   <Text style={[styles.thinkingText, { color: colors.secondaryText }]}>Jarvis is thinking</Text>
                 </View>
               ) : null}
-              {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: dark ? '#FF9C9C' : '#B42318' }]}>{chatError}</Text> : null}
-            </View>
-          ) : incognitoMode ? (
-            <View style={styles.temporaryChatEmpty}>
-              <Text style={[styles.temporaryChatTitle, { color: colors.primaryText }]}>Temporary chat</Text>
-              <Text style={[styles.temporaryChatDescription, { color: colors.secondaryText }]}>Leaving incognito clears this conversation from Jarvis. Messages are still sent to OpenRouter for replies.</Text>
+              {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
             </View>
           ) : (
-            <>
-              <View style={styles.mascotHeroArea}>
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.mascotHalo,
-                    {
-                      backgroundColor: isOnline
-                        ? (dark ? 'rgba(29,111,255,0.28)' : 'rgba(45,125,255,0.16)')
-                        : (dark ? 'rgba(239,63,76,0.24)' : 'rgba(232,65,76,0.15)'),
-                    },
-                    {
-                      opacity: isOnline
-                        ? mascotGlow.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.34] })
-                        : 0.3,
-                      transform: [{
-                        scale: isOnline
-                          ? mascotGlow.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] })
-                          : 1,
-                      }],
-                    },
-                  ]}
-                />
-                <Animated.View
-                  style={[
-                    styles.mascotWrap,
-                    {
-                      transform: [
-                        { translateY: mascotFloat.interpolate({ inputRange: [0, 1], outputRange: [4, -8] }) },
-                        { rotate: mascotFloat.interpolate({ inputRange: [0, 1], outputRange: ['-1.5deg', '1.5deg'] }) },
-                        { scale: mascotFloat.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.02] }) },
-                      ],
-                    },
-                  ]}>
-                  <View
-                    accessible
-                    accessibilityRole="image"
-                    accessibilityLabel={isOnline ? 'Jarvis mascot walking and waving' : 'Jarvis mascot sleeping while offline'}
-                    style={styles.mascotFrameViewport}>
-                    <Animated.View
-                      style={[
-                        styles.mascotSpriteSheet,
-                        { transform: [{ translateX: mascotFrameTranslateX }, { translateY: mascotFrameTranslateY }] },
-                      ]}>
-                      <Image
-                        source={require('@/assets/images/jarvis-mascot-poses.png')}
-                        contentFit="fill"
-                        style={styles.mascotSpriteImage}
-                      />
-                    </Animated.View>
+            <View style={styles.heroArea}>
+              <PipPeekCard pip={pip} width={Math.min(width - 32, 520)} cardStyle={styles.heroCard}>
+                <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
+                  {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : 'Jarvis'}
+                </Text>
+                <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.primaryText }]}>
+                  {incognitoMode ? 'Pip isn\u2019t looking' : !isOnline ? 'Pip is resting' : 'What can I help with?'}
+                </Text>
+                {incognitoMode ? (
+                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
+                    This chat isn\u2019t saved and disappears when you leave it. Messages are still sent to the AI for
+                    replies.
+                  </Text>
+                ) : !isOnline ? (
+                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
+                    Reconnect to the internet to chat. Your saved chats are still in the menu.
+                  </Text>
+                ) : (
+                  <View style={styles.quickActions}>
+                    {(
+                      [
+                        ['Create an image', 'photo', '▧', 'Create an image: '],
+                        ['Write or edit', 'pencil', '✎', 'Help me write or edit: '],
+                        ['Search the web', 'globe', '◎', 'Search the web for: '],
+                      ] as const
+                    ).map(([label, symbol, fallback, prompt]) => (
+                      <Pressable
+                        key={label}
+                        accessibilityRole="button"
+                        accessibilityLabel={label}
+                        onPress={() => chooseQuickAction(prompt)}
+                        style={({ pressed }) => [styles.quickAction, { backgroundColor: colors.accentSoft }, pressed && styles.pressed]}>
+                        <View style={[styles.quickActionIcon, { backgroundColor: colors.surface }]}>
+                          {icon(symbol, fallback, colors.primaryText, 17)}
+                        </View>
+                        <Text style={[styles.quickActionText, { color: colors.primaryText }]}>{label}</Text>
+                        {icon('chevron.right', '›', colors.tertiaryText, 15)}
+                      </Pressable>
+                    ))}
                   </View>
-                </Animated.View>
-              </View>
-
-              <View style={styles.actionsSection}>
-                <View style={styles.quickActions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Create an image" onPress={() => chooseQuickAction('Create an image: ')} style={({ pressed }) => [styles.quickAction, pressed && styles.pressed]}>
-                    {icon('photo', '▧', colors.secondaryText, 22)}
-                    <Text style={[styles.quickActionText, { color: colors.primaryText }]}>Create an image</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Write or edit" onPress={() => chooseQuickAction('Help me write or edit: ')} style={({ pressed }) => [styles.quickAction, pressed && styles.pressed]}>
-                    {icon('pencil', '✎', colors.secondaryText, 22)}
-                    <Text style={[styles.quickActionText, { color: colors.primaryText }]}>Write or edit</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Search the web" onPress={() => chooseQuickAction('Search the web for: ')} style={({ pressed }) => [styles.quickAction, pressed && styles.pressed]}>
-                    {icon('globe', '◎', colors.secondaryText, 22)}
-                    <Text style={[styles.quickActionText, { color: colors.primaryText }]}>Search the web</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </>
+                )}
+              </PipPeekCard>
+            </View>
           )}
         </ScrollView>
 
@@ -1306,7 +1273,7 @@ export default function HomeScreen() {
             },
           ]}>
           <View ref={composerAnchorRef} onLayout={measureAttachmentMenu} style={styles.composerAnchor}>
-            <GlassSurface
+            <Surface
               dark={dark}
               accent={colors.accent}
               fallbackColor={colors.composer}
@@ -1362,31 +1329,53 @@ export default function HomeScreen() {
                     style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
                     {isPreparingAttachment ? <ActivityIndicator size="small" color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
                   </Pressable>
-                  <TextInput
-                    ref={inputRef}
-                    value={message}
-                    onChangeText={setMessage}
-                    editable={!voiceInput.isRecording && !isTranscribing}
-                    placeholder={
-                      voiceInput.isRecording
-                        ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
-                        : isTranscribing
-                          ? 'Transcribing…'
-                          : !isOnline
-                            ? 'Offline — reconnect to send a message'
-                            : incognitoMode
-                              ? 'Temporary chat'
-                              : 'Ask Jarvis'
-                    }
-                    placeholderTextColor={colors.tertiaryText}
-                    multiline
-                    maxLength={4000}
-                    returnKeyType="send"
-                    blurOnSubmit
-                    onSubmitEditing={() => void sendMessage()}
-                    accessibilityLabel={incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
-                    style={[styles.messageInput, { color: colors.primaryText }]}
-                  />
+                  {voiceInput.isRecording ? (
+                    <View style={styles.recordingWave} accessibilityLabel="Listening">
+                      <DotWave
+                        level={normalizeMicLevel(voiceInput.metering)}
+                        mode="listen"
+                        color={colors.primaryText}
+                        columns={14}
+                        rows={3}
+                        dot={4.5}
+                        gap={3}
+                      />
+                      <Text style={[styles.recordingTime, { color: colors.secondaryText }]}>
+                        {formatRecordingDuration(voiceInput.durationMillis)}
+                      </Text>
+                    </View>
+                  ) : (
+                    <TextInput
+                      ref={inputRef}
+                      value={message}
+                      onChangeText={(text) => {
+                        setMessage(text);
+                        pip.typed(text.length);
+                      }}
+                      onFocus={() => setComposerFocused(true)}
+                      onBlur={() => setComposerFocused(false)}
+                      editable={!voiceInput.isRecording && !isTranscribing}
+                      placeholder={
+                        voiceInput.isRecording
+                          ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
+                          : isTranscribing
+                            ? 'Transcribing…'
+                            : !isOnline
+                              ? 'Offline — reconnect to send a message'
+                              : incognitoMode
+                                ? 'Temporary chat'
+                                : 'Message Jarvis'
+                      }
+                      placeholderTextColor={colors.tertiaryText}
+                      multiline
+                      maxLength={4000}
+                      returnKeyType="send"
+                      blurOnSubmit
+                      onSubmitEditing={() => void sendMessage()}
+                      accessibilityLabel={incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
+                      style={[styles.messageInput, { color: colors.primaryText }]}
+                    />
+                  )}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={voiceInput.isRecording ? 'Stop dictation' : 'Dictate a message'}
@@ -1417,14 +1406,14 @@ export default function HomeScreen() {
                       (isSending || !isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
                     ]}>
                     {message.trim() || pendingAttachments.length > 0
-                      ? icon('arrow.up', '↑', isOnline ? '#FFFFFF' : colors.sendDisabledIcon, 20)
-                      : icon('waveform', '▮', isOnline ? '#FFFFFF' : colors.sendDisabledIcon, 21)}
+                      ? icon('arrow.up', '↑', isOnline ? colors.buttonText : colors.sendDisabledIcon, 20)
+                      : icon('waveform', '▮', isOnline ? colors.buttonText : colors.sendDisabledIcon, 21)}
                   </Pressable>
                 </View>
               </View>
-            </GlassSurface>
+            </Surface>
           </View>
-          {chatError && !hasConversation ? <Text accessibilityRole="alert" style={[styles.chatError, { color: dark ? '#FF9C9C' : '#B42318' }]}>{chatError}</Text> : null}
+          {chatError && !hasConversation ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
           <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>
             Jarvis is AI and can make mistakes. Verify responses.
           </Text>
@@ -1460,9 +1449,6 @@ export default function HomeScreen() {
 
       {voiceModeOpen ? (
         <VoiceModeOverlay
-          dark={dark}
-          accent={colors.accent}
-          colors={colors}
           reduceMotion={reduceMotion}
           temporary={incognitoMode}
           onSubmit={(text) => sendMessage(text)}
@@ -1486,7 +1472,8 @@ export default function HomeScreen() {
               styles.drawer,
               {
                 width: drawerWidth,
-                backgroundColor: 'transparent',
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
                 shadowColor: colors.shadow,
                 paddingTop: insets.top + 12,
                 paddingBottom: Math.max(insets.bottom, 12) + 16,
@@ -1500,14 +1487,6 @@ export default function HomeScreen() {
                 ],
               },
             ]}>
-            <GlassSurface
-              dark={dark}
-              accent={colors.accent}
-              fallbackColor={colors.surface}
-              tintColor={overlayGlassTint}
-              style={[StyleSheet.absoluteFill, styles.drawerGlass]}>
-              <View />
-            </GlassSurface>
             <View style={styles.drawerHeader}>
               <View style={styles.drawerBrand}>
                 <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>Jarvis</Text>
@@ -1667,14 +1646,8 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   headerSafeArea: { width: '100%' },
-  header: {
-    height: 62,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-  },
-  headerButtonSurface: { width: 44, height: 44, borderRadius: 22, elevation: 1 },
+  header: { height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16 },
+  headerButtonSurface: { width: 44, height: 44, borderRadius: 22 },
   headerButton: {
     width: 44,
     height: 44,
@@ -1683,77 +1656,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   contentScroll: { flex: 1 },
-  contentContainer: {
-    flexGrow: 1,
-    justifyContent: 'flex-start',
-    paddingHorizontal: 24,
-    paddingTop: 0,
-    paddingBottom: 20,
-  },
-  homeContentContainer: { justifyContent: 'flex-end', paddingBottom: 8 },
+  contentContainer: { flexGrow: 1, justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 0, paddingBottom: 20 },
+  homeContentContainer: { justifyContent: 'center', paddingBottom: 12 },
   chatContentContainer: { justifyContent: 'flex-start', paddingHorizontal: 18, paddingTop: 14 },
-  temporaryChatEmpty: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    gap: 9,
-  },
-  temporaryChatTitle: { fontSize: 23, lineHeight: 30, fontWeight: '600', textAlign: 'center' },
-  temporaryChatDescription: { maxWidth: 390, fontSize: 15, lineHeight: 23, textAlign: 'center' },
-  mascotHeroArea: {
-    flex: 1,
-    minHeight: 250,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  mascotHalo: { position: 'absolute', width: 196, height: 196, borderRadius: 98 },
-  mascotWrap: { width: 236, height: 236, alignItems: 'center', justifyContent: 'center' },
-  mascotFrameViewport: { width: MASCOT_FRAME_SIZE, height: MASCOT_FRAME_SIZE, overflow: 'hidden' },
-  mascotSpriteSheet: { width: MASCOT_FRAME_SIZE * 2, height: MASCOT_FRAME_SIZE * 2 },
-  mascotSpriteImage: { width: MASCOT_FRAME_SIZE * 2, height: MASCOT_FRAME_SIZE * 2 },
-  actionsSection: { width: '100%', maxWidth: 440, alignSelf: 'center', marginBottom: 0 },
-  quickActions: { gap: 1 },
-  quickAction: {
-    minHeight: 48,
-    borderRadius: 20,
-    paddingHorizontal: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  quickActionText: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '500' },
+  quickActions: { gap: 8, marginTop: 22 },
+  quickAction: { minHeight: 52, borderRadius: 26, paddingLeft: 8, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  quickActionText: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
   messageList: { width: '100%', maxWidth: 680, alignSelf: 'center', gap: 16, paddingBottom: 12 },
   messageRow: { width: '100%', flexDirection: 'row' },
   userMessageRow: { justifyContent: 'flex-end' },
   assistantMessageRow: { justifyContent: 'flex-start' },
   assistantMessageGroup: { width: '100%', maxWidth: 680, alignItems: 'flex-start', gap: 3 },
-  assistantReplyBubble: {
-    width: '92%',
-    alignSelf: 'flex-start',
-    borderRadius: 32,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    overflow: 'hidden',
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-  },
+  assistantReplyBubble: { width: '94%', alignSelf: 'flex-start', borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 15 },
   assistantReplyActions: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8 },
   assistantActionButton: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   messageBubble: { maxWidth: '88%', borderRadius: 27, paddingHorizontal: 16, paddingVertical: 12 },
-  userMessageBubble: {
-    borderRadius: 32,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 15,
-    gap: 8,
-  },
+  userMessageBubble: { borderRadius: 24, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 18, paddingVertical: 13, gap: 8 },
   userAttachmentList: { gap: 7 },
   userImageAttachment: { width: 190, height: 136, maxWidth: '100%', borderRadius: 20 },
   userFileAttachment: {
@@ -1766,58 +1684,29 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     backgroundColor: 'rgba(0,0,0,0.08)',
   },
-  userFileAttachmentName: { flexShrink: 1, fontSize: 13, lineHeight: 18 },
-  messageText: { fontSize: 15, lineHeight: 23 },
+  userFileAttachmentName: { fontFamily: FONT.regular, flexShrink: 1, fontSize: 13, lineHeight: 18 },
+  messageText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
   thinkingRow: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 8 },
-  thinkingText: { fontSize: 13, lineHeight: 19 },
-  chatError: { width: '100%', maxWidth: 560, alignSelf: 'center', fontSize: 12, lineHeight: 18, paddingHorizontal: 8 },
+  thinkingText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
+  chatError: { fontFamily: FONT.regular, width: '100%', maxWidth: 560, alignSelf: 'center', fontSize: 12, lineHeight: 18, paddingHorizontal: 8 },
   composerArea: { width: '100%', paddingHorizontal: 16, paddingTop: 12, alignItems: 'center', gap: 9, zIndex: 2 },
   composerAnchor: { width: '100%', maxWidth: 680, position: 'relative', zIndex: 10, overflow: 'visible' },
   composerContents: { width: '100%' },
   attachmentOverlay: { zIndex: 80, elevation: 80 },
   drawerOverlay: { zIndex: 100, elevation: 100 },
-  attachmentMenu: {
-    position: 'absolute',
-    width: 280,
-    maxWidth: '100%',
-    borderRadius: 28,
-    borderCurve: 'continuous',
-    zIndex: 81,
-    elevation: 81,
-    shadowOpacity: 0.24,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-  },
-  attachmentMenuGlass: { borderRadius: 28, shadowOpacity: 0, elevation: 0 },
-  attachmentMenuContents: { width: '100%', padding: 8 },
+  attachmentMenu: { position: 'absolute', width: 284, maxWidth: '100%', borderRadius: 26, borderCurve: 'continuous', zIndex: 81, elevation: 81, shadowOpacity: 0.16, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } },
+  attachmentMenuContents: { width: '100%', padding: 8, gap: 2 },
   attachmentMenuHeader: { height: 34, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  attachmentMenuHeading: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2 },
+  attachmentMenuHeading: { fontFamily: FONT.medium, flex: 1, fontSize: 14, lineHeight: 19, letterSpacing: -0.2 },
   toolMenuBackButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  toolMenuItem: {
-    width: '100%',
-    minHeight: 45,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 2,
-    paddingVertical: 3,
-    borderRadius: 16,
-  },
+  toolMenuItem: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 18 },
   disabledToolMenuItem: { opacity: 0.62 },
-  toolMenuIcon: { width: 33, height: 33, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  toolMenuIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   toolMenuCopy: { flex: 1, minWidth: 0, gap: 1 },
-  toolMenuTitle: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
-  toolMenuDetail: { fontSize: 10, lineHeight: 14 },
-  pluginMenuNote: { fontSize: 10, lineHeight: 14, paddingHorizontal: 4, paddingTop: 4 },
-  composer: {
-    width: '100%',
-    maxWidth: 680,
-    minHeight: 62,
-    borderRadius: 34,
-    paddingHorizontal: 7,
-    paddingVertical: 7,
-    elevation: 1,
-  },
+  toolMenuTitle: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
+  toolMenuDetail: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14 },
+  pluginMenuNote: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14, paddingHorizontal: 4, paddingTop: 4 },
+  composer: { width: '100%', maxWidth: 680, minHeight: 60, borderRadius: 30, paddingHorizontal: 6, paddingVertical: 6 },
   pendingAttachments: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 8 },
   pendingAttachmentChip: {
     minWidth: 56,
@@ -1832,7 +1721,7 @@ const styles = StyleSheet.create({
   },
   pendingImageThumbnail: { width: 56, height: 56, borderRadius: 15 },
   pendingFileThumbnail: { width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  pendingAttachmentName: { maxWidth: 105, fontSize: 12, lineHeight: 16, paddingRight: 12 },
+  pendingAttachmentName: { fontFamily: FONT.regular, maxWidth: 105, fontSize: 12, lineHeight: 16, paddingRight: 12 },
   removeAttachmentButton: { position: 'absolute', top: -5, right: -5, width: 21, height: 21, borderRadius: 11, alignItems: 'center', justifyContent: 'center', zIndex: 3 },
   composerRow: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5 },
   messageInput: {
@@ -1847,48 +1736,18 @@ const styles = StyleSheet.create({
     textAlignVertical: 'center',
   },
   composerToolButton: { width: 40, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  sendButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  sendButton: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   disabledButton: { opacity: 0.7 },
-  disclaimer: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  drawer: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    paddingHorizontal: 17,
-    overflow: 'hidden',
-    borderTopRightRadius: 30,
-    borderBottomRightRadius: 30,
-    shadowOpacity: 0.2,
-    shadowRadius: 22,
-    shadowOffset: { width: 8, height: 0 },
-    zIndex: 101,
-    elevation: 101,
-  },
-  drawerGlass: { borderTopRightRadius: 30, borderBottomRightRadius: 30, borderWidth: 0, shadowOpacity: 0, elevation: 0 },
-  drawerHeader: {
-    width: '100%',
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 26,
-  },
+  disclaimer: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, paddingHorizontal: 14, overflow: 'hidden', borderTopRightRadius: 32, borderBottomRightRadius: 32, borderCurve: 'continuous', borderRightWidth: 1, shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 8, height: 0 }, zIndex: 101, elevation: 101 },
+  drawerHeader: { width: '100%', minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, paddingHorizontal: 8 },
   drawerBrand: { flexDirection: 'row', alignItems: 'center' },
-  drawerWordmark: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.3 },
-  drawerSectionLabel: { fontSize: 10, lineHeight: 14, fontWeight: '700', letterSpacing: 1.25, marginBottom: 10, marginLeft: 12 },
+  drawerWordmark: { fontFamily: FONT.medium, fontSize: 26, lineHeight: 32, letterSpacing: -0.8 },
+  drawerSectionLabel: { fontFamily: FONT.mono, fontSize: 11, lineHeight: 14, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10, marginLeft: 12 },
   primaryNavigation: { width: '100%', gap: 4 },
-  navigationItem: {
-    minHeight: 48,
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 10,
-    borderRadius: 13,
-  },
+  navigationItem: { minHeight: 48, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 24 },
   navigationIcon: { width: 28, alignItems: 'center', justifyContent: 'center' },
-  navigationLabel: { flex: 1, fontSize: 14, lineHeight: 20 },
+  navigationLabel: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
   activeIndicator: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
   recentChats: { flex: 1, minHeight: 120, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 20, marginTop: 24 },
   recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -1896,31 +1755,32 @@ const styles = StyleSheet.create({
   recentConversationList: { gap: 2, paddingTop: 2, paddingBottom: 8 },
   conversationScroll: { flex: 1 },
   projectBannerRow: { alignItems: 'center', paddingHorizontal: 16, paddingBottom: 6 },
-  projectBanner: { maxWidth: 360, borderRadius: 18, flexDirection: 'row', alignItems: 'center' },
+  projectBanner: { maxWidth: 360, borderRadius: 20, flexDirection: 'row', alignItems: 'center' },
   projectBannerMain: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingLeft: 13, paddingRight: 4, paddingVertical: 8 },
-  projectBannerName: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
-  projectBannerMeta: { fontSize: 12 },
+  projectBannerName: { fontFamily: FONT.medium, flexShrink: 1, fontSize: 13 },
+  projectBannerMeta: { fontFamily: FONT.regular, fontSize: 12 },
   projectBannerClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: 3 },
-  projectRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, borderCurve: 'continuous' },
+  projectRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, borderCurve: 'continuous' },
   projectRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingLeft: 4 },
   projectRowCopy: { flex: 1, gap: 1 },
-  projectRowMeta: { fontSize: 11 },
+  projectRowMeta: { fontFamily: FONT.regular, fontSize: 11 },
   projectEditButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   newProjectButton: { marginTop: 14, paddingHorizontal: 18, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  newProjectButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-  recentConversationItem: {
-    width: '100%',
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
-    borderRadius: 13,
-  },
-  recentConversationTitle: { flex: 1, fontSize: 13, lineHeight: 18 },
+  newProjectButtonText: { fontFamily: FONT.medium, fontSize: 14 },
+  recentConversationItem: { width: '100%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, borderRadius: 22 },
+  recentConversationTitle: { fontFamily: FONT.regular, flex: 1, fontSize: 13, lineHeight: 18 },
   emptyIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  emptyTitle: { fontSize: 13, lineHeight: 19, fontWeight: '600', textAlign: 'center' },
-  emptyDescription: { fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4 },
+  emptyTitle: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  emptyDescription: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4 },
   drawerUtilities: { width: '100%', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   pressed: { opacity: 0.68 },
+  recordingWave: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
+  recordingTime: { fontFamily: FONT.mono, fontSize: 13 },
+  headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
+  heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
+  heroCard: { padding: 26 },
+  heroCaption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  heroTitle: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
+  heroText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },
+  quickActionIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

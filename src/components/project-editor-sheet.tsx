@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH, MAX_PROJECT_NAME_LENGTH } from '@/lib/chat-projects';
+import { FONT } from '@/theme/pip';
 
 export type ProjectDraft = { id: string | null; name: string; instructions: string };
 
@@ -45,7 +46,7 @@ export function ProjectEditorSheet({ draft, accent, colors, onSave, onClose }: P
       onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={[styles.sheet, { backgroundColor: colors.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior="padding">
         <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? 14 : insets.top + 10, borderBottomColor: colors.border }]}>
           <Pressable accessibilityRole="button" hitSlop={10} onPress={onClose}>
             <Text style={[styles.headerAction, { color: colors.secondaryText }]}>Cancel</Text>
@@ -111,20 +112,21 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  title: { fontSize: 17, fontWeight: '600', letterSpacing: -0.3 },
-  headerAction: { fontSize: 16 },
+  title: { fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
+  headerAction: { fontFamily: FONT.regular, fontSize: 16 },
   saveAction: { fontWeight: '600' },
   body: { padding: 20, gap: 8 },
-  label: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginTop: 10 },
+  label: { fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, marginTop: 10 },
   field: {
+    fontFamily: FONT.regular,
     minHeight: 50,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
+    borderRadius: 22,
     borderCurve: 'continuous',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
     fontSize: 16,
   },
   instructions: { minHeight: 180 },
-  hint: { fontSize: 12, lineHeight: 17 },
+  hint: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 17 },
 });

@@ -1,37 +1,117 @@
-import { useState } from 'react';
 import { router } from 'expo-router';
-import { View } from 'react-native';
-import { AuthShell, Field, PrimaryButton, AuthLink, AuthMessage } from '@/components/auth/auth-ui';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AuthLink, AuthMessage, AuthShell, Field, PrimaryButton } from '@/components/auth/auth-ui';
+import { usePip } from '@/components/pip/use-pip';
 import { getAuthRedirectUrl } from '@/lib/auth-redirect';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESEND_AFTER = 30;
 
 export default function ForgotPasswordScreen() {
+  const pip = usePip();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const [wait, setWait] = useState(0);
+  const ready = EMAIL_OK.test(email.trim());
 
-  const submit = async () => {
+  // the resend button counts down before it can be used again
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait((current) => current - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const send = async () => {
     if (loading) return;
-    setError(''); setSuccess('');
-    if (!isSupabaseConfigured) { setError('Add your Supabase URL and publishable key to the local .env file first.'); return; }
+    setError('');
+    if (!isSupabaseConfigured) {
+      setError('Add your Supabase URL and publishable key to the local .env file first.');
+      pip.error();
+      return;
+    }
+    if (!ready) {
+      setError('Enter the full email address linked to your account.');
+      pip.error();
+      return;
+    }
     setLoading(true);
+    pip.setStatus('loading');
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: getAuthRedirectUrl() });
-      if (resetError) setError(resetError.message);
-      else setSuccess('If an account exists for that email, a password-reset link has been sent.');
+      if (resetError) throw resetError;
+      setSentTo(email.trim());
+      setWait(RESEND_AFTER);
+      pip.setStatus('success');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to create a password-reset link.');
+      pip.setStatus('idle');
+      pip.error();
+      setError(cause instanceof Error ? cause.message : 'Unable to send a password-reset link.');
     } finally {
       setLoading(false);
     }
   };
 
-  return <AuthShell title="Forgot password?" subtitle="Enter the email address linked to your Jarvis account.">
-    <Field label="Email Address" value={email} onChangeText={setEmail} placeholder="Enter your email address" keyboardType="email-address" autoCapitalize="none" autoComplete="email" returnKeyType="send" onSubmitEditing={() => void submit()} />
-    {error ? <AuthMessage error>{error}</AuthMessage> : null}
-    {success ? <AuthMessage>{success}</AuthMessage> : null}
-    <PrimaryButton title="Send Reset Link" onPress={submit} loading={loading} />
-    <View style={{ alignItems: 'center', marginTop: 8 }}><AuthLink onPress={() => router.replace('/login')}>Back to Sign In</AuthLink></View>
-  </AuthShell>;
+  if (sentTo) {
+    return (
+      <AuthShell title="Check your email" pip={pip}>
+        <AuthMessage>
+          If an account exists for {sentTo}, a link to reset your password is on its way. Open it on this device.
+        </AuthMessage>
+        {error ? <AuthMessage error>{error}</AuthMessage> : null}
+        <PrimaryButton
+          title={wait > 0 ? `Resend in ${wait}s` : 'Resend link'}
+          onPress={() => void send()}
+          loading={loading}
+          loadingLabel="Sending"
+          disabled={wait > 0}
+        />
+        <View style={styles.links}>
+          <AuthLink
+            onPress={() => {
+              setSentTo('');
+              pip.setStatus('idle');
+            }}>
+            Use another email
+          </AuthLink>
+          <AuthLink onPress={() => router.replace('/login')}>Back to sign in</AuthLink>
+        </View>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      title="Reset password"
+      subtitle="Enter the email linked to your Jarvis account and we'll send you a link."
+      pip={pip}
+      ready={ready && !loading}>
+      <Field
+        label="Email"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="you@example.com"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        textContentType="emailAddress"
+        returnKeyType="send"
+        onSubmitEditing={() => void send()}
+      />
+      {error ? <AuthMessage error>{error}</AuthMessage> : null}
+      <PrimaryButton title="Send link" loadingLabel="Sending" onPress={() => void send()} loading={loading} />
+      <View style={[styles.links, styles.center]}>
+        <AuthLink onPress={() => router.replace('/login')}>Back to sign in</AuthLink>
+      </View>
+    </AuthShell>
+  );
 }
+
+const styles = StyleSheet.create({
+  links: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  center: { justifyContent: 'center' },
+});

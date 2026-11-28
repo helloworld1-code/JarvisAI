@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Platform, View } from "react-native";
 import { Stack, router, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useFonts } from "expo-font";
+import { Geist_400Regular, Geist_500Medium } from "@expo-google-fonts/geist";
+import { GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
 import { useStableColorScheme } from "@/components/auth/auth-ui";
 import { AppearancePreferencesProvider } from "@/context/appearance-preferences";
 import { GlassEffectProvider } from "@/context/glass-effect";
+import { SavedRepliesProvider } from "@/context/saved-replies";
 import { completeAuthCallback } from "@/lib/auth-callback";
 import { supabase } from "@/lib/supabase";
 
@@ -39,6 +43,24 @@ export default function RootLayout() {
   const scheme = useStableColorScheme();
   const segments = useSegments();
   const [sessionReady, setSessionReady] = useState(false);
+  // the sign-in screens' type (Geist); if a font fails, the app still opens with the system font
+  const [fontsLoaded, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, GeistMono_500Medium });
+  const fontsReady = fontsLoaded || Boolean(fontError);
+  // on the web, Skia (which draws Pip) needs its WebAssembly engine, served from public/canvaskit.wasm
+  const [skiaReady, setSkiaReady] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    let active = true;
+    import("@shopify/react-native-skia/lib/module/web")
+      .then(({ LoadSkiaWeb }) => LoadSkiaWeb({ locateFile: (file: string) => `/${file}` }))
+      .catch((error) => console.warn("Unable to load Skia for the web:", error))
+      .finally(() => {
+        if (active) setSkiaReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [signedIn, setSignedIn] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [pendingRoute, setPendingRoute] =
@@ -149,16 +171,17 @@ export default function RootLayout() {
   return (
     <AppearancePreferencesProvider>
       <GlassEffectProvider>
-        {!sessionReady ? (
+        <SavedRepliesProvider>
+        {!sessionReady || !fontsReady || !skiaReady ? (
         <View
           style={{
             flex: 1,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: scheme === "dark" ? "#000000" : "#F4F6FB",
+            backgroundColor: scheme === "dark" ? "#0E0E0F" : "#E6E4DF",
           }}
         >
-          <ActivityIndicator color="#5278F5" />
+          <ActivityIndicator color={scheme === "dark" ? "#F3F2EF" : "#151515"} />
         </View>
       ) : (
         <>
@@ -167,7 +190,7 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: {
-                backgroundColor: scheme === "dark" ? "#000000" : "#F4F6FB",
+                backgroundColor: scheme === "dark" ? "#0E0E0F" : "#E6E4DF",
               },
               animation: "fade",
             }}
@@ -179,10 +202,13 @@ export default function RootLayout() {
             <Stack.Screen name="forgot-password" />
             <Stack.Screen name="reset-password" />
             <Stack.Screen name="settings" />
+            <Stack.Screen name="library" />
+            <Stack.Screen name="profile" />
             <Stack.Screen name="auth/callback" />
           </Stack>
         </>
         )}
+        </SavedRepliesProvider>
       </GlassEffectProvider>
     </AppearancePreferencesProvider>
   );

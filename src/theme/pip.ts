@@ -1,0 +1,74 @@
+import { useColorScheme } from 'react-native';
+import { useSyncExternalStore } from 'react';
+
+/**
+ * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
+ * dark version (Pip stays white in both).
+ */
+export const PALETTE = {
+  light: {
+    page: '#E6E4DF',
+    glow: 'radial-gradient(ellipse at 50% 35%, #EFEEE9 0%, #E3E1DB 60%, #DAD7D0 100%)',
+    card: '#FBFAF8',
+    rim: 'rgba(0,0,0,0.06)',
+    ink: '#151515',
+    muted: '#8A877F',
+    faint: '#A9A69F',
+    placeholder: '#9A978F',
+    field: '#F1EFEB',
+    fieldRim: 'rgba(0,0,0,0.08)',
+    fieldFocus: '#FFFFFF',
+    error: '#D93F44',
+    errorRim: '#E5484D',
+    errorFill: '#FFF0EF',
+    button: '#151515',
+    buttonPressed: '#2B2B2B',
+    buttonText: '#FFFFFF',
+    success: '#2F8F64',
+    green: '#3FBF86',
+    scrim: 'rgba(21,21,21,0.32)',
+    shadow: '#3A3426',
+  },
+  dark: {
+    page: '#0E0E0F',
+    glow: 'radial-gradient(ellipse at 50% 35%, #1C1C1F 0%, #121214 60%, #0B0B0C 100%)',
+    card: '#17171A',
+    rim: 'rgba(255,255,255,0.08)',
+    ink: '#F3F2EF',
+    muted: '#8E8B84',
+    faint: '#6A6862',
+    placeholder: '#6F6C66',
+    field: '#202024',
+    fieldRim: 'rgba(255,255,255,0.08)',
+    fieldFocus: '#0F0F11',
+    error: '#FF8A85',
+    errorRim: '#E5484D',
+    errorFill: 'rgba(229,72,77,0.12)',
+    button: '#F3F2EF',
+    buttonPressed: '#D9D7D2',
+    buttonText: '#151515',
+    success: '#7ADBB0',
+    green: '#8FF0C2',
+    scrim: 'rgba(0,0,0,0.6)',
+    shadow: '#000000',
+  },
+};
+export type PipPalette = typeof PALETTE.light;
+
+/** Geist (loaded in the root layout) */
+export const FONT = { regular: 'Geist_400Regular', medium: 'Geist_500Medium', mono: 'GeistMono_500Medium' };
+
+const subscribeHydration = () => () => {};
+const getHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
+
+/** The colour scheme, settled after hydration on the web so the first paint matches the server's */
+export function useStableColorScheme() {
+  const scheme = useColorScheme();
+  const hydrated = useSyncExternalStore(subscribeHydration, getHydratedSnapshot, getServerHydratedSnapshot);
+  return hydrated ? scheme : 'light';
+}
+
+export function usePipColors(): PipPalette {
+  return PALETTE[useStableColorScheme() === 'dark' ? 'dark' : 'light'];
+}

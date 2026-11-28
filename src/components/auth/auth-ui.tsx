@@ -1,122 +1,409 @@
-import { useState, useSyncExternalStore, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View, useColorScheme, type TextInputProps,
+  Suspense,
+  createContext,
+  lazy,
+  useContext,
+  useRef,
+  useEffect,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
 } from 'react-native';
-import { GlassSurface } from '@/components/glass-surface';
-import { useAppearancePreferences } from '@/context/appearance-preferences';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  LayoutAnimationConfig,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
-const subscribeHydration = () => () => {};
-const getHydratedSnapshot = () => true;
-const getServerHydratedSnapshot = () => false;
+import { SymbolView } from 'expo-symbols';
 
-export function useStableColorScheme() {
-  const scheme = useColorScheme();
-  const hydrated = useSyncExternalStore(
-    subscribeHydration,
-    getHydratedSnapshot,
-    getServerHydratedSnapshot,
-  );
-  return hydrated ? scheme : 'light';
-}
+import { BOX, CARD_EDGE } from '@/components/pip/geometry';
+import { usePip, type PipController } from '@/components/pip/use-pip';
+import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
+import { FONT, usePipColors } from '@/theme/pip';
 
-const palette = {
-  light: { page: '#F4F6FB', panel: '#FFFFFF', text: '#171923', muted: '#74798A', border: '#E1E5EF', field: '#FFFFFF', primary: '#4169E8', soft: '#EEF2FF', danger: '#C43D4D' },
-  dark: { page: '#000000', panel: '#191B23', text: '#F4F5FA', muted: '#A6AABD', border: '#343846', field: '#20232D', primary: '#8298FF', soft: '#272E49', danger: '#FF8793' },
+export { FONT, useStableColorScheme } from '@/theme/pip';
+
+// Pip's drawing needs Skia, so it loads lazily and only on a device or in the browser, never during server rendering
+const PipBody = lazy(() => import('@/components/pip/pip-figure').then((m) => ({ default: m.PipBody })));
+const PipHands = lazy(() => import('@/components/pip/pip-figure').then((m) => ({ default: m.PipHands })));
+const canDrawPip = Platform.OS !== 'web' || typeof window !== 'undefined';
+
+const PipContext = createContext<PipController | null>(null);
+/** Scrolls a focused field into view above the keyboard (provided by AuthShell) */
+const RevealContext = createContext<((field: ComponentRef<typeof View> | null) => void) | null>(null);
+/** The Pip of the surrounding AuthShell, for fields and screens that want him to react */
+export const usePipContext = () => useContext(PipContext);
+
+const useColors = usePipColors;
+
+type AuthShellProps = {
+  title: string;
+  subtitle?: string;
+  /** the small mono caption above the title */
+  caption?: string;
+  /** pass the screen's own Pip (from usePip) to make him react to its submit; otherwise the shell makes one */
+  pip?: PipController;
+  /** the form is complete: Pip gets star eyes */
+  ready?: boolean;
+  children: ReactNode;
 };
 
-function withAlpha(hex: string, alpha: number) {
-  const value = Number.parseInt(hex.replace('#', ''), 16);
-  const red = (value >> 16) & 255;
-  const green = (value >> 8) & 255;
-  const blue = value & 255;
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+/** A sign-in card with Pip the robot peeking over its top edge (the Pip Login design) */
+export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = false, children }: AuthShellProps) {
+  const own = usePip();
+  const controller = pip ?? own;
+  const c = useColors();
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.min(width - 32, 520);
+  const wide = cardWidth > 440;
+
+  const { scrollRef, contentRef, reveal } = useKeyboardReveal(96);
+
+  useEffect(() => controller.setReady(ready), [controller, ready]);
+
+  return (
+    <PipContext.Provider value={controller}>
+      <RevealContext.Provider value={reveal}>
+      {/* "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts content above the keyboard */}
+      <KeyboardAvoidingView
+        style={[styles.page, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}
+        behavior="padding">
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
+          <View ref={contentRef} collapsable={false}>
+          <PipPeekCard pip={controller} width={cardWidth} cardStyle={{ padding: wide ? 44 : 26 }}>
+            <Text style={[styles.caption, { color: c.muted }]}>{caption}</Text>
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, { color: c.ink, fontSize: wide ? 40 : 34, letterSpacing: wide ? -1.2 : -1 }]}>
+              {title}
+            </Text>
+            {subtitle ? <Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text> : null}
+            <View style={styles.content}>{children}</View>
+          </PipPeekCard>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      </RevealContext.Provider>
+    </PipContext.Provider>
+  );
 }
 
-export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
-  const dark = useStableColorScheme() === 'dark';
-  const c = palette[dark ? 'dark' : 'light'];
-  const { accentTokens } = useAppearancePreferences();
-  return <KeyboardAvoidingView style={[styles.page, { backgroundColor: c.page }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[styles.glow, styles.glowTop, { backgroundColor: withAlpha(accentTokens.accent, dark ? 0.18 : 0.12) }]} />
-      <View style={[styles.glow, styles.glowLower, { backgroundColor: withAlpha(accentTokens.accent, dark ? 0.12 : 0.08) }]} />
+/**
+ * Pip peeking over the top edge of a card (the Pip Login design): his body is drawn behind the card, his hands on its
+ * edge. Used by the sign-in screens and the home screen.
+ */
+export function PipPeekCard({
+  pip,
+  width,
+  children,
+  cardStyle,
+}: {
+  pip: PipController;
+  width: number;
+  children: ReactNode;
+  cardStyle?: StyleProp<ViewStyle>;
+}) {
+  const c = useColors();
+  // Pip is drawn in his design's units; on a phone he is a little larger relative to the card than in the design
+  const scale = Math.min(0.9, Math.max(0.55, (width / 680) * 1.3));
+  const headroom = 190 * scale;
+  const pipLeft = width * 0.74 - (100 - BOX.x) * scale;
+  const pipTop = headroom + (BOX.y - CARD_EDGE) * scale;
+  return (
+    <View style={{ width, paddingTop: headroom }}>
+      {canDrawPip ? (
+        <Suspense fallback={null}>
+          <PipBody pip={pip} scale={scale} onPoke={pip.poke} style={[styles.pip, { left: pipLeft, top: pipTop }]} />
+        </Suspense>
+      ) : null}
+      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, cardStyle]}>{children}</View>
+      {canDrawPip ? (
+        <Suspense fallback={null}>
+          <PipHands pip={pip} scale={scale} style={[styles.pip, { left: pipLeft, top: pipTop }]} />
+        </Suspense>
+      ) : null}
     </View>
-    <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-      <GlassSurface
-        dark={dark}
-        accent={accentTokens.accent}
-        fallbackColor={c.panel}
-        style={[styles.panel, { borderColor: c.border }]}>
-        <Image source={require('../../../assets/images/jarvis-logo.png')} style={styles.logoImage} resizeMode="contain" />
-        <Text style={[styles.heading, { color: c.text }]}>{title}</Text>
-        <Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text>
-        <View style={styles.content}>{children}</View>
-      </GlassSurface>
-    </ScrollView>
-  </KeyboardAvoidingView>;
+  );
 }
 
-type FieldProps = TextInputProps & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> };
+type FieldProps = TextInputProps & {
+  label: string;
+  /** shown in red inside the field's right end, and turns the field red */
+  error?: string;
+  ref?: Ref<ComponentRef<typeof TextInput>>;
+};
 
-export function Field({ label, ...props }: FieldProps) {
-  const dark = useStableColorScheme() === 'dark';
-  const c = palette[dark ? 'dark' : 'light'];
-  return <View style={styles.fieldWrap}>
-    <Text style={[styles.label, { color: c.text }]}>{label}</Text>
-    <TextInput placeholderTextColor={c.muted} {...props} style={[styles.input, { color: c.text, backgroundColor: c.field, borderColor: c.border }, props.style]} />
-  </View>;
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** A pill field: a grey label, then the value. Email fields check themselves when you leave them. */
+export function Field({ label, error, onFocus, onBlur, onChangeText, keyboardType, value, ...props }: FieldProps) {
+  const pip = usePipContext();
+  const c = useColors();
+  const isEmail = keyboardType === 'email-address';
+  const [invalid, setInvalid] = useState('');
+  return (
+    <FieldShell label={label} error={error || invalid}>
+      {(setFocused) => (
+        <TextInput
+          {...props}
+          value={value}
+          keyboardType={keyboardType}
+          placeholderTextColor={c.placeholder}
+          selectionColor={c.ink}
+          onFocus={(e) => {
+            setFocused(true);
+            pip?.focus(isEmail ? 'email' : 'none');
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            pip?.focus('none');
+            if (isEmail && value && !EMAIL_OK.test(value.trim())) {
+              setInvalid(value.includes('@') && !value.split('@')[1]?.includes('.') ? 'Add the domain' : 'Check the email');
+              pip?.error();
+            }
+            onBlur?.(e);
+          }}
+          onChangeText={(text) => {
+            if (invalid) setInvalid('');
+            pip?.typed(text.length);
+            onChangeText?.(text);
+          }}
+          style={[styles.input, { color: c.ink }]}
+        />
+      )}
+    </FieldShell>
+  );
 }
 
-export function PasswordField({ label, ...props }: FieldProps) {
+/** A pill password field with Show / Hide; Pip covers his eyes while it has focus */
+export function PasswordField({ label, error, onFocus, onBlur, onChangeText, ...props }: FieldProps) {
+  const pip = usePipContext();
+  const c = useColors();
   const [visible, setVisible] = useState(false);
-  const dark = useStableColorScheme() === 'dark';
-  const c = palette[dark ? 'dark' : 'light'];
-  return <View style={styles.fieldWrap}>
-    <Text style={[styles.label, { color: c.text }]}>{label}</Text>
-    <View style={[styles.passwordRow, { backgroundColor: c.field, borderColor: c.border }]}>
-      <TextInput {...props} secureTextEntry={!visible} placeholderTextColor={c.muted} style={[styles.passwordInput, { color: c.text }]} />
-      <Pressable onPress={() => setVisible(!visible)} hitSlop={10}><Text style={[styles.toggle, { color: c.primary }]}>{visible ? 'Hide' : 'Show'}</Text></Pressable>
-    </View>
-  </View>;
+  return (
+    <FieldShell
+      label={label}
+      error={error}
+      trailing={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+          onPress={() => setVisible(!visible)}
+          hitSlop={12}
+          style={({ pressed }) => [styles.eye, pressed && { opacity: 0.6 }]}>
+          <SymbolView
+            name={
+              visible
+                ? { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }
+                : { ios: 'eye', android: 'visibility', web: 'visibility' }
+            }
+            tintColor={c.muted}
+            size={20}
+            fallback={<Text style={[styles.toggle, { color: c.muted }]}>{visible ? 'Hide' : 'Show'}</Text>}
+          />
+        </Pressable>
+      }>
+      {(setFocused) => (
+        <TextInput
+          {...props}
+          secureTextEntry={!visible}
+          placeholderTextColor={c.placeholder}
+          selectionColor={c.ink}
+          onFocus={(e) => {
+            setFocused(true);
+            pip?.focus('secret');
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            pip?.focus('none');
+            onBlur?.(e);
+          }}
+          onChangeText={(text) => {
+            pip?.typed(text.length);
+            onChangeText?.(text);
+          }}
+          style={[styles.input, { color: c.ink }]}
+        />
+      )}
+    </FieldShell>
+  );
 }
 
-export function PrimaryButton({ title, onPress, loading = false, disabled = false }: { title: string; onPress: () => void; loading?: boolean; disabled?: boolean }) {
-  const dark = useStableColorScheme() === 'dark';
-  const { accentTokens } = useAppearancePreferences();
-  return <Pressable onPress={onPress} disabled={disabled || loading} style={({ pressed }) => [styles.primary, { backgroundColor: accentTokens.accent, opacity: disabled ? 0.55 : pressed ? 0.85 : 1 }]}>
-    {loading ? <ActivityIndicator color={dark ? '#11131A' : '#FFFFFF'} /> : <Text style={[styles.primaryText, { color: dark ? '#11131A' : '#FFFFFF' }]}>{title}</Text>}
-  </Pressable>;
+/** The pill around a field: label, value, an error hint on the right, a shake when an error appears */
+function FieldShell({
+  label,
+  error,
+  trailing,
+  children,
+}: {
+  label: string;
+  error?: string;
+  trailing?: ReactNode;
+  children: (setFocused: (focused: boolean) => void) => ReactNode;
+}) {
+  const c = useColors();
+  const [focused, setFocused] = useState(false);
+  const reveal = useContext(RevealContext);
+  const fieldRef = useRef<ComponentRef<typeof View>>(null);
+  // once the field has focus, lift it (and what follows it) above the keyboard
+  useEffect(() => {
+    if (focused) reveal?.(fieldRef.current);
+  }, [focused, reveal]);
+  const shake = useSharedValue(0);
+  const shaking = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+  useEffect(() => {
+    if (!error) return;
+    shake.set(withSequence(
+      withTiming(7, { duration: 45 }),
+      withTiming(-6, { duration: 70 }),
+      withTiming(4, { duration: 60 }),
+      withTiming(-2, { duration: 55 }),
+      withTiming(0, { duration: 50 }),
+    ));
+  }, [error, shake]);
+  const rim = error ? c.errorRim : focused ? c.ink : c.fieldRim;
+  const fill = error ? c.errorFill : focused ? c.fieldFocus : c.field;
+  return (
+    <View ref={fieldRef} collapsable={false}>
+      {/* the label sits above the field, small; the field holds only the value */}
+      <Text style={[styles.label, { color: focused ? c.ink : c.muted }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Animated.View style={[styles.field, { backgroundColor: fill, borderColor: rim }, shaking]}>
+        <View style={styles.valueSlot}>{children(setFocused)}</View>
+        {trailing}
+      </Animated.View>
+      {/* under the field, so a phone-width field never squeezes the value */}
+      {error ? (
+        <Animated.Text
+          entering={FadeIn.duration(200)}
+          accessibilityLiveRegion="polite"
+          style={[styles.hint, { color: c.error }]}>
+          {error}
+        </Animated.Text>
+      ) : null}
+    </View>
+  );
+}
+
+type ButtonProps = {
+  title: string;
+  onPress: () => void;
+  loading?: boolean;
+  /** shown instead of the title once the action worked (e.g. "Welcome back") */
+  done?: string;
+  loadingLabel?: string;
+  disabled?: boolean;
+};
+
+/** The black pill: its title, "Checking" with a spinner while loading, or the done label */
+export function PrimaryButton({ title, onPress, loading = false, done, loadingLabel = 'Checking', disabled = false }: ButtonProps) {
+  const c = useColors();
+  const label = done ?? (loading ? loadingLabel : title);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ busy: loading, disabled: disabled || loading }}
+      onPress={onPress}
+      disabled={disabled || loading || Boolean(done)}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: pressed ? c.buttonPressed : c.button, opacity: disabled ? 0.55 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] },
+      ]}>
+      {/* the label only animates when it changes (Sign in → Checking → done), not when the screen opens */}
+      <LayoutAnimationConfig skipEntering>
+        <Animated.View key={label} entering={FadeInDown.duration(220)} style={styles.buttonLabel}>
+          {loading && !done ? <ActivityIndicator size="small" color={c.buttonText} /> : null}
+          <Text style={[styles.buttonText, { color: c.buttonText }]}>{label}</Text>
+        </Animated.View>
+      </LayoutAnimationConfig>
+    </Pressable>
+  );
 }
 
 export function AuthLink({ children, onPress }: { children: ReactNode; onPress: () => void }) {
-  const { accentTokens } = useAppearancePreferences();
-  return <Pressable onPress={onPress} hitSlop={8}><Text style={{ color: accentTokens.accent, fontSize: 14, fontWeight: '700' }}>{children}</Text></Pressable>;
+  const c = useColors();
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} hitSlop={8}>
+      <Text style={[styles.link, { color: c.ink }]}>{children}</Text>
+    </Pressable>
+  );
 }
 
-export function AuthMessage({ children, error = false }: { children: ReactNode; error?: boolean }) {
-  const dark = useStableColorScheme() === 'dark';
-  const c = palette[dark ? 'dark' : 'light'];
-  return <Text style={{ color: error ? c.danger : c.muted, fontSize: 13, lineHeight: 19 }}>{children}</Text>;
+/** A line of help or status text; `error` makes it red, `success` green */
+export function AuthMessage({ children, error = false, success = false }: { children: ReactNode; error?: boolean; success?: boolean }) {
+  const c = useColors();
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={[styles.message, { color: error ? c.error : success ? c.success : c.muted }]}>
+      {children}
+    </Text>
+  );
+}
+
+/** Muted text for a row like "New here? Create account" */
+export function AuthText({ children }: { children: ReactNode }) {
+  const c = useColors();
+  return <Text style={[styles.message, { color: c.muted }]}>{children}</Text>;
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  glow: { position: 'absolute', width: 300, height: 300, borderRadius: 150 },
-  glowTop: { top: -150, right: -110 },
-  glowLower: { top: '58%', left: -215, width: 350, height: 350, borderRadius: 175 },
-  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  panel: { width: '100%', maxWidth: 460, borderWidth: 1, borderRadius: 28, paddingHorizontal: 26, paddingVertical: 30 },
-  logoImage: { width: 76, height: 76, alignSelf: 'center', marginBottom: 22 },
-  heading: { fontSize: 28, fontWeight: '700', textAlign: 'center', letterSpacing: -0.5 },
-  subtitle: { fontSize: 14, lineHeight: 21, textAlign: 'center', marginTop: 8, marginBottom: 26 },
-  content: { gap: 16 },
-  fieldWrap: { gap: 8 },
-  label: { fontSize: 13, fontWeight: '600' },
-  input: { minHeight: 54, borderWidth: 1, borderRadius: 14, paddingHorizontal: 15, fontSize: 15 },
-  passwordRow: { minHeight: 54, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', paddingRight: 15 },
-  passwordInput: { flex: 1, paddingHorizontal: 15, fontSize: 15, minHeight: 52 },
-  toggle: { fontSize: 13, fontWeight: '700' },
-  primary: { minHeight: 54, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  primaryText: { fontSize: 15, fontWeight: '700' },
+  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 24 },
+  pip: { position: 'absolute' },
+  card: { borderWidth: 1, borderRadius: 32, borderCurve: 'continuous' },
+  caption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  title: { fontFamily: FONT.medium, marginTop: 12 },
+  subtitle: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 21, marginTop: 8 },
+  content: { gap: 14, marginTop: 26 },
+  field: {
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  label: { fontFamily: FONT.medium, fontSize: 12.5, letterSpacing: 0.1, marginLeft: 4, marginBottom: 6 },
+  valueSlot: { flex: 1, height: '100%', justifyContent: 'center' },
+  // on the web, the field's rim shows focus; the browser's own outline is switched off
+  input: { flex: 1, fontFamily: FONT.regular, fontSize: 17, paddingVertical: 0, ...(Platform.OS === 'web' ? { outlineWidth: 0, outlineColor: 'transparent' } : {}) },
+  toggle: { fontFamily: FONT.medium, fontSize: 13 },
+  eye: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
+  hint: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, marginTop: 6, marginLeft: 20 },
+  button: { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginTop: 6, overflow: 'hidden' },
+  buttonLabel: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  buttonText: { fontFamily: FONT.medium, fontSize: 17 },
+  link: { fontFamily: FONT.medium, fontSize: 14 },
+  message: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
 });
