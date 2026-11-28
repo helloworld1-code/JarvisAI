@@ -61,7 +61,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     {
       heading: 'How long we keep it',
       paragraphs: [
-        'We keep your account and chats until you delete them. You can delete any chat in the app, and it is removed from your account on every device. To delete your whole account and everything in it, email us; we will do so within 30 days.',
+        'We keep your account and chats until you delete them. You can delete any chat in the app, and it is removed from your account on every device. To delete your whole account and everything in it, use Delete account in Settings; it happens right away. You can also email us, and we will do it within 30 days.',
         'Usage counts are kept only for the current 5-hour window.',
       ],
     },
@@ -156,7 +156,7 @@ export const TERMS_OF_USE: LegalDocument = {
     {
       heading: 'Ending your account',
       paragraphs: [
-        'You can stop using JarvisAI at any time, and email us to delete your account. We may suspend or close an account that breaks these terms.',
+        'You can stop using JarvisAI at any time, and delete your account in Settings (or by emailing us). We may suspend or close an account that breaks these terms.',
       ],
     },
     {

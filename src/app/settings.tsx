@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { deleteAccount } from '@/lib/account';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { PipPeekCard } from '@/components/auth/auth-ui';
@@ -102,6 +103,34 @@ export default function SettingsScreen() {
       { text: 'Log out', style: 'destructive', onPress: () => void performSignOut() },
     ]);
   }, [performSignOut]);
+
+  // deleting your account: explained, confirmed, then gone everywhere
+  const [deleting, setDeleting] = useState(false);
+  const confirmDeleteAccount = useCallback(() => {
+    appAlert(
+      'Delete your account?',
+      'This permanently deletes your account and everything in it, on every device: chats, projects, saved replies, your profile and photos. It can\u2019t be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: () => {
+            setDeleting(true);
+            pip.setAsleep(true);
+            void deleteAccount()
+              .then(() => router.replace('/login'))
+              .catch((error: unknown) => {
+                setDeleting(false);
+                pip.setAsleep(false);
+                pip.error();
+                appAlert('Account not deleted', error instanceof Error ? error.message : 'Please try again.');
+              });
+          },
+        },
+      ],
+    );
+  }, [pip]);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -238,6 +267,16 @@ export default function SettingsScreen() {
               <Text style={[styles.logoutLabel, { color: c.error }]}>Log out</Text>
               {signingOut ? <ActivityIndicator color={c.error} /> : null}
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete account"
+              accessibilityHint="Permanently deletes your account and everything in it"
+              disabled={deleting || signingOut}
+              onPress={confirmDeleteAccount}
+              style={({ pressed }) => [styles.deleteAccount, pressed && styles.pressed]}>
+              {deleting ? <ActivityIndicator color={c.error} /> : null}
+              <Text style={[styles.deleteLabel, { color: c.error }]}>{deleting ? 'Deleting your account\u2026' : 'Delete account'}</Text>
+            </Pressable>
           </View>
     </>
   );
@@ -314,6 +353,8 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32 },
   divider: { height: 1, marginVertical: 6 },
   logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  deleteAccount: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  deleteLabel: { fontFamily: FONT.medium, fontSize: 14, textDecorationLine: 'underline' },
   logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
   pressed: { opacity: 0.7 },
   voiceCopy: { flex: 1, minWidth: 0, gap: 2 },
