@@ -34,7 +34,9 @@ import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
 import { ComposerOptions } from '@/components/chat/composer-options';
 import { ThinkingIndicator } from '@/components/chat/thinking-indicator';
-import { getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
+import { AUTO_MODEL_ID, getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
+import { ReplyActionButton } from '@/components/chat/reply-action-button';
+import { ReplyIcon } from '@/components/chat/reply-icons';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
 import { Surface } from '@/components/pip-surface';
@@ -55,7 +57,7 @@ import {
   normalizeMicLevel,
   useVoiceRecorder,
 } from '@/hooks/use-voice-recorder';
-import { requestJarvisReply, type ChatAttachment, type ChatTurn } from '@/lib/jarvis-chat';
+import { ReplyStoppedError, streamJarvisReply, type ChatAttachment, type ChatTurn, type ReplyProgress } from '@/lib/jarvis-chat';
 import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
@@ -73,6 +75,12 @@ const subscribeHover = (onChange: () => void) => {
 };
 const getCanHover = () => hoverQuery()?.matches ?? false;
 const getServerCanHover = () => false;
+
+/** "Thought for 6s" (or "Thought for a moment" under a second) */
+const thoughtLabel = (ms?: number) => {
+  const seconds = Math.round((ms ?? 0) / 1000);
+  return seconds < 1 ? 'Thought for a moment' : `Thought for ${seconds}s`;
+};
 
 const isHovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
@@ -123,6 +131,7 @@ type IconName =
   | 'mic'
   | 'folder'
   | 'chevron.right'
+  | 'chevron.down'
   | 'bubble.left'
   | 'eyeglasses'
   | 'checkmark.circle'
@@ -157,6 +166,7 @@ const androidSymbolNames = {
   mic: 'mic',
   folder: 'folder',
   'chevron.right': 'chevron_right',
+  'chevron.down': 'expand_more',
   'bubble.left': 'chat_bubble_outline',
   eyeglasses: 'eyeglasses',
   'checkmark.circle': 'check_circle',
@@ -220,6 +230,13 @@ export default function HomeScreen() {
   const [reduceMotion, setReduceMotion] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  // a reply being written: the model's thinking, then its answer (see streamJarvisReply)
+  const [liveReply, setLiveReply] = useState<ReplyProgress | null>(null);
+  const [liveModelLabel, setLiveModelLabel] = useState('a free model');
+  // cancels the reply being written (the send button turns into Stop)
+  const replyAbortRef = useRef<AbortController | null>(null);
+  const replyEndedAt = useRef(0);
+  const [expandedThoughts, setExpandedThoughts] = useState<Set<number>>(() => new Set());
   const voiceInput = useVoiceRecorder();
   const { stop: stopVoiceInput } = voiceInput;
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -847,6 +864,7 @@ export default function HomeScreen() {
       index === turns.length - 1 || !turn.attachments ? turn : { role: turn.role, content: turn.content },
     );
     const requestId = ++requestGeneration.current;
+    let startedAt = Date.now();
     // Normal chats are saved when sent and again when the reply arrives, so
     // nothing is lost if the reply fails or the app closes in between.
     const conversationId = mode ? null : (activeConversationId ?? createConversationId());
@@ -862,6 +880,7 @@ export default function HomeScreen() {
     setAttachmentMenuPage('main');
     setChatError(null);
     setModelNotice(null);
+    setLiveReply(null);
     setIsSending(true);
     pip.setStatus('loading');
     Keyboard.dismiss();
@@ -870,7 +889,13 @@ export default function HomeScreen() {
 
     try {
       const chosenModel = modelForMessage(getModelChoice(), attachments.some((item) => item.kind === 'image'));
-      const answer = await requestJarvisReply(messagesForRequest, {
+      setLiveModelLabel(chosenModel === AUTO_MODEL_ID ? 'a free model' : modelName(chosenModel));
+      startedAt = Date.now();
+      let answeredAt = 0;
+      const controller = new AbortController();
+      replyAbortRef.current = controller;
+      const answer = await streamJarvisReply(messagesForRequest, {
+        signal: controller.signal,
         model: chosenModel,
         instructions: [
           mode ? undefined : activeProject?.instructions,
@@ -878,8 +903,13 @@ export default function HomeScreen() {
         ]
           .filter(Boolean)
           .join('\n\n') || undefined,
+      }, (progress) => {
+        if (progress.answer && !answeredAt) answeredAt = Date.now();
+        if (requestGeneration.current === requestId) setLiveReply(progress);
       });
       const reply = answer.reply;
+      // how long the model thought before it started answering
+      const thoughtMs = (answeredAt || Date.now()) - startedAt;
       // say so when the picked model was busy or retired and Auto answered instead
       if (answer.fellBack && __DEV__) console.warn(`[jarvis] ${chosenModel} fell back: ${answer.fallbackReason}`);
       setModelNotice(
@@ -887,7 +917,10 @@ export default function HomeScreen() {
           ? `${modelName(chosenModel)} ${answer.fallbackReason?.startsWith('429') ? 'is busy right now' : 'couldn\u2019t answer this time'}, so Auto answered with ${modelName(answer.model)}.`
           : null,
       );
-      const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
+      const withReply: ChatTurn[] = [
+        ...nextMessages,
+        { role: 'assistant', content: reply, ...(answer.thinking ? { thinking: answer.thinking, thoughtMs } : {}) },
+      ];
       // Keep the reply in history even if you switched chats while it was loading.
       if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
       pip.setStatus('success');
@@ -897,6 +930,24 @@ export default function HomeScreen() {
       else setNormalMessages(withReply);
       return { ok: true, reply };
     } catch (error) {
+      if (error instanceof ReplyStoppedError) {
+        // you stopped it: keep what was already written (and thought), like any other reply
+        pip.setStatus('idle');
+        const { answer: partialAnswer, thinking: partialThinking } = error.partial;
+        if (requestGeneration.current === requestId) {
+          if (partialAnswer) {
+            const withPartial: ChatTurn[] = [
+              ...nextMessages,
+              { role: 'assistant', content: partialAnswer, ...(partialThinking ? { thinking: partialThinking, thoughtMs: Date.now() - startedAt } : {}) },
+            ];
+            if (conversationId) saveConversation(conversationId, conversationTitle(withPartial), withPartial);
+            if (mode) setIncognitoMessages(withPartial);
+            else setNormalMessages(withPartial);
+          }
+          setModelNotice(partialAnswer ? 'You stopped this reply.' : 'You stopped Jarvis before it answered.');
+        }
+        return { ok: false, error: 'Stopped.' };
+      }
       const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
       pip.setStatus('idle');
       pip.error();
@@ -904,8 +955,12 @@ export default function HomeScreen() {
       return { ok: false, error: failure };
     } finally {
       if (requestGeneration.current === requestId) setIsSending(false);
+      replyAbortRef.current = null;
+      replyEndedAt.current = Date.now();
     }
   };
+
+  const stopReply = () => replyAbortRef.current?.abort();
 
   const finishVoiceInput = useCallback(async () => {
     setIsTranscribing(true);
@@ -1434,17 +1489,26 @@ export default function HomeScreen() {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
-                    accessibilityState={{ disabled: isSending || !isOnline || voiceInput.isRecording || isTranscribing }}
-                    disabled={isSending || !isOnline || voiceInput.isRecording || isTranscribing}
-                    onPress={() => (message.trim() || pendingAttachments.length > 0 ? void sendMessage() : openVoiceMode())}
+                    // while Jarvis thinks or writes, this is the Stop button
+                    accessibilityLabel={isSending ? 'Stop reply' : message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
+                    accessibilityState={{ disabled: !isSending && (!isOnline || voiceInput.isRecording || isTranscribing) }}
+                    disabled={!isSending && (!isOnline || voiceInput.isRecording || isTranscribing)}
+                    onPress={() =>
+                      isSending
+                        ? stopReply()
+                        : message.trim() || pendingAttachments.length > 0
+                          ? void sendMessage()
+                          : Date.now() - replyEndedAt.current > 800 && openVoiceMode()
+                    }
                     style={({ pressed }) => [
                       styles.sendButton,
-                      { backgroundColor: isOnline ? colors.accent : colors.sendDisabled },
+                      { backgroundColor: isOnline || isSending ? colors.accent : colors.sendDisabled },
                       pressed && styles.pressed,
-                      (isSending || !isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
+                      !isSending && (!isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
                     ]}>
-                    {message.trim() || pendingAttachments.length > 0
+                    {isSending
+                      ? icon('stop.fill', '■', colors.buttonText, 16)
+                      : message.trim() || pendingAttachments.length > 0
                       ? icon('arrow.up', '↑', isOnline ? colors.buttonText : colors.sendDisabledIcon, 20)
                       : icon('waveform', '▮', isOnline ? colors.buttonText : colors.sendDisabledIcon, 21)}
                   </Pressable>
@@ -1616,7 +1680,13 @@ export default function HomeScreen() {
             showsVerticalScrollIndicator={false}
             ListFooterComponent={
               <>
-                {isSending ? <ThinkingIndicator reduceMotion={reduceMotion} /> : null}
+                {isSending && liveReply?.answer ? (
+                  <View style={[styles.assistantReplyBubble, wide && styles.assistantReplyPlain, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+                    <AssistantMarkdown content={liveReply.answer} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
+                  </View>
+                ) : isSending ? (
+                  <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} thinking={liveReply?.thinking} />
+                ) : null}
                 {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
                 {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
               </>
@@ -1633,6 +1703,29 @@ export default function HomeScreen() {
                       onPointerLeave={() => setHoveredReply((current) => (current === index ? null : current))}
                       style={[styles.messageRow, styles.assistantMessageRow]}>
                       <View style={[styles.assistantMessageGroup, wide && styles.wideColumn]}>
+                        {turn.thinking ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: expandedThoughts.has(index) }}
+                            accessibilityLabel={`${thoughtLabel(turn.thoughtMs)}. ${expandedThoughts.has(index) ? 'Hide' : 'Show'} what Jarvis was thinking`}
+                            onPress={() =>
+                              setExpandedThoughts((current) => {
+                                const next = new Set(current);
+                                if (next.has(index)) next.delete(index);
+                                else next.add(index);
+                                return next;
+                              })
+                            }
+                            style={(state) => [styles.thoughtToggle, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                            <Text style={[styles.thoughtLabel, { color: colors.secondaryText }]}>{thoughtLabel(turn.thoughtMs)}</Text>
+                            {icon(expandedThoughts.has(index) ? 'chevron.down' : 'chevron.right', '›', colors.secondaryText, 12)}
+                          </Pressable>
+                        ) : null}
+                        {turn.thinking && expandedThoughts.has(index) ? (
+                          <Text selectable style={[styles.thoughtText, { color: colors.secondaryText, backgroundColor: colors.accentSoft }]}>
+                            {turn.thinking}
+                          </Text>
+                        ) : null}
                         <View
                           style={[
                             styles.assistantReplyBubble,
@@ -1658,52 +1751,29 @@ export default function HomeScreen() {
                             // on touch screens they always show
                             wide && canHover && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
                           ]}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={copied ? 'Reply copied' : 'Copy reply'}
-                            hitSlop={{ top: 4, bottom: 4 }}
-                            onPress={() => void copyReply(replyKey, turn.content)}
-                            style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
-                            {icon(copied ? 'checkmark.circle' : 'doc.on.doc', copied ? '✓' : '▢', copied ? colors.accent : colors.tertiaryText, 16)}
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Share reply"
-                            hitSlop={{ top: 4, bottom: 4 }}
-                            onPress={() => void shareReply(turn.content)}
-                            style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
-                            {icon('square.and.arrow.up', '↑', colors.tertiaryText, 16)}
-                          </Pressable>
+                          <ReplyActionButton label={copied ? 'Copied' : 'Copy'} onPress={() => void copyReply(replyKey, turn.content)}>
+                            <ReplyIcon name={copied ? 'check' : 'copy'} color={copied ? colors.primaryText : colors.secondaryText} />
+                          </ReplyActionButton>
                           {!incognitoMode && activeConversationId ? (() => {
                             const saved = savedReplies.isSaved(replySourceKey(activeConversationId, index));
                             return (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={saved ? 'Remove from Library' : 'Save to Library'}
-                                accessibilityState={{ selected: saved }}
-                                hitSlop={{ top: 4, bottom: 4 }}
-                                onPress={() => toggleSavedReply(index, turn.content)}
-                                style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
-                                {icon(saved ? 'bookmark.fill' : 'bookmark', saved ? '★' : '☆', saved ? colors.accent : colors.tertiaryText, 16)}
-                              </Pressable>
+                              <ReplyActionButton
+                                label={saved ? 'Remove from Library' : 'Save to Library'}
+                                selected={saved}
+                                onPress={() => toggleSavedReply(index, turn.content)}>
+                                <ReplyIcon name={saved ? 'bookmarkFilled' : 'bookmark'} color={saved ? colors.primaryText : colors.secondaryText} />
+                              </ReplyActionButton>
                             );
                           })() : null}
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Branch a new chat from this reply"
-                            hitSlop={{ top: 4, bottom: 4 }}
-                            onPress={() => branchFromReply(index)}
-                            style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
-                            {icon('arrow.triangle.branch', '⑂', colors.tertiaryText, 16)}
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Search the web for this reply"
-                            hitSlop={{ top: 4, bottom: 4 }}
-                            onPress={() => void searchWebForReply(turn.content)}
-                            style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
-                            {icon('globe', '◎', colors.tertiaryText, 16)}
-                          </Pressable>
+                          <ReplyActionButton label="Share" onPress={() => void shareReply(turn.content)}>
+                            <ReplyIcon name="share" color={colors.secondaryText} />
+                          </ReplyActionButton>
+                          <ReplyActionButton label="Branch into a new chat" onPress={() => branchFromReply(index)}>
+                            <ReplyIcon name="branch" color={colors.secondaryText} />
+                          </ReplyActionButton>
+                          <ReplyActionButton label="Search the web" onPress={() => void searchWebForReply(turn.content)}>
+                            <ReplyIcon name="globe" color={colors.secondaryText} />
+                          </ReplyActionButton>
                         </View>
                       </View>
                     </View>
@@ -1920,7 +1990,7 @@ const styles = StyleSheet.create({
   assistantMessageGroup: { width: '100%', maxWidth: 680, alignItems: 'flex-start', gap: 3 },
   assistantReplyBubble: { width: '94%', alignSelf: 'flex-start', borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 15 },
   // 44 × 36 buttons plus 4 pt of tap area above and below: 44 × 44 targets that don't overlap
-  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, paddingLeft: 0 },
+  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, marginLeft: -8, zIndex: 2 },
   assistantActionButton: { width: 44, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   messageBubble: { maxWidth: '88%', borderRadius: 27, paddingHorizontal: 16, paddingVertical: 12 },
   userMessageBubble: { borderRadius: 24, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 18, paddingVertical: 13, gap: 8 },
@@ -1957,7 +2027,7 @@ const styles = StyleSheet.create({
   toolMenuTitle: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
   toolMenuDetail: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14 },
   pluginMenuNote: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14, paddingHorizontal: 4, paddingTop: 4 },
-  composer: { width: '100%', maxWidth: 680, minHeight: 60, borderRadius: 30, paddingHorizontal: 6, paddingVertical: 6 },
+  composer: { width: '100%', minHeight: 60, borderRadius: 30, paddingHorizontal: 6, paddingVertical: 6 },
   pendingAttachments: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 8 },
   pendingAttachmentChip: {
     minWidth: 56,
@@ -2040,6 +2110,9 @@ const styles = StyleSheet.create({
   wideColumn: { maxWidth: 760 },
   assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
   hiddenActions: { opacity: 0 },
+  thoughtToggle: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: 16, marginLeft: -6, marginBottom: 2 },
+  thoughtLabel: { fontFamily: FONT.medium, fontSize: 13 },
+  thoughtText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 20, borderRadius: 14, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 10, marginBottom: 6 },
   chatRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, borderCurve: 'continuous' },
   chatRowMain: { flex: 1, width: 'auto', minWidth: 0 },
   chatDeleteButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginRight: 5 },

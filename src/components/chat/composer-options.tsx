@@ -216,7 +216,8 @@ function OptionSheet({ visible, title, onClose, children }: { visible: boolean; 
 }
 
 const styles = StyleSheet.create({
-  bar: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 4 },
+  // sits just under the message box, inset so the pills line up with the box's rounded ends
+  bar: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 8, marginTop: 4 },
   side: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 0 },
   pill: { minHeight: 36, maxWidth: 220, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 18 },
   pillLabel: { flexShrink: 1, fontFamily: FONT.medium, fontSize: 13 },

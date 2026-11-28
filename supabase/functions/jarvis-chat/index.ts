@@ -183,7 +183,10 @@ Deno.serve(async (request: Request) => {
   }
   const model = typeof rawModel === 'string' ? rawModel : AUTO_MODEL;
 
-  const askGroq = (modelId: string) => {
+  // `stream`: send the model's thinking and answer as they are written (the app shows them live)
+  const wantsStream = body?.stream === true;
+
+  const askGroq = (modelId: string, stream: boolean) => {
     const groqKey = Deno.env.get('GROQ_API_KEY');
     if (!groqKey) return Promise.resolve(new Response(JSON.stringify({ error: { message: 'Groq is not configured.' } }), { status: 503 }));
     return fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -203,14 +206,15 @@ Deno.serve(async (request: Request) => {
         ],
         temperature: 0.7,
         reasoning_effort: 'low',
-        include_reasoning: false,
+        include_reasoning: stream,
         max_completion_tokens: 2_000,
+        stream,
       }),
     });
   };
 
-  const ask = (modelId: string) =>
-    modelId.startsWith(GROQ_PREFIX) ? askGroq(modelId.slice(GROQ_PREFIX.length)) : fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const ask = (modelId: string, stream = false) =>
+    modelId.startsWith(GROQ_PREFIX) ? askGroq(modelId.slice(GROQ_PREFIX.length), stream) : fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -221,11 +225,103 @@ Deno.serve(async (request: Request) => {
         model: modelId,
         messages: [{ role: 'system', content: systemPrompt }, ...chatMessages],
         temperature: 0.7,
-        // the free models all think before answering; keep that short and out of the reply, and leave room for both
-        reasoning: { effort: 'low', exclude: true },
+        // the free models all think before answering: keep it short, leave room for the answer, and only send the
+        // thinking along when the app streams it
+        reasoning: { effort: 'low', exclude: !stream },
         max_tokens: 2_000,
+        stream,
       }),
     });
+
+  const failureMessage = (status: number, detail: unknown) =>
+    typeof detail === 'string'
+      ? detail.slice(0, 360)
+      : status === 429
+        ? 'Free AI models are busy right now. Please try again shortly.'
+        : 'The AI service could not complete the request. Please try again.';
+  const reasonFor = (status: number, detail: unknown, ok: boolean) =>
+    `${status}${typeof detail === 'string' ? `: ${detail.slice(0, 200)}` : !ok ? '' : ': empty reply'}`;
+
+  if (wantsStream) {
+    try {
+      let usedModel = model;
+      let fallbackReason: string | null = null;
+      let upstream = await ask(model, true);
+      // A chosen model that is busy or retired is swapped for Auto before anything is sent back.
+      if (!upstream.ok && model !== AUTO_MODEL) {
+        const failed = await upstream.json().catch(() => null);
+        fallbackReason = reasonFor(upstream.status, failed?.error?.message, false);
+        usedModel = AUTO_MODEL;
+        upstream = await ask(AUTO_MODEL, true);
+      }
+      if (!upstream.ok || !upstream.body) {
+        const failed = await upstream.json().catch(() => null);
+        return jsonResponse({ error: failureMessage(upstream.status, failed?.error?.message) }, upstream.status === 429 ? 429 : 502);
+      }
+
+      // Server-sent events in, one JSON object per line out:
+      //   {"t":"r","v":"…"} thinking   {"t":"c","v":"…"} answer   {"t":"done",…}   {"t":"error","message":"…"}
+      const encoder = new TextEncoder();
+      const upstreamBody = upstream.body;
+      const out = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: Record<string, unknown>) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          const reader = upstreamBody.pipeThrough(new TextDecoderStream()).getReader();
+          let buffer = '';
+          let content = '';
+          let answeredBy: string | null = null;
+          let failed = false;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += value;
+              let newline: number;
+              while ((newline = buffer.indexOf('\n')) >= 0) {
+                const line = buffer.slice(0, newline).trim();
+                buffer = buffer.slice(newline + 1);
+                if (!line.startsWith('data:')) continue;
+                const data = line.slice(5).trim();
+                if (!data || data === '[DONE]') continue;
+                let chunk: Record<string, unknown>;
+                try {
+                  chunk = JSON.parse(data);
+                } catch {
+                  continue;
+                }
+                const error = chunk.error as { message?: unknown } | undefined;
+                if (error) {
+                  failed = true;
+                  send({ t: 'error', message: failureMessage(0, error.message) });
+                  continue;
+                }
+                if (typeof chunk.model === 'string') answeredBy = chunk.model;
+                const delta = (chunk.choices as { delta?: Record<string, unknown> }[] | undefined)?.[0]?.delta;
+                const thinking = delta?.reasoning ?? delta?.reasoning_content;
+                if (typeof thinking === 'string' && thinking) send({ t: 'r', v: thinking });
+                if (typeof delta?.content === 'string' && delta.content) {
+                  content += delta.content;
+                  send({ t: 'c', v: delta.content });
+                }
+              }
+            }
+            if (!failed) {
+              if (!content.trim()) send({ t: 'error', message: 'The free model did not return a text response. Please try again.' });
+              else send({ t: 'done', model: answeredBy ?? usedModel, fellBack: usedModel !== model, ...(fallbackReason ? { fallbackReason } : {}) });
+            }
+          } catch {
+            send({ t: 'error', message: 'The connection to the AI service dropped. Please try again.' });
+          }
+          controller.close();
+        },
+      });
+      return new Response(out, {
+        headers: { ...corsHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache' },
+      });
+    } catch {
+      return jsonResponse({ error: 'Jarvis could not reach the AI service. Check your connection and try again.' }, 502);
+    }
+  }
 
   try {
     let usedModel = model;
@@ -236,8 +332,7 @@ Deno.serve(async (request: Request) => {
     const failed = !openRouterResponse.ok || typeof reply !== 'string' || !reply.trim();
     let fallbackReason: string | null = null;
     if (failed && model !== AUTO_MODEL) {
-      const detail = result?.error?.message;
-      fallbackReason = `${openRouterResponse.status}${typeof detail === 'string' ? `: ${detail.slice(0, 200)}` : !openRouterResponse.ok ? '' : ': empty reply'}`;
+      fallbackReason = reasonFor(openRouterResponse.status, result?.error?.message, openRouterResponse.ok);
       usedModel = AUTO_MODEL;
       openRouterResponse = await ask(AUTO_MODEL);
       result = await openRouterResponse.json().catch(() => null);
@@ -245,21 +340,17 @@ Deno.serve(async (request: Request) => {
     }
 
     if (!openRouterResponse.ok) {
-      const detail = result?.error?.message;
-      const message =
-        typeof detail === 'string'
-          ? detail.slice(0, 360)
-          : openRouterResponse.status === 429
-            ? 'Free AI models are busy right now. Please try again shortly.'
-            : 'OpenRouter could not complete the request. Please try again.';
-      return jsonResponse({ error: message }, openRouterResponse.status === 429 ? 429 : 502);
+      return jsonResponse(
+        { error: failureMessage(openRouterResponse.status, result?.error?.message) },
+        openRouterResponse.status === 429 ? 429 : 502,
+      );
     }
 
     if (typeof reply !== 'string' || !reply.trim()) {
       return jsonResponse({ error: 'The free model did not return a text response. Please try again.' }, 502);
     }
 
-    // `model` is the model OpenRouter actually used (the router names the one it picked); `fellBack` says the
+    // `model` is the model that actually answered (the router names the one it picked); `fellBack` says the
     // chosen model was unavailable and the router answered instead
     return jsonResponse({
       reply: reply.trim(),
@@ -268,6 +359,6 @@ Deno.serve(async (request: Request) => {
       ...(fallbackReason ? { fallbackReason } : {}),
     });
   } catch {
-    return jsonResponse({ error: 'Jarvis could not reach OpenRouter. Check your connection and try again.' }, 502);
+    return jsonResponse({ error: 'Jarvis could not reach the AI service. Check your connection and try again.' }, 502);
   }
 });

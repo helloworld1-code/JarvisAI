@@ -6,7 +6,8 @@ import { FONT, usePipColors, useStableColorScheme } from '@/theme/pip';
 
 /**
  * Shown while Jarvis works on a reply: a tiny LED screen like his face, where two little eyes glance around and
- * blink, with a caption that changes the longer it takes.
+ * blink, what is happening right now (waiting for the model, then thinking), and the model's own reasoning as it
+ * streams in.
  */
 
 const COLS = 9;
@@ -15,14 +16,6 @@ const DOT = 3;
 const GAP = 2;
 const FRAME_SECONDS = 1 / 20;
 
-const CAPTIONS: [number, string][] = [
-  [0, 'Thinking'],
-  [3, 'Reading your message'],
-  [7, 'Working it out'],
-  [13, 'Writing the answer'],
-  [24, 'Almost there'],
-  [40, 'Still on it'],
-];
 
 /** How lit one dot is (0 or 1) at time t: two eyes that glance left and right and blink now and then */
 function eyeValue(c: number, r: number, t: number) {
@@ -34,7 +27,17 @@ function eyeValue(c: number, r: number, t: number) {
   return near && Math.abs(r - mid) <= 1 ? 1 : 0;
 }
 
-export function ThinkingIndicator({ reduceMotion = false }: { reduceMotion?: boolean }) {
+export function ThinkingIndicator({
+  reduceMotion = false,
+  modelLabel,
+  thinking = '',
+}: {
+  reduceMotion?: boolean;
+  /** the model being asked, e.g. "Gemma 4 31B" or "a free model" */
+  modelLabel: string;
+  /** the model's reasoning so far, streamed in */
+  thinking?: string;
+}) {
   const c = usePipColors();
   const dark = useStableColorScheme() === 'dark';
   const levels = useSharedValue<number[]>(new Array(COLS * ROWS).fill(0));
@@ -70,9 +73,13 @@ export function ThinkingIndicator({ reduceMotion = false }: { reduceMotion?: boo
     return () => clearInterval(timer);
   }, []);
 
-  const caption = CAPTIONS.reduce((chosen, [after, text]) => (seconds >= after ? text : chosen), CAPTIONS[0][1]);
+  // the real stage: waiting for the model to start, then thinking (with its reasoning shown below)
+  const caption = thinking ? 'Thinking' : `Asking ${modelLabel}`;
+  // the latest part of the reasoning, whole words, so the breakdown reads as it is written
+  const recent = thinking.length > 320 ? `\u2026${thinking.slice(-320).replace(/^\S*\s/, '')}` : thinking;
 
   return (
+    <View style={styles.wrap}>
     <View accessibilityRole="progressbar" accessibilityLabel={`Jarvis is ${caption.toLowerCase()}`} style={styles.row}>
       <View style={[styles.screen, { backgroundColor: dark ? '#050506' : '#161616', borderColor: c.rim }]}>
         {Array.from({ length: ROWS }, (_, r) => (
@@ -85,8 +92,14 @@ export function ThinkingIndicator({ reduceMotion = false }: { reduceMotion?: boo
       </View>
       <View style={styles.copy}>
         <Text style={[styles.caption, { color: c.ink }]}>{caption}…</Text>
-        {seconds >= 5 ? <Text style={[styles.timer, { color: c.faint }]}>{`${seconds}s`}</Text> : null}
+        {seconds >= 2 ? <Text style={[styles.timer, { color: c.faint }]}>{`${seconds}s`}</Text> : null}
       </View>
+    </View>
+    {recent ? (
+      <Text accessibilityLiveRegion="polite" style={[styles.thinking, { color: c.muted, backgroundColor: c.field }]}>
+        {recent.trim()}
+      </Text>
+    ) : null}
     </View>
   );
 }
@@ -97,6 +110,8 @@ function Led({ levels, index }: { levels: SharedValue<number[]>; index: number }
 }
 
 const styles = StyleSheet.create({
+  wrap: { gap: 10, maxWidth: 640 },
+  thinking: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19, borderRadius: 14, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingHorizontal: 2 },
   screen: { borderRadius: 9, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 5, gap: GAP },
   screenRow: { flexDirection: 'row', gap: GAP },
