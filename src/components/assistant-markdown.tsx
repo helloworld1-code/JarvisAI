@@ -81,7 +81,9 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border }: 
       },
       fence_language_label: { color: textColor, fontFamily: monoFont, fontSize: 11 },
       fence_code: { backgroundColor: codeSurface, padding: 10 },
-      fence_token: { fontFamily: monoFont, fontSize: 13, lineHeight: 19 },
+      // plain code text (titles, values, strings in HTML) gets no colour from the highlighter, so give it the
+      // theme's normal text colour; otherwise it falls back to black and vanishes on the dark code block
+      fence_token: { fontFamily: monoFont, fontSize: 13, lineHeight: 19, color: dark ? '#ABB2BF' : '#383A42' },
       hr: { backgroundColor: border, height: 1, marginVertical: 8 },
       table: { borderColor: border, borderRadius: 8 },
       tr: { borderColor: border },

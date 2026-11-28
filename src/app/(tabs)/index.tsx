@@ -31,6 +31,7 @@ import Head from 'expo-router/head';
 
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
+import { ThinkingIndicator } from '@/components/chat/thinking-indicator';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
 import { Surface } from '@/components/pip-surface';
@@ -1700,10 +1701,7 @@ export default function HomeScreen() {
                 );
               })}
               {isSending ? (
-                <View style={styles.thinkingRow}>
-                  <ActivityIndicator size="small" color={colors.accent} />
-                  <Text style={[styles.thinkingText, { color: colors.secondaryText }]}>Jarvis is thinking</Text>
-                </View>
+                <ThinkingIndicator reduceMotion={reduceMotion} />
               ) : null}
               {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
             </View>
