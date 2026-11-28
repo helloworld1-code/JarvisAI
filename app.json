@@ -62,7 +62,8 @@
           "microphonePermission": "Allow Jarvis to hear you when you dictate or use voice mode."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,

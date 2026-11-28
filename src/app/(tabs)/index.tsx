@@ -245,6 +245,9 @@ export default function HomeScreen() {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const composerAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const messageListRef = useRef<FlatList<ChatTurn>>(null);
+  // set when a saved chat opens: its rows lay out over a few frames, so keep jumping to the latest message until
+  // they settle (a short window, so it never fights someone scrolling up)
+  const jumpToLatest = useRef(false);
   const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
@@ -484,6 +487,10 @@ export default function HomeScreen() {
       setActiveConversationId(conversation.id);
       setActiveProjectId(conversation.projectId ?? null);
     }
+    jumpToLatest.current = true;
+    setTimeout(() => {
+      jumpToLatest.current = false;
+    }, 1500);
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
@@ -1643,6 +1650,9 @@ export default function HomeScreen() {
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            onContentSizeChange={() => {
+              if (jumpToLatest.current) messageListRef.current?.scrollToEnd({ animated: false });
+            }}
             ListFooterComponent={
               <>
                 {isSending && liveReply?.answer ? (
@@ -1760,7 +1770,7 @@ export default function HomeScreen() {
                       {turn.attachments?.length ? (
                         <View style={styles.userAttachmentList}>
                           {turn.attachments.map((attachment, attachmentIndex) =>
-                            attachment.kind === 'image' ? (
+                            attachment.kind === 'image' && attachment.uri ? (
                               <Image
                                 key={`${messageKey}-attachment-${attachmentIndex}`}
                                 source={{ uri: attachment.uri }}
@@ -1769,8 +1779,9 @@ export default function HomeScreen() {
                                 accessibilityLabel={`Attached image ${attachment.name}`}
                               />
                             ) : (
+                              // files, and photos from synced chats (history keeps a photo's name, not the photo)
                               <View key={`${messageKey}-attachment-${attachmentIndex}`} style={[styles.userFileAttachment, { backgroundColor: colors.border }]}>
-                                {icon('doc.text', '▤', colors.accentText, 17)}
+                                {attachment.kind === 'image' ? icon('photo', '▣', colors.accentText, 17) : icon('doc.text', '▤', colors.accentText, 17)}
                                 <Text numberOfLines={1} style={[styles.userFileAttachmentName, { color: colors.accentText }]}>
                                   {attachment.name}
                                 </Text>
