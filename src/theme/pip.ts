@@ -7,59 +7,70 @@ import { useThemePreference } from '@/context/appearance-preferences';
  * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
  * dark version (Pip stays white in both).
  */
-// muted and faint text pass 4.5:1 (WCAG AA) on the page, card and field colours of their theme
+// Colour grading after Claude's: a warm canvas, a recessed sidebar a step darker, and raised cards and message box a
+// step lighter. Light is softened (no glaring whites) and dark is a warm charcoal rather than near-black. Muted and
+// faint text pass 4.5:1 (WCAG AA) on every surface of their theme: page, sidebar, card and field.
 export const PALETTE = {
   light: {
-    page: '#E6E4DF',
-    glow: 'radial-gradient(ellipse at 50% 35%, #EFEEE9 0%, #E3E1DB 60%, #DAD7D0 100%)',
-    card: '#FBFAF8',
-    rim: 'rgba(0,0,0,0.06)',
-    ink: '#151515',
-    muted: '#5A5752',
-    faint: '#68645D',
-    placeholder: '#68645D',
-    field: '#F1EFEB',
-    fieldRim: 'rgba(0,0,0,0.08)',
-    fieldFocus: '#FFFFFF',
-    error: '#D93F44',
-    errorRim: '#E5484D',
-    errorFill: '#FFF0EF',
-    button: '#151515',
-    buttonPressed: '#2B2B2B',
+    page: '#E9E5DD',
+    glow: 'radial-gradient(ellipse at 50% 35%, #EEEAE3 0%, #E9E5DD 60%, #E3DED5 100%)',
+    sidebar: '#E0DBD1',
+    card: '#F4F1EB',
+    rim: 'rgba(48,40,28,0.10)',
+    ink: '#1E1C19',
+    muted: '#544F47',
+    faint: '#605A52',
+    placeholder: '#605A52',
+    field: '#DAD4C8',
+    fieldRim: 'rgba(48,40,28,0.12)',
+    fieldFocus: '#F8F6F2',
+    error: '#AA2A2F',
+    errorRim: '#C9383D',
+    errorFill: 'rgba(201,56,61,0.10)',
+    button: '#1E1C19',
+    buttonPressed: '#34312C',
     buttonText: '#FFFFFF',
-    success: '#2F8F64',
+    success: '#1E6B4A',
     green: '#3FBF86',
-    scrim: 'rgba(21,21,21,0.32)',
+    scrim: 'rgba(30,28,25,0.32)',
     shadow: '#3A3426',
   },
   dark: {
-    page: '#0E0E0F',
-    glow: 'radial-gradient(ellipse at 50% 35%, #1C1C1F 0%, #121214 60%, #0B0B0C 100%)',
-    card: '#17171A',
-    rim: 'rgba(255,255,255,0.08)',
-    ink: '#F3F2EF',
-    muted: '#A2A09A',
-    faint: '#8B8982',
-    placeholder: '#8B8982',
-    field: '#202024',
-    fieldRim: 'rgba(255,255,255,0.08)',
-    fieldFocus: '#0F0F11',
+    page: '#262522',
+    glow: 'radial-gradient(ellipse at 50% 35%, #2B2A27 0%, #262522 60%, #22211F 100%)',
+    sidebar: '#1F1E1C',
+    card: '#302F2C',
+    rim: 'rgba(255,255,255,0.09)',
+    ink: '#EDEAE3',
+    muted: '#B6B3AB',
+    faint: '#A8A39A',
+    placeholder: '#A8A39A',
+    field: '#3A3935',
+    fieldRim: 'rgba(255,255,255,0.10)',
+    fieldFocus: '#2A2926',
     error: '#FF8A85',
-    errorRim: '#E5484D',
-    errorFill: 'rgba(229,72,77,0.12)',
-    button: '#F3F2EF',
-    buttonPressed: '#D9D7D2',
-    buttonText: '#151515',
+    errorRim: '#CC3A40',
+    errorFill: 'rgba(204,58,64,0.16)',
+    button: '#EDEAE3',
+    buttonPressed: '#D6D3CB',
+    buttonText: '#1F1E1C',
     success: '#7ADBB0',
     green: '#8FF0C2',
-    scrim: 'rgba(0,0,0,0.6)',
+    scrim: 'rgba(0,0,0,0.55)',
     shadow: '#000000',
   },
 };
 export type PipPalette = typeof PALETTE.light;
 
-/** Geist (loaded in the root layout) */
-export const FONT = { regular: 'Geist_400Regular', medium: 'Geist_500Medium', mono: 'GeistMono_500Medium' };
+/** Geist and Geist Mono, every weight loaded in the root layout (none is synthesised) */
+export const FONT = {
+  regular: 'Geist_400Regular',
+  italic: 'Geist_400Regular_Italic',
+  medium: 'Geist_500Medium',
+  semibold: 'Geist_600SemiBold',
+  mono: 'GeistMono_500Medium',
+  code: 'GeistMono_400Regular',
+};
 
 const subscribeHydration = () => () => {};
 const getHydratedSnapshot = () => true;

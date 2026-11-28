@@ -284,6 +284,8 @@ export default function HomeScreen() {
       background: p.page,
       glow: p.glow,
       surface: p.card,
+      // the sidebar (desktop) and slide-out menu (phones) sit a step darker than the canvas
+      sidebar: p.sidebar,
       surfaceElevated: p.card,
       composer: p.card,
       primaryText: p.ink,
@@ -1067,7 +1069,7 @@ export default function HomeScreen() {
       <Text
         style={[
           styles.navigationLabel,
-          { color: active ? colors.accentText : colors.primaryText, fontWeight: active ? '600' : '500' },
+          { color: active ? colors.accentText : colors.primaryText, fontFamily: active ? FONT.semibold : FONT.medium },
         ]}>
         {item}
       </Text>
@@ -1543,7 +1545,7 @@ export default function HomeScreen() {
           style={[
             styles.sidebar,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.sidebar,
               borderColor: colors.border,
               paddingTop: insets.top + 18,
               paddingBottom: Math.max(insets.bottom, 12) + 16,
@@ -1940,7 +1942,7 @@ export default function HomeScreen() {
               styles.drawer,
               {
                 width: drawerWidth,
-                backgroundColor: colors.surface,
+                backgroundColor: colors.sidebar,
                 borderColor: colors.border,
                 shadowColor: colors.shadow,
                 paddingTop: insets.top + 12,

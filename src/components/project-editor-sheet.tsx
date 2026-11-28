@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
   headerAction: { fontFamily: FONT.regular, fontSize: 16 },
-  saveAction: { fontWeight: '600' },
+  saveAction: { fontFamily: FONT.semibold },
   body: { padding: 20, gap: 8 },
   label: { fontFamily: FONT.mono, fontSize: 11, letterSpacing: 1, marginTop: 10 },
   field: {

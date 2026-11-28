@@ -1,9 +1,19 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
-// The web page around the app (web only), matching Expo's default page plus one rule: text fields draw their own
-// focus look, so the browser's blue focus box is turned off for them.
+// PALETTE.light.page and PALETTE.dark.page from src/theme/pip.ts, copied so this server-rendered shell stays free of
+// React Native imports; keep them in step when the palette changes
+const PAGE_LIGHT = '#E9E5DD';
+const PAGE_DARK = '#262522';
+
+// The web page around the app (web only), matching Expo's default page plus a few rules: the page behind the app is
+// the canvas colour (seen while loading and when overscrolling), and text fields draw their own focus look, so the
+// browser's blue focus box is turned off for them.
 const GLOBAL_CSS = `
+html, body { background-color: ${PAGE_LIGHT}; }
+@media (prefers-color-scheme: dark) {
+  html, body { background-color: ${PAGE_DARK}; }
+}
 input:focus, input:focus-visible, textarea:focus, textarea:focus-visible {
   outline: none !important;
   box-shadow: none !important;

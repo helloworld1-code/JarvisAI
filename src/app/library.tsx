@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   cardActions: { flexDirection: 'row', alignItems: 'center', marginTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   actionButton: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' },
   actionLabel: { fontFamily: FONT.medium, fontSize: 14 },
-  primaryAction: { fontWeight: '600' },
+  primaryAction: { fontFamily: FONT.semibold },
   actionSpacer: { flex: 1 },
   pressed: { opacity: 0.7 },
 });

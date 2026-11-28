@@ -3,8 +3,9 @@ import { ActivityIndicator, Linking, Platform, View } from "react-native";
 import { Stack, router, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
-import { Geist_400Regular, Geist_500Medium } from "@expo-google-fonts/geist";
-import { GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
+import { Geist_400Regular, Geist_400Regular_Italic, Geist_500Medium, Geist_600SemiBold } from "@expo-google-fonts/geist";
+import { GeistMono_400Regular, GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
+import { PALETTE } from "@/theme/pip";
 import { AppDialogHost } from "@/components/app-dialog";
 import { useStableColorScheme } from "@/components/auth/auth-ui";
 import { AppearancePreferencesProvider } from "@/context/appearance-preferences";
@@ -45,7 +46,14 @@ export default function RootLayout() {
   const segments = useSegments();
   const [sessionReady, setSessionReady] = useState(false);
   // the sign-in screens' type (Geist); if a font fails, the app still opens with the system font
-  const [fontsLoaded, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, GeistMono_500Medium });
+  const [fontsLoaded, fontError] = useFonts({
+    Geist_400Regular,
+    Geist_400Regular_Italic,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    GeistMono_400Regular,
+    GeistMono_500Medium,
+  });
   const fontsReady = fontsLoaded || Boolean(fontError);
   const [signedIn, setSignedIn] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
@@ -164,10 +172,10 @@ export default function RootLayout() {
             flex: 1,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: scheme === "dark" ? "#0E0E0F" : "#E6E4DF",
+            backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
           }}
         >
-          <ActivityIndicator color={scheme === "dark" ? "#F3F2EF" : "#151515"} />
+          <ActivityIndicator color={PALETTE[scheme === "dark" ? "dark" : "light"].ink} />
         </View>
       ) : (
         <>
@@ -176,7 +184,7 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: {
-                backgroundColor: scheme === "dark" ? "#0E0E0F" : "#E6E4DF",
+                backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
               },
               animation: "fade",
             }}
