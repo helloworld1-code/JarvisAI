@@ -1680,7 +1680,8 @@ export default function HomeScreen() {
             ListFooterComponent={
               <>
                 {isSending && liveReply?.answer ? (
-                  <View style={[styles.assistantReplyBubble, wide && styles.assistantReplyPlain, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+                  // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
+                  <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, wide && styles.assistantReplyPlain]}>
                     <AssistantMarkdown content={liveReply.answer} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
                   </View>
                 ) : isSending ? (

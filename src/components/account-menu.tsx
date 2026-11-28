@@ -148,11 +148,9 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
           onPress={openMenu}
           style={(state) => [styles.account, (hovered(state) || open) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
           <View style={[styles.avatar, { backgroundColor: c.ink }]}>
-            {profile.avatar ? (
-              <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} />
-            ) : (
-              <Text style={[styles.initial, { color: c.buttonText }]}>{initial}</Text>
-            )}
+            {/* your initial underneath, the photo on top: if the photo can't load, the initial still shows */}
+            <Text style={[styles.initial, { color: c.buttonText }]}>{initial}</Text>
+            {profile.avatar ? <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
           </View>
           <Text numberOfLines={1} style={[styles.name, { color: c.ink }]}>
             {displayName}

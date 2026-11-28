@@ -147,13 +147,11 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.accountBody}>
               <View style={[styles.avatar, { backgroundColor: c.ink, borderColor: c.card }]}>
-                {profile.avatar ? (
-                  <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} />
-                ) : (
-                  <Text style={[styles.avatarInitial, { color: c.buttonText }]}>
-                    {((profile.name || email).trim()[0] ?? 'J').toUpperCase()}
-                  </Text>
-                )}
+                {/* your initial underneath, the photo on top: if the photo can't load, the initial still shows */}
+                <Text style={[styles.avatarInitial, { color: c.buttonText }]}>
+                  {((profile.name || email).trim()[0] ?? 'J').toUpperCase()}
+                </Text>
+                {profile.avatar ? <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
               </View>
               <Text numberOfLines={1} style={[styles.accountName, { color: c.ink }]}>
                 {profile.name || 'Add your name'}

@@ -1,4 +1,5 @@
 import Markdown, { type MarkdownStyleMap } from '@ronradtke/react-native-markdown-display';
+import * as Clipboard from 'expo-clipboard';
 import { useMemo } from 'react';
 import { FONT } from '@/theme/pip';
 
@@ -75,18 +76,21 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border }: 
         lineHeight: 19,
         padding: 10,
       },
-      fence: { borderColor: border, borderRadius: 10, marginVertical: 6 },
+      fence: { borderColor: border, borderRadius: 12, marginVertical: 10 },
       fence_header: {
         backgroundColor: mutedSurface,
         borderBottomColor: border,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
+        paddingHorizontal: 14,
+        paddingVertical: 7,
       },
-      fence_language_label: { color: textColor, fontFamily: monoFont, fontSize: 11 },
-      fence_code: { backgroundColor: codeSurface, padding: 10 },
+      fence_language_label: { color: textColor, fontFamily: monoFont, fontSize: 12 },
+      // the copy button on the right of each code block's header, opposite the language name
+      fence_copy_button: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+      fence_copy_text: { color: textColor, fontFamily: FONT.medium, fontSize: 12 },
+      fence_code: { backgroundColor: codeSurface, paddingHorizontal: 14, paddingVertical: 12 },
       // plain code text (titles, values, strings in HTML) gets no colour from the highlighter, so give it the
       // theme's normal text colour; otherwise it falls back to black and vanishes on the dark code block
-      fence_token: { fontFamily: monoFont, fontSize: 13, lineHeight: 19, color: dark ? '#ABB2BF' : '#383A42' },
+      fence_token: { fontFamily: monoFont, fontSize: 13, lineHeight: 21, color: dark ? '#ABB2BF' : '#383A42' },
       hr: { backgroundColor: border, height: 1, marginVertical: 8 },
       table: { borderColor: border, borderRadius: 8 },
       tr: { borderColor: border },
@@ -101,6 +105,8 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border }: 
     <Markdown
       style={markdownStyles}
       colorScheme={dark ? 'dark' : 'light'}
+      // every code block gets a copy button that copies just its code
+      onCopyCode={(code) => void Clipboard.setStringAsync(code)}
       allowedImageHandlers={[]}
       defaultImageHandler={null}>
       {content}
