@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Head from 'expo-router/head';
 
+import { AccountMenu } from '@/components/account-menu';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
@@ -1343,16 +1344,9 @@ export default function HomeScreen() {
             </View>
             )}
 
+            {/* your photo and name; opens Settings, Jarvis Code, usage left and Log out */}
             <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => chooseNavigation('Settings')}
-                style={(state) => [styles.navigationItem, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                <View style={styles.navigationIcon}>
-                  {icon('gearshape', '⚙', colors.icon, 19)}
-                </View>
-                <Text style={[styles.navigationLabel, { color: colors.primaryText }]}>Settings</Text>
-              </Pressable>
+              <AccountMenu onNavigate={() => setDrawerOpen(false)} />
             </View>
     </>
   );

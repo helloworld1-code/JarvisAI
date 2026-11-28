@@ -11,9 +11,10 @@ import {
   PasswordField,
   PrimaryButton,
 } from "@/components/auth/auth-ui";
+import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
 import { usePip } from "@/components/pip/use-pip";
 import { getAuthRedirectUrl } from "@/lib/auth-redirect";
-import { isSupabaseConfigured, supabaseSignupClient } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase, supabaseSignupClient } from "@/lib/supabase";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -26,6 +27,8 @@ export default function RegisterScreen() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const [mismatch, setMismatch] = useState(false);
+  // the agreement opens after the form checks out; nothing is created until you agree
+  const [agreementOpen, setAgreementOpen] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
   const ready = EMAIL_OK.test(email.trim()) && password.length >= 8 && password === confirm;
@@ -36,7 +39,8 @@ export default function RegisterScreen() {
     pip.error();
   };
 
-  const submit = async () => {
+  // "Create account": check the form, then ask for agreement before creating anything
+  const submit = () => {
     if (loading || done) return;
     setError("");
     if (!isSupabaseConfigured) return fail("Add your Supabase URL and publishable key to the local .env file first.");
@@ -46,7 +50,17 @@ export default function RegisterScreen() {
       setMismatch(true);
       return fail("Your passwords do not match.");
     }
+    setAgreementOpen(true);
+  };
 
+  const disagree = () => {
+    setAgreementOpen(false);
+    pip.setStatus("idle");
+    setError("You didn\u2019t agree, so no account was created.");
+  };
+
+  // "Agree and continue": create the account, record the agreement on it, and go home when it's ready to use
+  const createAccount = async () => {
     setLoading(true);
     pip.setStatus("loading");
     try {
@@ -59,16 +73,32 @@ export default function RegisterScreen() {
       const { data, error: signUpError } = await supabaseSignupClient.auth.signUp({
         email: email.trim(),
         password,
-        options: emailRedirectTo ? { emailRedirectTo } : undefined,
+        options: {
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
+          data: { agreement_version: AGREEMENT_VERSION, agreed_at: new Date().toISOString() },
+        },
       });
       if (signUpError) throw signUpError;
+      setAgreementOpen(false);
       setDone(true);
       pip.setStatus("success");
+      // signed straight in when the project doesn't ask for email confirmation; otherwise check your email first
+      if (data.session) {
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+        if (!sessionError) {
+          setTimeout(() => router.replace("/"), 700);
+          return;
+        }
+      }
       setTimeout(
         () => router.replace({ pathname: "/login", params: { signup: data.session ? "created" : "confirm" } }),
         900,
       );
     } catch (e) {
+      setAgreementOpen(false);
       pip.setStatus("idle");
       fail(e instanceof Error ? e.message : "Unable to create your account.");
     } finally {
@@ -127,14 +157,14 @@ export default function RegisterScreen() {
         autoComplete="new-password"
         textContentType="newPassword"
         returnKeyType="go"
-        onSubmitEditing={() => void submit()}
+        onSubmitEditing={submit}
       />
       {tooShort && !error ? <AuthMessage>{8 - password.length} more characters to go.</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton
         title="Create account"
         loadingLabel="Creating"
-        onPress={() => void submit()}
+        onPress={submit}
         loading={loading}
         done={done ? "Account created" : undefined}
       />
@@ -142,6 +172,7 @@ export default function RegisterScreen() {
         <AuthText>Already have an account?</AuthText>
         <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
+      <AgreementSheet visible={agreementOpen} busy={loading} onAgree={() => void createAccount()} onDisagree={disagree} />
     </AuthShell>
   );
 }

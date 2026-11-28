@@ -2,6 +2,7 @@ import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@s
 import { fetch as streamingFetch } from 'expo/fetch';
 
 import { supabase } from '@/lib/supabase';
+import { formatResetTime } from '@/lib/usage';
 
 export type ChatTurn = {
   role: 'user' | 'assistant';
@@ -166,7 +167,16 @@ export async function streamJarvisReply(
 
   // errors before the stream starts come back as ordinary JSON
   if (!response.ok || !response.body) {
-    const body = (await response.json().catch(() => null)) as { error?: unknown; message?: unknown } | null;
+    const body = (await response.json().catch(() => null)) as { error?: unknown; message?: unknown; limit?: unknown; resetsAt?: unknown } | null;
+    // the 5-hour usage limit: say when it resets
+    if (body?.limit === true) {
+      const resetsAt = typeof body.resetsAt === 'string' ? new Date(body.resetsAt) : null;
+      throw new Error(
+        resetsAt
+          ? `You\u2019ve used your Jarvis limit for these 5 hours. It resets at ${formatResetTime(resetsAt)}.`
+          : 'You\u2019ve used your Jarvis limit for these 5 hours. Try again later.',
+      );
+    }
     const detail = body?.error ?? body?.message;
     if (response.status === 404) throw new Error('This Jarvis feature is not deployed yet. Deploy its Supabase Edge Function and try again.');
     throw new Error(typeof detail === 'string' ? detail : `Jarvis's server returned an error (HTTP ${response.status}). Please try again.`);

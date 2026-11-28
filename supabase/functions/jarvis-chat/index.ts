@@ -159,15 +159,49 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: 'Send up to 14 chat messages with text or supported attachments.' }, 400);
   }
 
+  // The 5-hour token budget (see the usage_windows migration). The database functions act for the signed-in user,
+  // so they are called with the user's own session.
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const rpcHeaders = {
+    apikey: request.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+    Authorization: request.headers.get('Authorization') ?? '',
+    'Content-Type': 'application/json',
+  };
+  const usage = await fetch(`${supabaseUrl}/rest/v1/rpc/jarvis_my_usage`, { method: 'POST', headers: rpcHeaders, body: '{}' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((rows) => (Array.isArray(rows) ? rows[0] : rows) as { used?: number; cap?: number; resets_at?: string | null } | null)
+    .catch(() => null);
+  if (usage && typeof usage.used === 'number' && typeof usage.cap === 'number' && usage.used >= usage.cap) {
+    return jsonResponse(
+      {
+        error: 'You\u2019ve used your Jarvis limit for these 5 hours.',
+        limit: true,
+        resetsAt: usage.resets_at ?? null,
+      },
+      429,
+    );
+  }
+  let systemPromptLength: number | null = null;
+  // what a reply used: the provider's count when it gives one, otherwise about four characters per token
+  const estimateTokens = (answer: string) =>
+    Math.ceil((JSON.stringify(chatMessages).length + (systemPromptLength ?? 0) + answer.length) / 4);
+  const recordUsage = (tokens: number) =>
+    fetch(`${supabaseUrl}/rest/v1/rpc/jarvis_add_usage`, {
+      method: 'POST',
+      headers: rpcHeaders,
+      body: JSON.stringify({ p_tokens: Math.max(1, Math.round(tokens)) }),
+    }).catch(() => undefined);
+
   // Optional instructions from the chat's project, written by the user.
   const rawInstructions = body?.instructions;
   if (rawInstructions !== undefined && (typeof rawInstructions !== 'string' || rawInstructions.length > MAX_INSTRUCTIONS_LENGTH)) {
     return jsonResponse({ error: 'Project instructions must be 4,000 characters or fewer.' }, 400);
   }
   const instructions = typeof rawInstructions === 'string' ? rawInstructions.trim() : '';
-  const systemPrompt = instructions
+  const systemPrompt: string = instructions
     ? `${SYSTEM_PROMPT}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${instructions}`
     : SYSTEM_PROMPT;
+  systemPromptLength = systemPrompt.length;
 
   // The model to use: "Auto" (the free router) unless a specific free model was chosen.
   const rawModel = body?.model;
@@ -209,6 +243,7 @@ Deno.serve(async (request: Request) => {
         include_reasoning: stream,
         max_completion_tokens: 2_000,
         stream,
+        ...(stream ? { stream_options: { include_usage: true } } : {}),
       }),
     });
   };
@@ -230,6 +265,7 @@ Deno.serve(async (request: Request) => {
         reasoning: { effort: 'low', exclude: !stream },
         max_tokens: 2_000,
         stream,
+        usage: { include: true },
       }),
     });
 
@@ -270,6 +306,7 @@ Deno.serve(async (request: Request) => {
           let buffer = '';
           let content = '';
           let answeredBy: string | null = null;
+          let usedTokens = 0;
           let failed = false;
           try {
             while (true) {
@@ -296,6 +333,10 @@ Deno.serve(async (request: Request) => {
                   continue;
                 }
                 if (typeof chunk.model === 'string') answeredBy = chunk.model;
+                const reported = (chunk.usage ?? (chunk.x_groq as { usage?: unknown } | undefined)?.usage) as
+                  | { total_tokens?: unknown }
+                  | undefined;
+                if (typeof reported?.total_tokens === 'number') usedTokens = reported.total_tokens;
                 const delta = (chunk.choices as { delta?: Record<string, unknown> }[] | undefined)?.[0]?.delta;
                 const thinking = delta?.reasoning ?? delta?.reasoning_content;
                 if (typeof thinking === 'string' && thinking) send({ t: 'r', v: thinking });
@@ -307,7 +348,10 @@ Deno.serve(async (request: Request) => {
             }
             if (!failed) {
               if (!content.trim()) send({ t: 'error', message: 'The free model did not return a text response. Please try again.' });
-              else send({ t: 'done', model: answeredBy ?? usedModel, fellBack: usedModel !== model, ...(fallbackReason ? { fallbackReason } : {}) });
+              else {
+                await recordUsage(usedTokens || estimateTokens(content));
+                send({ t: 'done', model: answeredBy ?? usedModel, fellBack: usedModel !== model, ...(fallbackReason ? { fallbackReason } : {}) });
+              }
             }
           } catch {
             send({ t: 'error', message: 'The connection to the AI service dropped. Please try again.' });
@@ -352,6 +396,8 @@ Deno.serve(async (request: Request) => {
 
     // `model` is the model that actually answered (the router names the one it picked); `fellBack` says the
     // chosen model was unavailable and the router answered instead
+    const reportedTokens = result?.usage?.total_tokens;
+    await recordUsage(typeof reportedTokens === 'number' ? reportedTokens : estimateTokens(reply));
     return jsonResponse({
       reply: reply.trim(),
       model: typeof result?.model === 'string' ? result.model : usedModel,
