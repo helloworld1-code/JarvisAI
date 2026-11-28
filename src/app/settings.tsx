@@ -273,9 +273,10 @@ export default function SettingsScreen() {
               accessibilityHint="Permanently deletes your account and everything in it"
               disabled={deleting || signingOut}
               onPress={confirmDeleteAccount}
-              style={({ pressed }) => [styles.deleteAccount, pressed && styles.pressed]}>
+              // the same pill as Log out, tinted red so the permanent action stands apart
+              style={({ pressed }) => [styles.logout, { backgroundColor: c.dangerFill, borderColor: c.errorRim }, pressed && styles.pressed]}>
               {deleting ? <ActivityIndicator color={c.error} /> : null}
-              <Text style={[styles.deleteLabel, { color: c.error }]}>{deleting ? 'Deleting your account\u2026' : 'Delete account'}</Text>
+              <Text style={[styles.logoutLabel, { color: c.error }]}>{deleting ? 'Deleting your account\u2026' : 'Delete account'}</Text>
             </Pressable>
           </View>
     </>
@@ -353,8 +354,6 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32 },
   divider: { height: 1, marginVertical: 6 },
   logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  deleteAccount: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  deleteLabel: { fontFamily: FONT.medium, fontSize: 14, textDecorationLine: 'underline' },
   logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
   pressed: { opacity: 0.7 },
   voiceCopy: { flex: 1, minWidth: 0, gap: 2 },

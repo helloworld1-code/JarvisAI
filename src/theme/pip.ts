@@ -27,6 +27,8 @@ export const PALETTE = {
     error: '#AA2A2F',
     errorRim: '#C9383D',
     errorFill: 'rgba(201,56,61,0.10)',
+    // solid red-tinted card, for the Delete account button (errorFill mixed into card)
+    dangerFill: '#F0DFDA',
     button: '#1E1C19',
     buttonPressed: '#34312C',
     buttonText: '#FFFFFF',
@@ -51,6 +53,7 @@ export const PALETTE = {
     error: '#FF8A85',
     errorRim: '#CC3A40',
     errorFill: 'rgba(204,58,64,0.16)',
+    dangerFill: '#49312F',
     button: '#EDEAE3',
     buttonPressed: '#D6D3CB',
     buttonText: '#1F1E1C',
