@@ -37,6 +37,12 @@ export async function getFunctionErrorMessage(error: Error) {
       // Jarvis functions send `error`; the Supabase gateway sends `message` or `msg`.
       const candidate = body?.error ?? body?.message ?? body?.msg;
       if (typeof candidate === 'string') detail = candidate;
+      // the 5-hour usage limit: say when it resets
+      if (body?.limit === true && detail) {
+        detail = typeof body.resetsAt === 'string'
+          ? `${detail} It resets at ${formatResetTime(new Date(body.resetsAt))}.`
+          : `${detail} Try again later.`;
+      }
     } catch {
       // Not JSON: fall back to the status below.
     }

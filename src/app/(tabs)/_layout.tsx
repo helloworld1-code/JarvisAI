@@ -1,5 +1,6 @@
-import AppTabs from '@/components/app-tabs';
+import { Slot } from 'expo-router';
 
-export default function TabsLayout() {
-  return <AppTabs />;
+// The home screen has no tab bar: navigation lives in its sidebar (desktop) and slide-out menu (phones).
+export default function HomeLayout() {
+  return <Slot />;
 }

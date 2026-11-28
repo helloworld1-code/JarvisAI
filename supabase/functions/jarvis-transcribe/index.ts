@@ -11,6 +11,8 @@ const corsHeaders = {
 
 // About 4.5 MB of audio: several minutes of the app's mono voice recordings.
 const MAX_AUDIO_BASE64_LENGTH = 6_000_000;
+// how much a second of voice counts toward the 5-hour budget (about 3,000 tokens a minute)
+const AUDIO_TOKENS_PER_SECOND = 50;
 const SUPPORTED_AUDIO_TYPES: Record<string, string> = {
   'audio/m4a': 'm4a',
   'audio/mp4': 'm4a',
@@ -63,6 +65,25 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: 'The voice request was not valid JSON.' }, 400);
   }
 
+  // Voice shares the 5-hour budget with chat (see the usage_windows migration): each second of audio counts as
+  // AUDIO_TOKENS_PER_SECOND tokens. The database functions act for the signed-in user, called with their session.
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const rpcHeaders = {
+    apikey: request.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+    Authorization: request.headers.get('Authorization') ?? '',
+    'Content-Type': 'application/json',
+  };
+  const usage = await fetch(`${supabaseUrl}/rest/v1/rpc/jarvis_my_usage`, { method: 'POST', headers: rpcHeaders, body: '{}' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((rows) => (Array.isArray(rows) ? rows[0] : rows) as { used?: number; cap?: number; resets_at?: string | null } | null)
+    .catch(() => null);
+  if (usage && typeof usage.used === 'number' && typeof usage.cap === 'number' && usage.used >= usage.cap) {
+    return jsonResponse(
+      { error: 'You\u2019ve used your Jarvis limit for these 5 hours.', limit: true, resetsAt: usage.resets_at ?? null },
+      429,
+    );
+  }
+
   const audio = body?.audio;
   const mimeType = typeof body?.mimeType === 'string' ? body.mimeType : 'audio/m4a';
   const extension = SUPPORTED_AUDIO_TYPES[mimeType];
@@ -88,7 +109,8 @@ Deno.serve(async (request: Request) => {
   const form = new FormData();
   form.append('file', new Blob([audioBytes], { type: mimeType }), `voice.${extension}`);
   form.append('model', 'whisper-large-v3-turbo');
-  form.append('response_format', 'json');
+  // verbose_json also reports the recording's length, which is what counts toward the budget
+  form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
   if (language) form.append('language', language);
 
@@ -110,6 +132,13 @@ Deno.serve(async (request: Request) => {
     }
 
     const text = typeof result?.text === 'string' ? result.text.trim() : '';
+    // the length Whisper reports, or about 8 KB of compressed audio per second when it doesn't
+    const seconds = typeof result?.duration === 'number' ? result.duration : audioBytes.length / 8_000;
+    await fetch(`${supabaseUrl}/rest/v1/rpc/jarvis_add_usage`, {
+      method: 'POST',
+      headers: rpcHeaders,
+      body: JSON.stringify({ p_tokens: Math.max(1, Math.round(seconds * AUDIO_TOKENS_PER_SECOND)) }),
+    }).catch(() => undefined);
     return jsonResponse({ text });
   } catch {
     return jsonResponse({ error: 'Jarvis could not reach the transcription service. Please try again.' }, 502);

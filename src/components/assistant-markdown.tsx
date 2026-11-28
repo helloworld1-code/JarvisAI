@@ -1,6 +1,8 @@
 import Markdown, { type MarkdownStyleMap } from '@ronradtke/react-native-markdown-display';
 import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
 import { useMemo } from 'react';
+import { appAlert } from '@/components/app-dialog';
 import { FONT } from '@/theme/pip';
 
 type AssistantMarkdownProps = {
@@ -10,6 +12,24 @@ type AssistantMarkdownProps = {
   accent: string;
   border: string;
 };
+
+/**
+ * Links in AI replies can point anywhere, so they never open on tap: you see the full address first and choose.
+ * Only web and email links can be opened at all.
+ */
+function confirmLink(url: string) {
+  const safe = /^(https?:|mailto:)/i.test(url.trim());
+  if (!safe) {
+    appAlert('This link can\u2019t be opened', `Jarvis only opens web and email links.\n\n${url}`);
+    return false;
+  }
+  appAlert('Open this link?', url, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Open link', onPress: () => void Linking.openURL(url).catch(() => undefined) },
+  ]);
+  // false: the markdown view doesn't open it by itself
+  return false;
+}
 
 export function AssistantMarkdown({ content, dark, textColor, accent, border }: AssistantMarkdownProps) {
   const markdownStyles = useMemo<MarkdownStyleMap>(() => {
@@ -107,6 +127,7 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border }: 
       colorScheme={dark ? 'dark' : 'light'}
       // every code block gets a copy button that copies just its code
       onCopyCode={(code) => void Clipboard.setStringAsync(code)}
+      onLinkPress={confirmLink}
       allowedImageHandlers={[]}
       defaultImageHandler={null}>
       {content}

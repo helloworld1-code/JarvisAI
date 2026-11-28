@@ -225,7 +225,6 @@ export default function HomeScreen() {
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
-  const [attachmentMenuPage, setAttachmentMenuPage] = useState<'main' | 'plugins'>('main');
   const [attachmentMenuPosition, setAttachmentMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [isPreparingAttachment, setIsPreparingAttachment] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -419,7 +418,6 @@ export default function HomeScreen() {
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     setIsSending(false);
     archiveConversation(activeMessages, incognitoMode);
@@ -461,7 +459,6 @@ export default function HomeScreen() {
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     setIsSending(false);
     if (incognitoMode) {
@@ -490,7 +487,6 @@ export default function HomeScreen() {
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     setIsSending(false);
     setDrawerOpen(false);
@@ -514,7 +510,6 @@ export default function HomeScreen() {
     setMessage('');
     setPendingAttachments([]);
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     setIsSending(false);
     inputRef.current?.focus();
@@ -740,7 +735,6 @@ export default function HomeScreen() {
 
   const chooseCamera = async () => {
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     try {
       if (Platform.OS !== 'web') {
@@ -759,7 +753,6 @@ export default function HomeScreen() {
 
   const choosePhotos = async () => {
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -775,7 +768,6 @@ export default function HomeScreen() {
 
   const chooseFiles = async () => {
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -829,13 +821,11 @@ export default function HomeScreen() {
     const query = message.trim().replace(/^search the web for:\s*/i, '');
     if (!query) {
       setAttachmentMenuOpen(false);
-      setAttachmentMenuPage('main');
       setMessage('');
       setChatError('Type what you want to search, then choose + → Plugins → Search the web.');
       return;
     }
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     try {
       await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(query)}`);
     } catch {
@@ -881,7 +871,6 @@ export default function HomeScreen() {
       setPendingAttachments([]);
     }
     setAttachmentMenuOpen(false);
-    setAttachmentMenuPage('main');
     setChatError(null);
     setModelNotice(null);
     setLiveReply(null);
@@ -1125,31 +1114,10 @@ export default function HomeScreen() {
         <View />
       </Surface>
       <View style={styles.attachmentMenuContents}>
-      {attachmentMenuPage === 'main' ? (
-        <>
-          {toolMenuRow('Camera', 'camera', '◉', () => void chooseCamera())}
-          {toolMenuRow('Photos', 'photo', '▧', () => void choosePhotos())}
-          {toolMenuRow('Files', 'doc.text', '▤', () => void chooseFiles())}
-          {toolMenuRow('Plugins', 'puzzlepiece.extension', '⊞', () => setAttachmentMenuPage('plugins'), { chevron: true })}
-          {toolMenuRow('Think harder', 'sparkles', '✦', () => undefined, { disabled: true, detail: 'Unavailable right now' })}
-        </>
-      ) : (
-        <>
-          <View style={styles.attachmentMenuHeader}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to attachments and tools"
-              hitSlop={8}
-              onPress={() => setAttachmentMenuPage('main')}
-              style={({ pressed }) => [styles.toolMenuBackButton, pressed && styles.pressed]}>
-              {icon('chevron.left', '‹', colors.secondaryText, 18)}
-            </Pressable>
-            <Text style={[styles.attachmentMenuHeading, { color: colors.primaryText }]}>Plugins</Text>
-          </View>
-          {toolMenuRow('Search the web', 'globe', '◎', () => void openWebSearch(), { detail: 'Open your search in Google' })}
-          <Text style={[styles.pluginMenuNote, { color: colors.tertiaryText }]}>Browser search is available. No AI plugins are connected.</Text>
-        </>
-      )}
+      {toolMenuRow('Camera', 'camera', '◉', () => void chooseCamera())}
+      {toolMenuRow('Photos', 'photo', '▧', () => void choosePhotos())}
+      {toolMenuRow('Files', 'doc.text', '▤', () => void chooseFiles())}
+      {toolMenuRow('Search the web', 'globe', '◎', () => void openWebSearch(), { detail: 'Opens Google with what you typed' })}
       </View>
     </View>
   ) : null;
@@ -1398,7 +1366,6 @@ export default function HomeScreen() {
                     accessibilityLabel="Attachments and tools"
                     accessibilityState={{ expanded: attachmentMenuOpen }}
                     onPress={() => {
-                      setAttachmentMenuPage('main');
                       setChatError(null);
                       if (attachmentMenuOpen) {
                         setAttachmentMenuOpen(false);
@@ -1572,7 +1539,6 @@ export default function HomeScreen() {
                 onPress={() => {
                   Keyboard.dismiss();
                   setAttachmentMenuOpen(false);
-                  setAttachmentMenuPage('main');
                   setAttachmentMenuPosition(null);
                   setShowAllChats(false);
                   setShowProjects(false);
@@ -1846,9 +1812,10 @@ export default function HomeScreen() {
                   <View style={styles.quickActions}>
                     {(
                       [
-                        ['Create an image', 'photo', '▧', 'Create an image: '],
+                        // things the free models do well (they can't make images or browse the web)
                         ['Write or edit', 'pencil', '✎', 'Help me write or edit: '],
-                        ['Search the web', 'globe', '◎', 'Search the web for: '],
+                        ['Summarize text', 'doc.text', '▤', 'Summarize this for me: '],
+                        ['Brainstorm ideas', 'sparkles', '✦', 'Help me brainstorm ideas for: '],
                       ] as const
                     ).map(([label, symbol, fallback, prompt]) => (
                       <Pressable
@@ -1895,7 +1862,6 @@ export default function HomeScreen() {
             accessibilityLabel="Close attachments menu"
             onPress={() => {
               setAttachmentMenuOpen(false);
-              setAttachmentMenuPage('main');
               setAttachmentMenuPosition(null);
             }}
             style={StyleSheet.absoluteFill}
@@ -2017,16 +1983,12 @@ const styles = StyleSheet.create({
   drawerOverlay: { zIndex: 100, elevation: 100 },
   attachmentMenu: { position: 'absolute', width: 284, maxWidth: '100%', borderRadius: 26, borderCurve: 'continuous', zIndex: 81, elevation: 81, shadowOpacity: 0.16, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } },
   attachmentMenuContents: { width: '100%', padding: 8, gap: 2 },
-  attachmentMenuHeader: { height: 34, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  attachmentMenuHeading: { fontFamily: FONT.medium, flex: 1, fontSize: 14, lineHeight: 19, letterSpacing: -0.2 },
-  toolMenuBackButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   toolMenuItem: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 18 },
   disabledToolMenuItem: { opacity: 0.62 },
   toolMenuIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   toolMenuCopy: { flex: 1, minWidth: 0, gap: 1 },
   toolMenuTitle: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
   toolMenuDetail: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14 },
-  pluginMenuNote: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14, paddingHorizontal: 4, paddingTop: 4 },
   composer: { width: '100%', minHeight: 60, borderRadius: 30, paddingHorizontal: 6, paddingVertical: 6 },
   pendingAttachments: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 8 },
   pendingAttachmentChip: {
