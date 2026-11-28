@@ -2,8 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 /**
- * The AI models Jarvis can answer with: OpenRouter's free models (checked against openrouter.ai/api/v1/models in
- * November 2026). The chat function accepts any id ending in ":free", so a model OpenRouter retires falls back to
+ * The AI models Jarvis can answer with: three popular open models on Groq's free plan, then OpenRouter's free models
+ * (checked against openrouter.ai/api/v1/models and console.groq.com/docs/models in November 2026). The chat function accepts any id ending in ":free", so a model OpenRouter retires falls back to
  * Auto on the server instead of failing.
  */
 
@@ -19,6 +19,10 @@ export type JarvisModel = {
 };
 
 export const FREE_MODELS: JarvisModel[] = [
+  // popular open models on Groq's free plan (rate limited); the chat function sends "groq:" ids to Groq
+  { id: 'groq:openai/gpt-oss-120b', name: 'GPT-OSS 120B', maker: 'OpenAI', detail: 'OpenAI\u2019s open model, fast on Groq', images: false },
+  { id: 'groq:qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', maker: 'Alibaba', detail: 'Popular all-rounder, fast on Groq', images: false },
+  { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', detail: 'Smaller and very fast, on Groq', images: false },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B', maker: 'Google', detail: 'Strong all-rounder that also reads images', images: true },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', maker: 'NVIDIA', detail: 'Largest model here, for hard questions', images: false },
   { id: 'baidu/ernie-5.5-flash-preview:free', name: 'ERNIE 5.5 Flash', maker: 'Baidu', detail: 'Fast, good at research and writing', images: false },
@@ -39,7 +43,7 @@ export function modelById(id: string | null | undefined) {
 export function modelName(id: string | null | undefined) {
   if (!id) return 'a free model';
   if (id === AUTO_MODEL_ID) return 'Auto';
-  return modelById(id)?.name ?? modelById(`${id}:free`)?.name ?? id.split('/').pop()?.replace(/:free$/, '') ?? id;
+  return modelById(id)?.name ?? modelById(`${id}:free`)?.name ?? modelById(`groq:${id}`)?.name ?? id.split('/').pop()?.replace(/:free$/, '') ?? id;
 }
 
 // --- the saved choice: Auto (Jarvis picks a free model each message) or one model you picked --------------------

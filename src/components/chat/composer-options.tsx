@@ -22,6 +22,14 @@ const ICONS: Record<string, { ios: SFSymbol; android: AndroidSymbol; web: Androi
   image: { ios: 'photo', android: 'image', web: 'image' },
 };
 
+// the models grouped by the company that made them, in list order (all the NVIDIA models together, and so on)
+const MODEL_GROUPS = FREE_MODELS.reduce<{ maker: string; models: typeof FREE_MODELS }[]>((groups, model) => {
+  const group = groups.find((item) => item.maker === model.maker);
+  if (group) group.models.push(model);
+  else groups.push({ maker: model.maker, models: [model] });
+  return groups;
+}, []);
+
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
 export function ComposerOptions({
@@ -139,13 +147,16 @@ export function ComposerOptions({
             <Text style={[styles.note, { color: c.muted }]}>
               {choice.mode === 'auto'
                 ? 'Auto is on: Jarvis picks an available free model for each message. Picking one switches to Manual.'
-                : 'Free models from OpenRouter. If the one you pick is busy, Auto answers instead and Jarvis tells you.'}
+                : 'Free models from Groq and OpenRouter. If the one you pick is busy, Auto answers instead and Jarvis tells you.'}
             </Text>
-            {FREE_MODELS.map((item) =>
+            {MODEL_GROUPS.map((group) => (
+              <View key={group.maker} style={styles.group}>
+                <Text accessibilityRole="header" style={[styles.groupLabel, { color: c.muted }]}>{group.maker}</Text>
+                {group.models.map((item) =>
               row(
                 item.id,
                 item.name,
-                `${item.maker} · ${item.detail}`,
+                item.detail,
                 choice.mode === 'manual' && item.id === choice.modelId,
                 () => {
                   setModelChoice({ mode: 'manual', modelId: item.id });
@@ -153,7 +164,9 @@ export function ComposerOptions({
                 },
                 item.images ? <View accessibilityLabel="Reads images">{icon('image', c.muted, 13)}</View> : null,
               ),
-            )}
+                )}
+              </View>
+            ))}
             <Text style={[styles.note, { color: c.muted }]}>
               Free models may keep prompts to improve their service, so don&apos;t share anything private.
             </Text>
@@ -219,5 +232,7 @@ const styles = StyleSheet.create({
   optionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   optionTitle: { fontFamily: FONT.medium, fontSize: 15 },
   optionDetail: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18 },
+  group: { gap: 2, marginTop: 6 },
+  groupLabel: { fontFamily: FONT.medium, fontSize: 13, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 2 },
   note: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, paddingHorizontal: 12, paddingVertical: 8 },
 });

@@ -22,6 +22,10 @@ const MAX_INSTRUCTIONS_LENGTH = 4_000;
 const AUTO_MODEL = 'openrouter/free';
 const FREE_MODEL_ID = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*:free$/i;
 const MAX_MODEL_ID_LENGTH = 120;
+// A few popular open models run on Groq's free plan (with the same GROQ_API_KEY as voice transcription). Only these
+// exact ids are allowed; the app sends them as "groq:<id>".
+const GROQ_PREFIX = 'groq:';
+const GROQ_MODELS = new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
 
 type ChatRole = 'user' | 'assistant';
 type OpenRouterContentPart =
@@ -171,14 +175,42 @@ Deno.serve(async (request: Request) => {
     rawModel !== undefined &&
     (typeof rawModel !== 'string' ||
       rawModel.length > MAX_MODEL_ID_LENGTH ||
-      (rawModel !== AUTO_MODEL && !FREE_MODEL_ID.test(rawModel)))
+      (rawModel !== AUTO_MODEL &&
+        !FREE_MODEL_ID.test(rawModel) &&
+        !(rawModel.startsWith(GROQ_PREFIX) && GROQ_MODELS.has(rawModel.slice(GROQ_PREFIX.length)))))
   ) {
     return jsonResponse({ error: 'Jarvis can only use free models.' }, 400);
   }
   const model = typeof rawModel === 'string' ? rawModel : AUTO_MODEL;
 
+  const askGroq = (modelId: string) => {
+    const groqKey = Deno.env.get('GROQ_API_KEY');
+    if (!groqKey) return Promise.resolve(new Response(JSON.stringify({ error: { message: 'Groq is not configured.' } }), { status: 503 }));
+    return fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelId,
+        // Groq's models here read text only; attached text files are joined into the message
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...chatMessages.map((message) => ({
+            role: message.role,
+            content: typeof message.content === 'string'
+              ? message.content
+              : message.content.map((part) => (part.type === 'text' ? part.text : '')).filter(Boolean).join('\n\n'),
+          })),
+        ],
+        temperature: 0.7,
+        reasoning_effort: 'low',
+        include_reasoning: false,
+        max_completion_tokens: 2_000,
+      }),
+    });
+  };
+
   const ask = (modelId: string) =>
-    fetch('https://openrouter.ai/api/v1/chat/completions', {
+    modelId.startsWith(GROQ_PREFIX) ? askGroq(modelId.slice(GROQ_PREFIX.length)) : fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
