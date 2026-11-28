@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -222,7 +223,7 @@ export default function HomeScreen() {
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const composerAnchorRef = useRef<ComponentRef<typeof View>>(null);
-  const messageListRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const messageListRef = useRef<FlatList<ChatTurn>>(null);
   const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
@@ -279,6 +280,7 @@ export default function HomeScreen() {
       shadow: p.shadow,
       buttonText: p.buttonText,
       error: p.error,
+      errorFill: p.errorFill,
     };
   }, [dark]);
 
@@ -1319,7 +1321,7 @@ export default function HomeScreen() {
                           onPress={() => removePendingAttachment(index)}
                           style={({ pressed }) => [
                             styles.removeAttachmentButton,
-                            { backgroundColor: dark ? '#30333D' : '#E1E4EB' },
+                            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
                             pressed && styles.pressed,
                           ]}>
                           {icon('xmark', '×', colors.primaryText, 12)}
@@ -1411,13 +1413,13 @@ export default function HomeScreen() {
                     onPress={() => void toggleVoiceInput()}
                     style={({ pressed }) => [
                       styles.composerToolButton,
-                      voiceInput.isRecording && { backgroundColor: dark ? 'rgba(255,90,95,0.18)' : 'rgba(225,45,57,0.12)' },
+                      voiceInput.isRecording && { backgroundColor: colors.errorFill },
                       pressed && styles.pressed,
                     ]}>
                     {isTranscribing
                       ? <ActivityIndicator size="small" color={colors.accent} />
                       : voiceInput.isRecording
-                        ? icon('stop.fill', '■', dark ? '#FF6B70' : '#E12D39', 18)
+                        ? icon('stop.fill', '■', colors.error, 18)
                         : icon('mic', '⌁', colors.secondaryText, 20)}
                   </Pressable>
                   <Pressable
@@ -1479,7 +1481,6 @@ export default function HomeScreen() {
               dark={dark}
               accent={colors.accent}
               fallbackColor={colors.surface}
-              tintColor={dark ? 'rgba(15,17,23,0.44)' : 'rgba(240,243,249,0.42)'}
               style={styles.headerButtonSurface}
               interactive>
               <Pressable
@@ -1515,7 +1516,6 @@ export default function HomeScreen() {
               dark={dark}
               accent={colors.accent}
               fallbackColor={incognitoMode ? colors.primaryText : colors.surface}
-              tintColor={dark ? 'rgba(15,17,23,0.44)' : 'rgba(240,243,249,0.42)'}
               style={styles.headerButtonSurface}
               interactive>
               <Pressable
@@ -1549,7 +1549,6 @@ export default function HomeScreen() {
                 dark={dark}
                 accent={colors.accent}
                 fallbackColor={colors.surface}
-                tintColor={dark ? 'rgba(15,17,23,0.44)' : 'rgba(240,243,249,0.42)'}
                 style={styles.projectBanner}>
                 <Pressable
                   accessibilityRole="button"
@@ -1577,18 +1576,32 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        <ScrollView
-          ref={messageListRef}
-          style={styles.contentScroll}
-          contentContainerStyle={[
-            styles.contentContainer,
-            hasConversation ? styles.chatContentContainer : styles.homeContentContainer,
-          ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          {hasConversation ? (
-            <View style={[styles.messageList, wide && styles.wideColumn]}>
-              {activeMessages.map((turn, index) => {
+        {hasConversation ? (
+          // only the messages near the screen are drawn, so long chats stay light
+          <FlatList
+            ref={messageListRef}
+            data={activeMessages}
+            keyExtractor={(_, index) => `${incognitoMode ? 'incognito' : 'regular'}-${index}`}
+            extraData={[copiedReplyKey, hoveredReply, canHover, wide, dark, savedReplies, activeConversationId]}
+            initialNumToRender={12}
+            maxToRenderPerBatch={8}
+            windowSize={11}
+            style={styles.contentScroll}
+            contentContainerStyle={[
+              styles.contentContainer,
+              styles.chatContentContainer,
+              styles.messageList,
+              wide && styles.wideMessageList,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            ListFooterComponent={
+              <>
+                {isSending ? <ThinkingIndicator reduceMotion={reduceMotion} /> : null}
+                {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
+              </>
+            }
+            renderItem={({ item: turn, index }) => {
                 const messageKey = `${incognitoMode ? 'incognito' : 'regular'}-${index}`;
                 if (turn.role === 'assistant') {
                   const replyKey = `${messageKey}-${turn.content}`;
@@ -1605,7 +1618,7 @@ export default function HomeScreen() {
                             styles.assistantReplyBubble,
                             {
                               backgroundColor: colors.surfaceElevated,
-                              borderColor: dark ? 'rgba(255,255,255,0.075)' : 'rgba(32,43,76,0.07)',
+                              borderColor: colors.border,
                             },
                             // on desktop replies sit on the page; only your messages get a bubble
                             wide && styles.assistantReplyPlain,
@@ -1685,7 +1698,7 @@ export default function HomeScreen() {
                         styles.userMessageBubble,
                         {
                           backgroundColor: colors.accentSoft,
-                          borderColor: dark ? 'rgba(255,255,255,0.07)' : 'rgba(32,43,76,0.07)',
+                          borderColor: colors.border,
                         },
                       ]}>
                       {turn.attachments?.length ? (
@@ -1700,7 +1713,7 @@ export default function HomeScreen() {
                                 accessibilityLabel={`Attached image ${attachment.name}`}
                               />
                             ) : (
-                              <View key={`${messageKey}-attachment-${attachmentIndex}`} style={styles.userFileAttachment}>
+                              <View key={`${messageKey}-attachment-${attachmentIndex}`} style={[styles.userFileAttachment, { backgroundColor: colors.border }]}>
                                 {icon('doc.text', '▤', colors.accentText, 17)}
                                 <Text numberOfLines={1} style={[styles.userFileAttachmentName, { color: colors.accentText }]}>
                                   {attachment.name}
@@ -1714,13 +1727,14 @@ export default function HomeScreen() {
                     </View>
                   </View>
                 );
-              })}
-              {isSending ? (
-                <ThinkingIndicator reduceMotion={reduceMotion} />
-              ) : null}
-              {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
-            </View>
-          ) : (
+            }}
+          />
+        ) : (
+          <ScrollView
+            style={styles.contentScroll}
+            contentContainerStyle={[styles.contentContainer, styles.homeContentContainer]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
             <View style={styles.heroArea}>
               <PipPeekCard pip={pip} width={Math.min(width - 32, 520)} cardStyle={styles.heroCard}>
                 <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
@@ -1765,8 +1779,8 @@ export default function HomeScreen() {
               </PipPeekCard>
               {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}
             </View>
-          )}
-        </ScrollView>
+          </ScrollView>
+        )}
 
         <View
           style={[
@@ -1862,7 +1876,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   headerSafeArea: { width: '100%' },
-  header: { height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16 },
+  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16 },
   headerButtonSurface: { width: 44, height: 44, borderRadius: 22 },
   headerButton: {
     width: 44,
@@ -1878,7 +1892,8 @@ const styles = StyleSheet.create({
   quickActions: { gap: 8, marginTop: 22 },
   quickAction: { minHeight: 52, borderRadius: 26, paddingLeft: 8, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
   quickActionText: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
-  messageList: { width: '100%', maxWidth: 680, alignSelf: 'center', gap: 16, paddingBottom: 12 },
+  messageList: { width: '100%', maxWidth: 716, alignSelf: 'center', gap: 16 },
+  wideMessageList: { maxWidth: 796 },
   messageRow: { width: '100%', flexDirection: 'row' },
   userMessageRow: { justifyContent: 'flex-end' },
   assistantMessageRow: { justifyContent: 'flex-start' },
@@ -1899,7 +1914,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     borderRadius: 15,
-    backgroundColor: 'rgba(0,0,0,0.08)',
   },
   userFileAttachmentName: { fontFamily: FONT.regular, flexShrink: 1, fontSize: 13, lineHeight: 18 },
   messageText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
@@ -2010,8 +2024,8 @@ const styles = StyleSheet.create({
   chatRowMain: { flex: 1, width: 'auto', minWidth: 0 },
   chatDeleteButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginRight: 5 },
   centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
-  chatSearch: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 21, borderWidth: 1, paddingHorizontal: 14, marginBottom: 18 },
-  chatSearchInput: { flex: 1, minWidth: 0, height: 40, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },
+  chatSearch: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 21, borderWidth: 1, paddingHorizontal: 14, marginBottom: 18 },
+  chatSearchInput: { flex: 1, minWidth: 0, minHeight: 40, paddingVertical: 8, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },
   historyGroup: { gap: 2, marginBottom: 10 },
   historyGroupLabel: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14, marginLeft: 12, marginTop: 4, marginBottom: 4 },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
