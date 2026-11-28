@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
+import Head from 'expo-router/head';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -51,7 +52,10 @@ export default function SettingsScreen() {
       };
     }, []),
   );
-  const cardWidth = Math.min(width - 32, 560);
+  // desktop: the account card on the left, the settings on the right
+  const wide = width >= 960;
+  const pageWidth = Math.min(width - 64, 1040);
+  const cardWidth = wide ? 380 : Math.min(width - 32, 560);
 
   useEffect(() => {
     let active = true;
@@ -105,27 +109,7 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version ?? '1.0.0';
   const card = [styles.card, { backgroundColor: c.card, borderColor: c.rim }];
 
-  return (
-    <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={10}
-          onPress={goBack}
-          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
-          <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
-          Settings
-        </Text>
-        <View style={styles.headerSpacer} />
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 24 }]}
-        showsVerticalScrollIndicator={false}>
-        <View style={{ width: cardWidth, alignSelf: 'center', gap: 22 }}>
+  const accountCard = (
           <PipPeekCard pip={pip} width={cardWidth} cardStyle={styles.accountCard}>
             <View style={[styles.cover, { backgroundColor: c.field }]}>
               {profile.cover ? <Image source={{ uri: profile.cover }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
@@ -154,7 +138,9 @@ export default function SettingsScreen() {
               </Pressable>
             </View>
           </PipPeekCard>
-
+  );
+  const settingsSections = (
+    <>
           <View style={styles.section}>
             <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>Appearance</Text>
             <View style={card}>
@@ -213,7 +199,43 @@ export default function SettingsScreen() {
               {signingOut ? <ActivityIndicator color={c.error} /> : null}
             </Pressable>
           </View>
-        </View>
+    </>
+  );
+
+  return (
+    <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
+      <Head>
+        <title>Settings · Jarvis</title>
+      </Head>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={10}
+          onPress={goBack}
+          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
+          Settings
+        </Text>
+        <View style={styles.headerSpacer} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 24 }]}
+        showsVerticalScrollIndicator={false}>
+        {wide ? (
+          <View style={[styles.columns, { width: pageWidth }]}>
+            <View style={{ width: cardWidth }}>{accountCard}</View>
+            <View style={styles.settingsColumn}>{settingsSections}</View>
+          </View>
+        ) : (
+          <View style={{ width: cardWidth, alignSelf: 'center', gap: 22 }}>
+            {accountCard}
+            {settingsSections}
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -252,4 +274,6 @@ const styles = StyleSheet.create({
   logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
   pressed: { opacity: 0.7 },
+  columns: { alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 28, paddingTop: 12 },
+  settingsColumn: { flex: 1, minWidth: 0, gap: 22, paddingTop: 24 },
 });

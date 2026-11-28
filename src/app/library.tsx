@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
+import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Surface as GlassSurface } from '@/components/pip-surface';
@@ -101,6 +102,9 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background, experimental_backgroundImage: pc.glow }]}>
+      <Head>
+        <title>Library · Jarvis</title>
+      </Head>
 
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable

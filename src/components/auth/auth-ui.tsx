@@ -35,18 +35,22 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import Head from 'expo-router/head';
 import { SymbolView } from 'expo-symbols';
 
 import { BOX, CARD_EDGE } from '@/components/pip/geometry';
 import { usePip, type PipController } from '@/components/pip/use-pip';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
+import { skiaReady } from '@/lib/skia-ready';
 import { FONT, usePipColors } from '@/theme/pip';
 
 export { FONT, useStableColorScheme } from '@/theme/pip';
 
 // Pip's drawing needs Skia, so it loads lazily and only on a device or in the browser, never during server rendering
-const PipBody = lazy(() => import('@/components/pip/pip-figure').then((m) => ({ default: m.PipBody })));
-const PipHands = lazy(() => import('@/components/pip/pip-figure').then((m) => ({ default: m.PipHands })));
+// (on the web, Skia's engine is fetched the first time Pip appears; see skia-ready.ts)
+const loadPip = () => skiaReady().then(() => import('@/components/pip/pip-figure'));
+const PipBody = lazy(() => loadPip().then((m) => ({ default: m.PipBody })));
+const PipHands = lazy(() => loadPip().then((m) => ({ default: m.PipHands })));
 const canDrawPip = Platform.OS !== 'web' || typeof window !== 'undefined';
 
 const PipContext = createContext<PipController | null>(null);
@@ -75,7 +79,9 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
   const controller = pip ?? own;
   const c = useColors();
   const { width } = useWindowDimensions();
-  const cardWidth = Math.min(width - 32, 520);
+  // desktop: a welcome panel beside the card
+  const desktop = width >= 960;
+  const cardWidth = desktop ? 480 : Math.min(width - 32, 520);
   const wide = cardWidth > 440;
 
   const { scrollRef, contentRef, reveal } = useKeyboardReveal(96);
@@ -85,6 +91,9 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
   return (
     <PipContext.Provider value={controller}>
       <RevealContext.Provider value={reveal}>
+      <Head>
+        <title>{`${title} · Jarvis`}</title>
+      </Head>
       {/* "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts content above the keyboard */}
       <KeyboardAvoidingView
         style={[styles.page, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}
@@ -94,7 +103,26 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
-          <View ref={contentRef} collapsable={false}>
+          <View ref={contentRef} collapsable={false} style={desktop ? styles.desktopRow : undefined}>
+          {desktop ? (
+            <View style={styles.welcome}>
+              <Text style={[styles.caption, { color: c.muted }]}>Jarvis</Text>
+              <Text style={[styles.welcomeTitle, { color: c.ink }]}>Your AI assistant, with a little robot friend.</Text>
+              {[
+                ['Chats, projects and saved replies', 'Saved to your account and on every device you sign in on.'],
+                ['Talk, don\u2019t type', 'Hands-free voice mode reads replies out loud.'],
+                ['Meet Pip', 'He reads along as you type \u2014 and never peeks at your password.'],
+              ].map(([heading, body]) => (
+                <View key={heading} style={styles.welcomeRow}>
+                  <View style={[styles.welcomeDot, { backgroundColor: c.ink }]} />
+                  <View style={styles.welcomeCopy}>
+                    <Text style={[styles.welcomeHeading, { color: c.ink }]}>{heading}</Text>
+                    <Text style={[styles.welcomeBody, { color: c.muted }]}>{body}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
           <PipPeekCard pip={controller} width={cardWidth} cardStyle={{ padding: wide ? 44 : 26 }}>
             <Text style={[styles.caption, { color: c.muted }]}>{caption}</Text>
             <Text
@@ -378,6 +406,14 @@ export function AuthText({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  desktopRow: { flexDirection: 'row', alignItems: 'center', gap: 72, maxWidth: 1080 },
+  welcome: { width: 420, gap: 22 },
+  welcomeTitle: { fontFamily: FONT.medium, fontSize: 44, lineHeight: 50, letterSpacing: -1.6, marginTop: -6 },
+  welcomeRow: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
+  welcomeDot: { width: 8, height: 8, borderRadius: 4, marginTop: 8 },
+  welcomeCopy: { flex: 1, gap: 3 },
+  welcomeHeading: { fontFamily: FONT.medium, fontSize: 16 },
+  welcomeBody: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20 },
   scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 24 },
   pip: { position: 'absolute' },
   card: { borderWidth: 1, borderRadius: 32, borderCurve: 'continuous' },

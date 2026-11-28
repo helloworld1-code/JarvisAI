@@ -1,6 +1,8 @@
 import { useColorScheme } from 'react-native';
 import { useSyncExternalStore } from 'react';
 
+import { useThemePreference } from '@/context/appearance-preferences';
+
 /**
  * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
  * dark version (Pip stays white in both).
@@ -62,11 +64,16 @@ const subscribeHydration = () => () => {};
 const getHydratedSnapshot = () => true;
 const getServerHydratedSnapshot = () => false;
 
-/** The colour scheme, settled after hydration on the web so the first paint matches the server's */
+/**
+ * The colour scheme to draw with: your Light / Dark choice from Settings, or the device's when it is set to System.
+ * (On the web there is no system-wide override, so the choice has to be applied here.)
+ */
 export function useStableColorScheme() {
   const scheme = useColorScheme();
+  const preference = useThemePreference();
   const hydrated = useSyncExternalStore(subscribeHydration, getHydratedSnapshot, getServerHydratedSnapshot);
-  return hydrated ? scheme : 'light';
+  if (!hydrated) return 'light';
+  return preference === 'system' ? scheme : preference;
 }
 
 export function usePipColors(): PipPalette {

@@ -46,21 +46,6 @@ export default function RootLayout() {
   // the sign-in screens' type (Geist); if a font fails, the app still opens with the system font
   const [fontsLoaded, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, GeistMono_500Medium });
   const fontsReady = fontsLoaded || Boolean(fontError);
-  // on the web, Skia (which draws Pip) needs its WebAssembly engine, served from public/canvaskit.wasm
-  const [skiaReady, setSkiaReady] = useState(Platform.OS !== "web");
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    let active = true;
-    import("@shopify/react-native-skia/lib/module/web")
-      .then(({ LoadSkiaWeb }) => LoadSkiaWeb({ locateFile: (file: string) => `/${file}` }))
-      .catch((error) => console.warn("Unable to load Skia for the web:", error))
-      .finally(() => {
-        if (active) setSkiaReady(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   const [signedIn, setSignedIn] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [pendingRoute, setPendingRoute] =
@@ -172,7 +157,7 @@ export default function RootLayout() {
     <AppearancePreferencesProvider>
       <GlassEffectProvider>
         <SavedRepliesProvider>
-        {!sessionReady || !fontsReady || !skiaReady ? (
+        {!sessionReady || !fontsReady ? (
         <View
           style={{
             flex: 1,

@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  type PressableStateCallbackType,
   Share,
   ScrollView,
   StyleSheet,
@@ -26,6 +27,7 @@ import { useNetworkState } from 'expo-network';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import Head from 'expo-router/head';
 
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
@@ -53,8 +55,34 @@ import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
+/** React Native Web reports hover to Pressable styles; React Native's types leave it out */
+const isHovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
+
 type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
-type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null };
+type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null; updatedAt?: string };
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Splits chats (newest first) into Today, Yesterday, Previous 7 days, Previous 30 days and Older */
+function groupByDate<T extends { updatedAt?: string }>(items: T[]): { label: string; items: T[] }[] {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = startOfToday.getTime();
+  const groups: { label: string; items: T[] }[] = [];
+  for (const item of items) {
+    const time = item.updatedAt ? Date.parse(item.updatedAt) : Date.now();
+    const label =
+      time >= today ? 'Today'
+        : time >= today - DAY ? 'Yesterday'
+          : time >= today - 7 * DAY ? 'Previous 7 days'
+            : time >= today - 30 * DAY ? 'Previous 30 days'
+              : 'Older';
+    const last = groups[groups.length - 1];
+    if (last?.label === label) last.items.push(item);
+    else groups.push({ label, items: [item] });
+  }
+  return groups;
+}
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 function conversationTitle(messages: ChatTurn[]) {
   const firstPrompt = messages.find((turn) => turn.role === 'user')?.content.trim();
@@ -92,7 +120,8 @@ type IconName =
   | 'stop.fill'
   | 'mic.slash'
   | 'bookmark'
-  | 'bookmark.fill';
+  | 'bookmark.fill'
+  | 'magnifyingglass';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -125,6 +154,7 @@ const androidSymbolNames = {
   'mic.slash': 'mic_off',
   bookmark: 'bookmark_border',
   'bookmark.fill': 'bookmark',
+  magnifyingglass: 'search',
 } satisfies Record<IconName, AndroidSymbol>;
 
 export default function HomeScreen() {
@@ -157,6 +187,8 @@ export default function HomeScreen() {
     : null;
   const [temporaryConversations, setTemporaryConversations] = useState<SavedConversation[]>([]);
   const [copiedReplyKey, setCopiedReplyKey] = useState<string | null>(null);
+  const [chatQuery, setChatQuery] = useState('');
+  const [hoveredReply, setHoveredReply] = useState<number | null>(null);
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
@@ -184,6 +216,11 @@ export default function HomeScreen() {
       ? chatHistory.conversations.filter((conversation) => conversation.projectId === activeProjectId)
       : chatHistory.conversations;
   const hasConversation = activeMessages.length > 0;
+  const searchQuery = chatQuery.trim().toLowerCase();
+  const searchedConversations = searchQuery
+    ? visibleConversations.filter((conversation) => conversation.title.toLowerCase().includes(searchQuery))
+    : visibleConversations;
+  const lastReplyIndex = activeMessages.map((turn) => turn.role).lastIndexOf('assistant');
   // Pip only animates while he is on screen: the empty home, not a conversation, voice mode or the open menu
   const pip = usePip({ active: !hasConversation && !voiceModeOpen && !drawerOpen });
 
@@ -876,6 +913,7 @@ export default function HomeScreen() {
         : icon('mic', '⌁', color, size);
 
   const drawerWidth = Math.min(328, Math.max(280, width - 48));
+  const wide = width >= 1024;
   const icon = (name: IconName, fallback: string, color = colors.icon, size = 21) => {
     const platformName: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } = {
       ios: name,
@@ -899,10 +937,10 @@ export default function HomeScreen() {
       accessibilityLabel={item}
       accessibilityState={{ selected: active }}
       onPress={() => chooseNavigation(item)}
-      style={({ pressed }) => [
-        styles.navigationItem,
+      style={(state) => [
+        styles.navigationItem, isHovered(state) && { backgroundColor: colors.accentSoft },
         active && { backgroundColor: colors.accentSoft },
-        pressed && styles.pressed,
+        state.pressed && styles.pressed,
       ]}>
       <View style={styles.navigationIcon}>
         {icon(symbol, fallback, active ? colors.accentText : colors.icon, 19)}
@@ -932,7 +970,7 @@ export default function HomeScreen() {
       accessibilityState={{ disabled: options.disabled, selected: options.selected }}
       disabled={options.disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.toolMenuItem, pressed && !options.disabled && styles.pressed, options.disabled && styles.disabledToolMenuItem]}>
+      style={(state) => [styles.toolMenuItem, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && !options.disabled && styles.pressed, options.disabled && styles.disabledToolMenuItem]}>
       <View style={[styles.toolMenuIcon, { backgroundColor: colors.accentSoft }]}>
         {icon(symbol, fallback, options.disabled ? colors.tertiaryText : colors.accentText, 19)}
       </View>
@@ -993,8 +1031,371 @@ export default function HomeScreen() {
     </View>
   ) : null;
 
+  // the menu: a slide-in drawer on phones, always shown as a sidebar on wide (desktop / tablet landscape) windows
+  const menuContent = (
+    <>
+            <View style={styles.drawerHeader}>
+              <View style={styles.drawerBrand}>
+                <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>Jarvis</Text>
+              </View>
+            </View>
+
+            <View style={[styles.chatSearch, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
+              {icon('magnifyingglass', '⌕', colors.tertiaryText, 16)}
+              <TextInput
+                value={chatQuery}
+                onChangeText={(text) => {
+                  setChatQuery(text);
+                  setShowProjects(false);
+                }}
+                placeholder="Search chats"
+                placeholderTextColor={colors.tertiaryText}
+                accessibilityLabel="Search chats"
+                returnKeyType="search"
+                style={[styles.chatSearchInput, { color: colors.primaryText }]}
+              />
+              {chatQuery ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setChatQuery('')}>
+                  {icon('xmark', '×', colors.tertiaryText, 14)}
+                </Pressable>
+              ) : null}
+            </View>
+
+            <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>WORKSPACE</Text>
+            <View style={styles.primaryNavigation}>
+              {navRow('New Chat', 'plus', '+', true)}
+              {navRow('Chat History', 'clock.arrow.circlepath', '◴', showAllChats)}
+              {navRow('Projects', 'folder', '▱', showProjects)}
+              {navRow('Library', 'books.vertical', '▤')}
+            </View>
+
+            {showProjects ? (
+              <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
+                <View style={styles.recentHeader}>
+                  <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
+                    {`PROJECTS · ${projectStore.projects.length}`}
+                  </Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="New project" hitSlop={8} onPress={() => openProjectEditor()}>
+                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>+ NEW</Text>
+                  </Pressable>
+                </View>
+                {projectStore.projects.length === 0 ? (
+                  <View style={styles.emptyHistory}>
+                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
+                      {icon('folder', '▱', colors.tertiaryText, 18)}
+                    </View>
+                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>No projects yet</Text>
+                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
+                      Group related chats and give Jarvis instructions for them.
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => openProjectEditor()}
+                      style={({ pressed }) => [styles.newProjectButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
+                      <Text style={styles.newProjectButtonText}>Create project</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <ScrollView style={styles.conversationScroll} contentContainerStyle={styles.recentConversationList}>
+                    {projectStore.projects.map((project) => {
+                      const isActive = project.id === activeProjectId;
+                      const chatCount = chatHistory.conversations.filter((conversation) => conversation.projectId === project.id).length;
+                      return (
+                        <View key={project.id} style={[styles.projectRow, isActive && { backgroundColor: colors.accentSoft }]}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open project ${project.name}`}
+                            accessibilityState={{ selected: isActive }}
+                            onPress={() => enterProject(project.id)}
+                            style={(state) => [styles.projectRowMain, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                            <View style={styles.navigationIcon}>
+                              {icon('folder', '▱', isActive ? colors.accentText : colors.secondaryText, 17)}
+                            </View>
+                            <View style={styles.projectRowCopy}>
+                              <Text numberOfLines={1} style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
+                                {project.name}
+                              </Text>
+                              <Text style={[styles.projectRowMeta, { color: colors.tertiaryText }]}>
+                                {chatCount === 1 ? '1 chat' : `${chatCount} chats`}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit project ${project.name}`}
+                            hitSlop={8}
+                            onPress={() => openProjectEditor(project)}
+                            style={({ pressed }) => [styles.projectEditButton, pressed && styles.pressed]}>
+                            {icon('pencil', '✎', colors.tertiaryText, 15)}
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+              </View>
+            ) : (
+            <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
+              <View style={styles.recentHeader}>
+                <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
+                  {searchQuery
+                    ? `RESULTS · ${searchedConversations.length}`
+                    : showAllChats
+                      ? `${activeProject ? 'PROJECT CHATS' : 'ALL CHATS'} · ${visibleConversations.length}`
+                      : activeProject ? 'IN THIS PROJECT' : 'RECENT'}
+                </Text>
+                {!showAllChats && !searchQuery && visibleConversations.length > 5 ? (
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats(true)}>
+                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>SEE ALL</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+                {searchedConversations.length === 0 ? (
+                  <View style={styles.emptyHistory}>
+                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
+                      {icon(searchQuery ? 'magnifyingglass' : 'bubble.left', '◌', colors.tertiaryText, 18)}
+                    </View>
+                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>
+                      {searchQuery ? 'No chats match' : 'No conversations yet'}
+                    </Text>
+                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
+                      {searchQuery ? 'Try another word from the chat\u2019s title.' : 'Your recent chats will appear here.'}
+                    </Text>
+                  </View>
+                ) : (
+                  <ScrollView
+                    style={styles.conversationScroll}
+                    contentContainerStyle={styles.recentConversationList}
+                    showsVerticalScrollIndicator={showAllChats || Boolean(searchQuery)}>
+                    {groupByDate(showAllChats || searchQuery ? searchedConversations : searchedConversations.slice(0, 5)).map((group) => (
+                    <View key={group.label} style={styles.historyGroup}>
+                    <Text style={[styles.historyGroupLabel, { color: colors.tertiaryText }]}>{group.label}</Text>
+                    {group.items.map((conversation) => {
+                      const isActive = !incognitoMode && conversation.id === activeConversationId;
+                      return (
+                        <Pressable
+                          key={conversation.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open conversation ${conversation.title}`}
+                          accessibilityState={{ selected: isActive }}
+                          onPress={() => openConversation(conversation)}
+                          style={(state) => [
+                            styles.recentConversationItem, isHovered(state) && { backgroundColor: colors.accentSoft },
+                            isActive && { backgroundColor: colors.accentSoft },
+                            state.pressed && styles.pressed,
+                          ]}>
+                          <View style={styles.navigationIcon}>
+                            {icon('bubble.left', '◌', isActive ? colors.accentText : colors.secondaryText, 17)}
+                          </View>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
+                            {conversation.title}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    </View>
+                    ))}
+                  </ScrollView>
+                )}
+            </View>
+            )}
+
+            <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => chooseNavigation('Settings')}
+                style={(state) => [styles.navigationItem, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                <View style={styles.navigationIcon}>
+                  {icon('gearshape', '⚙', colors.icon, 19)}
+                </View>
+                <Text style={[styles.navigationLabel, { color: colors.primaryText }]}>Settings</Text>
+              </Pressable>
+            </View>
+    </>
+  );
+
+  // on desktop an empty chat puts the message box right under Pip; it moves to the bottom once you send
+  const centerComposer = wide && !hasConversation;
+  const composerBox = (
+          <View ref={composerAnchorRef} onLayout={measureAttachmentMenu} style={[styles.composerAnchor, wide && styles.wideColumn]}>
+            <Surface
+              dark={dark}
+              accent={colors.accent}
+              fallbackColor={colors.composer}
+              style={styles.composer}
+              interactive>
+              <View style={styles.composerContents}>
+                {pendingAttachments.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingAttachments}>
+                    {pendingAttachments.map((attachment, index) => (
+                      <View key={`${attachment.name}-${index}`} style={styles.pendingAttachmentChip}>
+                        {attachment.kind === 'image' ? (
+                          <Image source={{ uri: attachment.uri }} contentFit="cover" style={styles.pendingImageThumbnail} />
+                        ) : (
+                          <View style={[styles.pendingFileThumbnail, { backgroundColor: colors.accentSoft }]}>
+                            {icon('doc.text', '▤', colors.accentText, 19)}
+                          </View>
+                        )}
+                        {attachment.kind === 'text' ? (
+                          <Text numberOfLines={1} style={[styles.pendingAttachmentName, { color: colors.primaryText }]}>{attachment.name}</Text>
+                        ) : null}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${attachment.name}`}
+                          hitSlop={7}
+                          onPress={() => removePendingAttachment(index)}
+                          style={({ pressed }) => [
+                            styles.removeAttachmentButton,
+                            { backgroundColor: dark ? '#30333D' : '#E1E4EB' },
+                            pressed && styles.pressed,
+                          ]}>
+                          {icon('xmark', '×', colors.primaryText, 12)}
+                        </Pressable>
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : null}
+                <View style={styles.composerRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Attachments and tools"
+                    accessibilityState={{ expanded: attachmentMenuOpen }}
+                    onPress={() => {
+                      setAttachmentMenuPage('main');
+                      setChatError(null);
+                      if (attachmentMenuOpen) {
+                        setAttachmentMenuOpen(false);
+                        setAttachmentMenuPosition(null);
+                      } else {
+                        setAttachmentMenuPosition(null);
+                        setAttachmentMenuOpen(true);
+                      }
+                    }}
+                    style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
+                    {isPreparingAttachment ? <ActivityIndicator size="small" color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
+                  </Pressable>
+                  {voiceInput.isRecording ? (
+                    <View style={styles.recordingWave} accessibilityLabel="Listening">
+                      <DotWave
+                        level={normalizeMicLevel(voiceInput.metering)}
+                        mode="listen"
+                        color={colors.primaryText}
+                        columns={14}
+                        rows={3}
+                        dot={4.5}
+                        gap={3}
+                      />
+                      <Text style={[styles.recordingTime, { color: colors.secondaryText }]}>
+                        {formatRecordingDuration(voiceInput.durationMillis)}
+                      </Text>
+                    </View>
+                  ) : (
+                    <TextInput
+                      ref={inputRef}
+                      value={message}
+                      onChangeText={(text) => {
+                        setMessage(text);
+                        pip.typed(text.length);
+                      }}
+                      onFocus={() => setComposerFocused(true)}
+                      onBlur={() => setComposerFocused(false)}
+                      editable={!voiceInput.isRecording && !isTranscribing}
+                      placeholder={
+                        voiceInput.isRecording
+                          ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
+                          : isTranscribing
+                            ? 'Transcribing…'
+                            : !isOnline
+                              ? 'Offline — reconnect to send a message'
+                              : incognitoMode
+                                ? 'Temporary chat'
+                                : 'Message Jarvis'
+                      }
+                      placeholderTextColor={colors.tertiaryText}
+                      multiline
+                      // a web textarea is two rows tall unless told otherwise, which pushed the text above the buttons
+                      numberOfLines={Platform.OS === 'web' ? 1 : undefined}
+                      maxLength={4000}
+                      returnKeyType="send"
+                      blurOnSubmit
+                      onSubmitEditing={() => void sendMessage()}
+                    onKeyPress={(event) => {
+                      const key = event.nativeEvent as { key: string; shiftKey?: boolean };
+                      if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey) {
+                        event.preventDefault();
+                        void sendMessage();
+                      }
+                    }}
+                      accessibilityLabel={incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
+                      style={[styles.messageInput, { color: colors.primaryText }]}
+                    />
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={voiceInput.isRecording ? 'Stop dictation' : 'Dictate a message'}
+                    accessibilityState={{ disabled: isTranscribing || (!isOnline && !voiceInput.isRecording) }}
+                    disabled={isTranscribing || (!isOnline && !voiceInput.isRecording)}
+                    onPress={() => void toggleVoiceInput()}
+                    style={({ pressed }) => [
+                      styles.composerToolButton,
+                      voiceInput.isRecording && { backgroundColor: dark ? 'rgba(255,90,95,0.18)' : 'rgba(225,45,57,0.12)' },
+                      pressed && styles.pressed,
+                    ]}>
+                    {isTranscribing
+                      ? <ActivityIndicator size="small" color={colors.accent} />
+                      : voiceInput.isRecording
+                        ? icon('stop.fill', '■', dark ? '#FF6B70' : '#E12D39', 18)
+                        : icon('mic', '⌁', colors.secondaryText, 20)}
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
+                    accessibilityState={{ disabled: isSending || !isOnline || voiceInput.isRecording || isTranscribing }}
+                    disabled={isSending || !isOnline || voiceInput.isRecording || isTranscribing}
+                    onPress={() => (message.trim() || pendingAttachments.length > 0 ? void sendMessage() : openVoiceMode())}
+                    style={({ pressed }) => [
+                      styles.sendButton,
+                      { backgroundColor: isOnline ? colors.accent : colors.sendDisabled },
+                      pressed && styles.pressed,
+                      (isSending || !isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
+                    ]}>
+                    {message.trim() || pendingAttachments.length > 0
+                      ? icon('arrow.up', '↑', isOnline ? colors.buttonText : colors.sendDisabledIcon, 20)
+                      : icon('waveform', '▮', isOnline ? colors.buttonText : colors.sendDisabledIcon, 21)}
+                  </Pressable>
+                </View>
+              </View>
+            </Surface>
+          </View>
+  );
+
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background, experimental_backgroundImage: colors.glow }]}>
+    <View
+      style={[
+        styles.screen,
+        wide && styles.wideScreen,
+        { backgroundColor: colors.background, experimental_backgroundImage: colors.glow },
+      ]}>
+      <Head>
+        <title>{incognitoMode ? 'Temporary chat · Jarvis' : activeProject ? `${activeProject.name} · Jarvis` : 'Jarvis'}</title>
+      </Head>
+      {wide ? (
+        <View
+          accessibilityRole="menu"
+          style={[
+            styles.sidebar,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              paddingTop: insets.top + 18,
+              paddingBottom: Math.max(insets.bottom, 12) + 16,
+            },
+          ]}>
+          {menuContent}
+        </View>
+      ) : null}
       <KeyboardAvoidingView
         style={styles.screen}
         // "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts the composer
@@ -1002,6 +1403,7 @@ export default function HomeScreen() {
         keyboardVerticalOffset={0}>
         <View style={[styles.headerSafeArea, { paddingTop: insets.top }]}>
           <View style={styles.header}>
+            {wide ? null : (
             <Surface
               dark={dark}
               accent={colors.accent}
@@ -1028,9 +1430,16 @@ export default function HomeScreen() {
                 {icon('line.3.horizontal', '☰', colors.icon, 20)}
               </Pressable>
             </Surface>
-            <Text numberOfLines={1} style={[styles.headerTitle, { color: colors.primaryText }]}>
-              {incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
+            )}
+            <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
+              {wide
+                ? incognitoMode
+                  ? 'Temporary chat'
+                  : (hasConversation && chatHistory.conversations.find((item) => item.id === activeConversationId)?.title) ||
+                    (hasConversation ? 'Chat' : activeProject ? activeProject.name : 'New chat')
+                : incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
             </Text>
+            <View style={styles.headerActions}>
             <Surface
               dark={dark}
               accent={colors.accent}
@@ -1048,6 +1457,20 @@ export default function HomeScreen() {
                 {icon('eyeglasses', '◉', incognitoMode ? colors.buttonText : colors.icon, 20)}
               </Pressable>
             </Surface>
+            {wide ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="New chat"
+                onPress={() => chooseNavigation('New Chat')}
+                style={(state) => [
+                  styles.headerButton,
+                  isHovered(state) && { backgroundColor: colors.accentSoft },
+                  state.pressed && styles.pressed,
+                ]}>
+                {icon('square.and.pencil', '✎', colors.icon, 19)}
+              </Pressable>
+            ) : null}
+            </View>
           </View>
           {activeProject ? (
             <View style={styles.projectBannerRow}>
@@ -1093,15 +1516,19 @@ export default function HomeScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           {hasConversation ? (
-            <View style={styles.messageList}>
+            <View style={[styles.messageList, wide && styles.wideColumn]}>
               {activeMessages.map((turn, index) => {
                 const messageKey = `${incognitoMode ? 'incognito' : 'regular'}-${index}`;
                 if (turn.role === 'assistant') {
                   const replyKey = `${messageKey}-${turn.content}`;
                   const copied = copiedReplyKey === replyKey;
                   return (
-                    <View key={messageKey} style={[styles.messageRow, styles.assistantMessageRow]}>
-                      <View style={styles.assistantMessageGroup}>
+                    <View
+                      key={messageKey}
+                      onPointerEnter={() => setHoveredReply(index)}
+                      onPointerLeave={() => setHoveredReply((current) => (current === index ? null : current))}
+                      style={[styles.messageRow, styles.assistantMessageRow]}>
+                      <View style={[styles.assistantMessageGroup, wide && styles.wideColumn]}>
                         <View
                           style={[
                             styles.assistantReplyBubble,
@@ -1109,6 +1536,8 @@ export default function HomeScreen() {
                               backgroundColor: colors.surfaceElevated,
                               borderColor: dark ? 'rgba(255,255,255,0.075)' : 'rgba(32,43,76,0.07)',
                             },
+                            // on desktop replies sit on the page; only your messages get a bubble
+                            wide && styles.assistantReplyPlain,
                           ]}>
                           <AssistantMarkdown
                             content={turn.content}
@@ -1118,7 +1547,12 @@ export default function HomeScreen() {
                             border={colors.border}
                           />
                         </View>
-                        <View style={styles.assistantReplyActions}>
+                        <View
+                          style={[
+                            styles.assistantReplyActions,
+                            // on desktop the actions show when you point at a reply (always on the latest one)
+                            wide && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
+                          ]}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={copied ? 'Reply copied' : 'Copy reply'}
@@ -1249,7 +1683,7 @@ export default function HomeScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={label}
                         onPress={() => chooseQuickAction(prompt)}
-                        style={({ pressed }) => [styles.quickAction, { backgroundColor: colors.accentSoft }, pressed && styles.pressed]}>
+                        style={(state) => [styles.quickAction, isHovered(state) && { backgroundColor: colors.accentSoft }, { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
                         <View style={[styles.quickActionIcon, { backgroundColor: colors.surface }]}>
                           {icon(symbol, fallback, colors.primaryText, 17)}
                         </View>
@@ -1260,6 +1694,7 @@ export default function HomeScreen() {
                   </View>
                 )}
               </PipPeekCard>
+              {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}
             </View>
           )}
         </ScrollView>
@@ -1272,147 +1707,7 @@ export default function HomeScreen() {
               backgroundColor: colors.background,
             },
           ]}>
-          <View ref={composerAnchorRef} onLayout={measureAttachmentMenu} style={styles.composerAnchor}>
-            <Surface
-              dark={dark}
-              accent={colors.accent}
-              fallbackColor={colors.composer}
-              style={styles.composer}
-              interactive>
-              <View style={styles.composerContents}>
-                {pendingAttachments.length > 0 ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingAttachments}>
-                    {pendingAttachments.map((attachment, index) => (
-                      <View key={`${attachment.name}-${index}`} style={styles.pendingAttachmentChip}>
-                        {attachment.kind === 'image' ? (
-                          <Image source={{ uri: attachment.uri }} contentFit="cover" style={styles.pendingImageThumbnail} />
-                        ) : (
-                          <View style={[styles.pendingFileThumbnail, { backgroundColor: colors.accentSoft }]}>
-                            {icon('doc.text', '▤', colors.accentText, 19)}
-                          </View>
-                        )}
-                        {attachment.kind === 'text' ? (
-                          <Text numberOfLines={1} style={[styles.pendingAttachmentName, { color: colors.primaryText }]}>{attachment.name}</Text>
-                        ) : null}
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove ${attachment.name}`}
-                          hitSlop={7}
-                          onPress={() => removePendingAttachment(index)}
-                          style={({ pressed }) => [
-                            styles.removeAttachmentButton,
-                            { backgroundColor: dark ? '#30333D' : '#E1E4EB' },
-                            pressed && styles.pressed,
-                          ]}>
-                          {icon('xmark', '×', colors.primaryText, 12)}
-                        </Pressable>
-                      </View>
-                    ))}
-                  </ScrollView>
-                ) : null}
-                <View style={styles.composerRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Attachments and tools"
-                    accessibilityState={{ expanded: attachmentMenuOpen }}
-                    onPress={() => {
-                      setAttachmentMenuPage('main');
-                      setChatError(null);
-                      if (attachmentMenuOpen) {
-                        setAttachmentMenuOpen(false);
-                        setAttachmentMenuPosition(null);
-                      } else {
-                        setAttachmentMenuPosition(null);
-                        setAttachmentMenuOpen(true);
-                      }
-                    }}
-                    style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
-                    {isPreparingAttachment ? <ActivityIndicator size="small" color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
-                  </Pressable>
-                  {voiceInput.isRecording ? (
-                    <View style={styles.recordingWave} accessibilityLabel="Listening">
-                      <DotWave
-                        level={normalizeMicLevel(voiceInput.metering)}
-                        mode="listen"
-                        color={colors.primaryText}
-                        columns={14}
-                        rows={3}
-                        dot={4.5}
-                        gap={3}
-                      />
-                      <Text style={[styles.recordingTime, { color: colors.secondaryText }]}>
-                        {formatRecordingDuration(voiceInput.durationMillis)}
-                      </Text>
-                    </View>
-                  ) : (
-                    <TextInput
-                      ref={inputRef}
-                      value={message}
-                      onChangeText={(text) => {
-                        setMessage(text);
-                        pip.typed(text.length);
-                      }}
-                      onFocus={() => setComposerFocused(true)}
-                      onBlur={() => setComposerFocused(false)}
-                      editable={!voiceInput.isRecording && !isTranscribing}
-                      placeholder={
-                        voiceInput.isRecording
-                          ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
-                          : isTranscribing
-                            ? 'Transcribing…'
-                            : !isOnline
-                              ? 'Offline — reconnect to send a message'
-                              : incognitoMode
-                                ? 'Temporary chat'
-                                : 'Message Jarvis'
-                      }
-                      placeholderTextColor={colors.tertiaryText}
-                      multiline
-                      maxLength={4000}
-                      returnKeyType="send"
-                      blurOnSubmit
-                      onSubmitEditing={() => void sendMessage()}
-                      accessibilityLabel={incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
-                      style={[styles.messageInput, { color: colors.primaryText }]}
-                    />
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={voiceInput.isRecording ? 'Stop dictation' : 'Dictate a message'}
-                    accessibilityState={{ disabled: isTranscribing || (!isOnline && !voiceInput.isRecording) }}
-                    disabled={isTranscribing || (!isOnline && !voiceInput.isRecording)}
-                    onPress={() => void toggleVoiceInput()}
-                    style={({ pressed }) => [
-                      styles.composerToolButton,
-                      voiceInput.isRecording && { backgroundColor: dark ? 'rgba(255,90,95,0.18)' : 'rgba(225,45,57,0.12)' },
-                      pressed && styles.pressed,
-                    ]}>
-                    {isTranscribing
-                      ? <ActivityIndicator size="small" color={colors.accent} />
-                      : voiceInput.isRecording
-                        ? icon('stop.fill', '■', dark ? '#FF6B70' : '#E12D39', 18)
-                        : icon('mic', '⌁', colors.secondaryText, 20)}
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
-                    accessibilityState={{ disabled: isSending || !isOnline || voiceInput.isRecording || isTranscribing }}
-                    disabled={isSending || !isOnline || voiceInput.isRecording || isTranscribing}
-                    onPress={() => (message.trim() || pendingAttachments.length > 0 ? void sendMessage() : openVoiceMode())}
-                    style={({ pressed }) => [
-                      styles.sendButton,
-                      { backgroundColor: isOnline ? colors.accent : colors.sendDisabled },
-                      pressed && styles.pressed,
-                      (isSending || !isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
-                    ]}>
-                    {message.trim() || pendingAttachments.length > 0
-                      ? icon('arrow.up', '↑', isOnline ? colors.buttonText : colors.sendDisabledIcon, 20)
-                      : icon('waveform', '▮', isOnline ? colors.buttonText : colors.sendDisabledIcon, 21)}
-                  </Pressable>
-                </View>
-              </View>
-            </Surface>
-          </View>
+          {centerComposer ? null : composerBox}
           {chatError && !hasConversation ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
           <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>
             Jarvis is AI and can make mistakes. Verify responses.
@@ -1458,7 +1753,7 @@ export default function HomeScreen() {
         />
       ) : null}
 
-      {drawerOpen ? (
+      {drawerOpen && !wide ? (
         <View style={[StyleSheet.absoluteFill, styles.drawerOverlay]} pointerEvents="box-none">
           <Pressable
             accessibilityRole="button"
@@ -1487,155 +1782,7 @@ export default function HomeScreen() {
                 ],
               },
             ]}>
-            <View style={styles.drawerHeader}>
-              <View style={styles.drawerBrand}>
-                <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>Jarvis</Text>
-              </View>
-            </View>
-
-            <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>WORKSPACE</Text>
-            <View style={styles.primaryNavigation}>
-              {navRow('New Chat', 'plus', '+', true)}
-              {navRow('Chat History', 'clock.arrow.circlepath', '◴', showAllChats)}
-              {navRow('Projects', 'folder', '▱', showProjects)}
-              {navRow('Library', 'books.vertical', '▤')}
-            </View>
-
-            {showProjects ? (
-              <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
-                <View style={styles.recentHeader}>
-                  <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
-                    {`PROJECTS · ${projectStore.projects.length}`}
-                  </Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="New project" hitSlop={8} onPress={() => openProjectEditor()}>
-                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>+ NEW</Text>
-                  </Pressable>
-                </View>
-                {projectStore.projects.length === 0 ? (
-                  <View style={styles.emptyHistory}>
-                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
-                      {icon('folder', '▱', colors.tertiaryText, 18)}
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>No projects yet</Text>
-                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
-                      Group related chats and give Jarvis instructions for them.
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => openProjectEditor()}
-                      style={({ pressed }) => [styles.newProjectButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
-                      <Text style={styles.newProjectButtonText}>Create project</Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <ScrollView style={styles.conversationScroll} contentContainerStyle={styles.recentConversationList}>
-                    {projectStore.projects.map((project) => {
-                      const isActive = project.id === activeProjectId;
-                      const chatCount = chatHistory.conversations.filter((conversation) => conversation.projectId === project.id).length;
-                      return (
-                        <View key={project.id} style={[styles.projectRow, isActive && { backgroundColor: colors.accentSoft }]}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Open project ${project.name}`}
-                            accessibilityState={{ selected: isActive }}
-                            onPress={() => enterProject(project.id)}
-                            style={({ pressed }) => [styles.projectRowMain, pressed && styles.pressed]}>
-                            <View style={styles.navigationIcon}>
-                              {icon('folder', '▱', isActive ? colors.accentText : colors.secondaryText, 17)}
-                            </View>
-                            <View style={styles.projectRowCopy}>
-                              <Text numberOfLines={1} style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
-                                {project.name}
-                              </Text>
-                              <Text style={[styles.projectRowMeta, { color: colors.tertiaryText }]}>
-                                {chatCount === 1 ? '1 chat' : `${chatCount} chats`}
-                              </Text>
-                            </View>
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Edit project ${project.name}`}
-                            hitSlop={8}
-                            onPress={() => openProjectEditor(project)}
-                            style={({ pressed }) => [styles.projectEditButton, pressed && styles.pressed]}>
-                            {icon('pencil', '✎', colors.tertiaryText, 15)}
-                          </Pressable>
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-              </View>
-            ) : (
-            <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
-              <View style={styles.recentHeader}>
-                <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
-                  {showAllChats
-                    ? `${activeProject ? 'PROJECT CHATS' : 'ALL CHATS'} · ${visibleConversations.length}`
-                    : activeProject ? 'IN THIS PROJECT' : 'RECENT'}
-                </Text>
-                {!showAllChats && visibleConversations.length > 5 ? (
-                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats(true)}>
-                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>SEE ALL</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-                {visibleConversations.length === 0 ? (
-                  <View style={styles.emptyHistory}>
-                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
-                      {icon('bubble.left', '◌', colors.tertiaryText, 18)}
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>No conversations yet</Text>
-                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
-                      Your recent chats will appear here.
-                    </Text>
-                  </View>
-                ) : (
-                  <ScrollView
-                    style={styles.conversationScroll}
-                    contentContainerStyle={styles.recentConversationList}
-                    showsVerticalScrollIndicator={showAllChats}>
-                    {(showAllChats ? visibleConversations : visibleConversations.slice(0, 5)).map((conversation) => {
-                      const isActive = !incognitoMode && conversation.id === activeConversationId;
-                      return (
-                        <Pressable
-                          key={conversation.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open conversation ${conversation.title}`}
-                          accessibilityState={{ selected: isActive }}
-                          onPress={() => openConversation(conversation)}
-                          style={({ pressed }) => [
-                            styles.recentConversationItem,
-                            isActive && { backgroundColor: colors.accentSoft },
-                            pressed && styles.pressed,
-                          ]}>
-                          <View style={styles.navigationIcon}>
-                            {icon('bubble.left', '◌', isActive ? colors.accentText : colors.secondaryText, 17)}
-                          </View>
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
-                            {conversation.title}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-            </View>
-            )}
-
-            <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => chooseNavigation('Settings')}
-                style={({ pressed }) => [styles.navigationItem, pressed && styles.pressed]}>
-                <View style={styles.navigationIcon}>
-                  {icon('gearshape', '⚙', colors.icon, 19)}
-                </View>
-                <Text style={[styles.navigationLabel, { color: colors.primaryText }]}>Settings</Text>
-              </Pressable>
-            </View>
+            {menuContent}
           </Animated.View>
         </View>
       ) : null}
@@ -1723,19 +1870,24 @@ const styles = StyleSheet.create({
   pendingFileThumbnail: { width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   pendingAttachmentName: { fontFamily: FONT.regular, maxWidth: 105, fontSize: 12, lineHeight: 16, paddingRight: 12 },
   removeAttachmentButton: { position: 'absolute', top: -5, right: -5, width: 21, height: 21, borderRadius: 11, alignItems: 'center', justifyContent: 'center', zIndex: 3 },
-  composerRow: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  // every item is 46 tall and pinned to the bottom, so one line of text sits level with the + and send buttons
+  // and a growing message keeps the buttons on its last line
+  composerRow: { width: '100%', minHeight: 46, flexDirection: 'row', alignItems: 'flex-end', gap: 5 },
   messageInput: {
     flex: 1,
     minWidth: 0,
-    minHeight: 44,
-    maxHeight: 92,
+    minHeight: 46,
+    maxHeight: 112,
+    fontFamily: FONT.regular,
     fontSize: 16,
-    lineHeight: 23,
+    lineHeight: 20,
     paddingHorizontal: 3,
-    paddingVertical: 9,
-    textAlignVertical: 'center',
+    paddingTop: 13,
+    paddingBottom: 13,
+    textAlignVertical: 'top',
+    includeFontPadding: false,
   },
-  composerToolButton: { width: 40, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  composerToolButton: { width: 40, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   sendButton: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   disabledButton: { opacity: 0.7 },
   disclaimer: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 16, textAlign: 'center' },
@@ -1774,9 +1926,21 @@ const styles = StyleSheet.create({
   emptyDescription: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4 },
   drawerUtilities: { width: '100%', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   pressed: { opacity: 0.68 },
-  recordingWave: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
+  wideScreen: { flexDirection: 'row' },
+  sidebar: { width: 300, borderRightWidth: 1, paddingHorizontal: 14 },
+  recordingWave: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
   recordingTime: { fontFamily: FONT.mono, fontSize: 13 },
   headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
+  headerTitleWide: { flex: 1, fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  wideColumn: { maxWidth: 760 },
+  assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
+  hiddenActions: { opacity: 0 },
+  centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
+  chatSearch: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 21, borderWidth: 1, paddingHorizontal: 14, marginBottom: 18 },
+  chatSearchInput: { flex: 1, minWidth: 0, height: 40, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },
+  historyGroup: { gap: 2, marginBottom: 10 },
+  historyGroupLabel: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14, marginLeft: 12, marginTop: 4, marginBottom: 4 },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
   heroCard: { padding: 26 },
   heroCaption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },

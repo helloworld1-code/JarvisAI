@@ -149,3 +149,8 @@ export function useAppearancePreferences() {
   }
   return value;
 }
+
+/** The saved theme choice, or "system" outside the provider (e.g. the root layout itself) */
+export function useThemePreference(): ThemePreference {
+  return useContext(AppearancePreferencesContext)?.theme ?? 'system';
+}

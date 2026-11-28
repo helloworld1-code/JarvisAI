@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
+import Head from 'expo-router/head';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -139,6 +140,9 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
+      <Head>
+        <title>Edit profile · Jarvis</title>
+      </Head>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
