@@ -3,6 +3,7 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { AuthLink, AuthMessage, AuthShell, PasswordField, PrimaryButton } from '@/components/auth/auth-ui';
+import { passwordHint, passwordOk } from '@/lib/password-rules';
 import { usePip } from '@/components/pip/use-pip';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
@@ -15,7 +16,8 @@ export default function ResetPasswordScreen() {
   const [error, setError] = useState('');
   const [mismatch, setMismatch] = useState(false);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const ready = password.length >= 8 && password === confirm;
+  const ready = passwordOk(password) && password === confirm;
+  const needs = password.length > 0 ? passwordHint(password) : '';
 
   const fail = (message: string) => {
     setError(message);
@@ -26,7 +28,7 @@ export default function ResetPasswordScreen() {
     if (loading || done) return;
     setError('');
     if (!isSupabaseConfigured) return fail('Add your Supabase URL and publishable key to the local .env file first.');
-    if (password.length < 8) return fail('Use a password with at least 8 characters.');
+    if (!passwordOk(password)) return fail(`Your password needs more. ${passwordHint(password)}`);
     if (password !== confirm) {
       setMismatch(true);
       return fail('Your passwords do not match.');
@@ -58,7 +60,7 @@ export default function ResetPasswordScreen() {
           setPassword(text);
           setMismatch(false);
         }}
-        placeholder="8+ characters"
+        placeholder="8+ characters, Aa and 1"
         autoCapitalize="none"
         autoComplete="new-password"
         textContentType="newPassword"
@@ -83,6 +85,7 @@ export default function ResetPasswordScreen() {
         onSubmitEditing={() => void submit()}
       />
       {done ? <AuthMessage success>Password updated. Sign in with your new password.</AuthMessage> : null}
+      {needs && !error && !done ? <AuthMessage>{needs}</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton
         title="Update password"

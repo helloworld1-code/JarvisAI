@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { CaptchaCancelled, useCaptcha } from '@/components/auth/captcha';
 import { AuthLink, AuthMessage, AuthShell, Field, PrimaryButton } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
 import { getAuthRedirectUrl } from '@/lib/auth-redirect';
@@ -14,6 +15,7 @@ export default function ForgotPasswordScreen() {
   const pip = usePip();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const { captcha, getToken } = useCaptcha();
   const [error, setError] = useState('');
   const [sentTo, setSentTo] = useState('');
   const [wait, setWait] = useState(0);
@@ -42,14 +44,19 @@ export default function ForgotPasswordScreen() {
     setLoading(true);
     pip.setStatus('loading');
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: getAuthRedirectUrl() });
+      // hCaptcha (Supabase Attack Protection); usually invisible
+      const captchaToken = await getToken();
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: getAuthRedirectUrl(),
+        captchaToken,
+      });
       if (resetError) throw resetError;
       setSentTo(email.trim());
       setWait(RESEND_AFTER);
       pip.setStatus('success');
     } catch (cause) {
       pip.setStatus('idle');
-      pip.error();
+      if (!(cause instanceof CaptchaCancelled)) pip.error();
       setError(cause instanceof Error ? cause.message : 'Unable to send a password-reset link.');
     } finally {
       setLoading(false);
@@ -80,6 +87,7 @@ export default function ForgotPasswordScreen() {
           </AuthLink>
           <AuthLink onPress={() => router.replace('/login')}>Back to sign in</AuthLink>
         </View>
+        {captcha}
       </AuthShell>
     );
   }
@@ -107,6 +115,7 @@ export default function ForgotPasswordScreen() {
       <View style={[styles.links, styles.center]}>
         <AuthLink onPress={() => router.replace('/login')}>Back to sign in</AuthLink>
       </View>
+      {captcha}
     </AuthShell>
   );
 }

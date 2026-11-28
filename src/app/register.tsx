@@ -11,9 +11,11 @@ import {
   PasswordField,
   PrimaryButton,
 } from "@/components/auth/auth-ui";
+import { CaptchaCancelled, useCaptcha } from "@/components/auth/captcha";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
 import { usePip } from "@/components/pip/use-pip";
 import { getAuthRedirectUrl } from "@/lib/auth-redirect";
+import { passwordHint, passwordOk } from "@/lib/password-rules";
 import { isSupabaseConfigured, supabase, supabaseSignupClient } from "@/lib/supabase";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,10 +31,12 @@ export default function RegisterScreen() {
   const [mismatch, setMismatch] = useState(false);
   // the agreement opens after the form checks out; nothing is created until you agree
   const [agreementOpen, setAgreementOpen] = useState(false);
+  const { captcha, getToken } = useCaptcha();
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const ready = EMAIL_OK.test(email.trim()) && password.length >= 8 && password === confirm;
-  const tooShort = password.length > 0 && password.length < 8;
+  const ready = EMAIL_OK.test(email.trim()) && passwordOk(password) && password === confirm;
+  // what the password still needs (8+ characters, a lowercase and uppercase letter, a number), shown while typing
+  const needs = password.length > 0 ? passwordHint(password) : "";
 
   const fail = (message: string) => {
     setError(message);
@@ -45,7 +49,7 @@ export default function RegisterScreen() {
     setError("");
     if (!isSupabaseConfigured) return fail("Add your Supabase URL and publishable key to the local .env file first.");
     if (!EMAIL_OK.test(email.trim())) return fail("Enter a full email address, like you@example.com.");
-    if (password.length < 8) return fail("Use a password with at least 8 characters.");
+    if (!passwordOk(password)) return fail(`Your password needs more. ${passwordHint(password)}`);
     if (password !== confirm) {
       setMismatch(true);
       return fail("Your passwords do not match.");
@@ -70,10 +74,14 @@ export default function RegisterScreen() {
       } catch {
         // Local web dev has no public callback; Supabase falls back to its Site URL.
       }
+      // close the agreement first so the security check (hCaptcha, usually invisible) can show if it needs to
+      setAgreementOpen(false);
+      const captchaToken = await getToken();
       const { data, error: signUpError } = await supabaseSignupClient.auth.signUp({
         email: email.trim(),
         password,
         options: {
+          captchaToken,
           ...(emailRedirectTo ? { emailRedirectTo } : {}),
           data: { agreement_version: AGREEMENT_VERSION, agreed_at: new Date().toISOString() },
         },
@@ -100,6 +108,10 @@ export default function RegisterScreen() {
     } catch (e) {
       setAgreementOpen(false);
       pip.setStatus("idle");
+      if (e instanceof CaptchaCancelled) {
+        setError(e.message);
+        return;
+      }
       fail(e instanceof Error ? e.message : "Unable to create your account.");
     } finally {
       setLoading(false);
@@ -129,7 +141,7 @@ export default function RegisterScreen() {
           setPassword(text);
           setMismatch(false);
         }}
-        placeholder="8+ characters"
+        placeholder="8+ characters, Aa and 1"
         autoCapitalize="none"
         autoComplete="new-password"
         textContentType="newPassword"
@@ -159,7 +171,7 @@ export default function RegisterScreen() {
         returnKeyType="go"
         onSubmitEditing={submit}
       />
-      {tooShort && !error ? <AuthMessage>{8 - password.length} more characters to go.</AuthMessage> : null}
+      {needs && !error ? <AuthMessage>{needs}</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton
         title="Create account"
@@ -172,6 +184,7 @@ export default function RegisterScreen() {
         <AuthText>Already have an account?</AuthText>
         <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
+      {captcha}
       <AgreementSheet
         visible={agreementOpen}
         busy={loading}
