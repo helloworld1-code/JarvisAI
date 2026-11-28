@@ -105,7 +105,7 @@ export function PipBody({ pip, scale, style, onPoke }: FigureProps) {
   return (
     <Pressable
       accessibilityRole="image"
-      accessibilityLabel="Pip, the Jarvis robot"
+      accessibilityLabel="Jarvis the robot"
       onPress={onPoke}
       style={StyleSheet.flatten([canvasSize(scale), style])}>
       <Canvas style={canvasSize(scale)}>

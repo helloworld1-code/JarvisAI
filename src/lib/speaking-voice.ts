@@ -23,6 +23,39 @@ const STORAGE_KEY = '@jarvis/speaking-voice';
 const DEFAULT: SpeakingVoice = { accent: null, voiceId: null, tone: 'balanced' };
 export const PREVIEW_LINE = 'Hi, I’m Jarvis. This is how I’ll sound when we talk.';
 
+/**
+ * Languages besides English. Picking one makes Jarvis answer in it in voice mode, so the voice reads words it knows.
+ * They are always offered; a phone without a voice for one uses its default voice until one is installed.
+ */
+export const OTHER_LANGUAGES: { code: string; name: string; replyIn: string; preview: string }[] = [
+  { code: 'zh-CN', name: 'Chinese', replyIn: 'Mandarin Chinese, written in Simplified Chinese', preview: '你好，我是 Jarvis。我们聊天的时候，我就是这个声音。' },
+  { code: 'zh-TW', name: 'Chinese (Taiwan)', replyIn: 'Mandarin Chinese, written in Traditional Chinese', preview: '你好，我是 Jarvis。我們聊天的時候，我就是這個聲音。' },
+  { code: 'zh-HK', name: 'Cantonese', replyIn: 'Cantonese, written in Traditional Chinese', preview: '你好，我係 Jarvis。我哋傾偈嘅時候，我就係呢個聲。' },
+  { code: 'ja-JP', name: 'Japanese', replyIn: 'Japanese', preview: 'こんにちは、Jarvisです。お話しするときは、この声でお答えします。' },
+  { code: 'ko-KR', name: 'Korean', replyIn: 'Korean', preview: '안녕하세요, 저는 Jarvis예요. 대화할 때 이 목소리로 말할게요.' },
+  { code: 'fil-PH', name: 'Tagalog', replyIn: 'Tagalog (Filipino)', preview: 'Kumusta, ako si Jarvis. Ganito ang boses ko kapag nag-uusap tayo.' },
+];
+
+/** The device's language tag for a voice, matched to the languages above ("tl" and "ja" → "fil-PH" and "ja-JP") */
+function languageOf(raw: string): string | null {
+  const tag = normalizeLanguage(raw);
+  const [lang] = tag.split('-');
+  if (lang === 'en') return tag;
+  if (lang === 'tl' || lang === 'fil') return 'fil-PH';
+  if (lang === 'ja') return 'ja-JP';
+  if (lang === 'ko') return 'ko-KR';
+  return OTHER_LANGUAGES.some((language) => language.code === tag) ? tag : null;
+}
+
+function otherLanguage(accent: string | null) {
+  return OTHER_LANGUAGES.find((language) => language.code === accent);
+}
+
+/** The language voice mode should answer in, when it isn't English */
+export function replyLanguage(): string | undefined {
+  return otherLanguage(current.accent)?.replyIn;
+}
+
 const ACCENT_NAMES: Record<string, string> = {
   US: 'American',
   GB: 'British',
@@ -46,6 +79,8 @@ function normalizeLanguage(language: string) {
 
 export function accentName(accent: string | null) {
   if (!accent) return 'Phone default';
+  const language = otherLanguage(accent);
+  if (language) return language.name;
   const region = accent.split('-')[1];
   return (region && ACCENT_NAMES[region]) || accent;
 }
@@ -96,7 +131,7 @@ export function useSpeakingVoice() {
 
 // --- the voices on this device -----------------------------------------------------------------------------------
 
-/** English voices on this device, best first, without iPhone's novelty voices (Bells, Zarvox…) */
+/** English, Chinese, Japanese, Korean and Tagalog voices on this device, best first, without iPhone's novelty voices (Bells, Zarvox…) */
 export async function listVoices(): Promise<VoiceOption[]> {
   let voices: Speech.Voice[] = [];
   try {
@@ -104,7 +139,7 @@ export async function listVoices(): Promise<VoiceOption[]> {
   } catch {
     return [];
   }
-  let english = voices.filter((voice) => normalizeLanguage(voice.language).startsWith('en'));
+  let english = voices.filter((voice) => languageOf(voice.language) !== null);
   if (Platform.OS === 'ios') {
     english = english.filter(
       (voice) => !voice.identifier.includes('speech.synthesis.voice') && !voice.identifier.includes('eloquence'),
@@ -122,7 +157,7 @@ export async function listVoices(): Promise<VoiceOption[]> {
   for (const voice of english) {
     if (seen.has(voice.identifier)) continue;
     seen.add(voice.identifier);
-    const accent = normalizeLanguage(voice.language);
+    const accent = languageOf(voice.language) ?? normalizeLanguage(voice.language);
     const premium = voice.identifier.includes('premium');
     const enhanced = premium || voice.quality === Speech.VoiceQuality.Enhanced;
     let label = voice.name;
@@ -158,5 +193,6 @@ export function speakAsJarvis(text: string, callbacks: Pick<Speech.SpeechOptions
 }
 
 export function previewVoice() {
-  void Speech.stop().then(() => speakAsJarvis(PREVIEW_LINE));
+  const line = otherLanguage(current.accent)?.preview ?? PREVIEW_LINE;
+  void Speech.stop().then(() => speakAsJarvis(line));
 }

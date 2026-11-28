@@ -111,7 +111,7 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
               {[
                 ['Chats, projects and saved replies', 'Saved to your account and on every device you sign in on.'],
                 ['Talk, don\u2019t type', 'Hands-free voice mode reads replies out loud.'],
-                ['Meet Pip', 'He reads along as you type \u2014 and never peeks at your password.'],
+                ['Meet Jarvis', 'He reads along as you type \u2014 and never peeks at your password.'],
               ].map(([heading, body]) => (
                 <View key={heading} style={styles.welcomeRow}>
                   <View style={[styles.welcomeDot, { backgroundColor: c.ink }]} />

@@ -4,6 +4,7 @@ import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  OTHER_LANGUAGES,
   TONES,
   accentName,
   listVoices,
@@ -17,7 +18,7 @@ import { FONT, usePipColors } from '@/theme/pip';
 
 const MORE_VOICES =
   Platform.OS === 'ios'
-    ? 'More voices: iPhone Settings → Accessibility → Spoken Content → Voices → English. Enhanced and Premium voices sound the most natural.'
+    ? 'More voices: iPhone Settings → Accessibility → Spoken Content → Voices, then pick a language. Enhanced and Premium voices sound the most natural.'
     : Platform.OS === 'android'
       ? 'More voices: phone Settings → Accessibility → Text-to-speech → Preferred engine settings → Install voice data.'
       : 'Voices come from your browser and computer.';
@@ -42,7 +43,7 @@ export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClo
   }, [visible]);
 
   const accents = useMemo(() => {
-    const unique = [...new Set((voices ?? []).map((voice) => voice.accent))];
+    const unique = [...new Set((voices ?? []).map((voice) => voice.accent).filter((accent) => accent.startsWith('en')))];
     // the most familiar accents first, then the rest by name
     const order = ['en-US', 'en-GB', 'en-AU', 'en-IN', 'en-IE', 'en-ZA'];
     return unique.sort((a, b) => {
@@ -53,6 +54,10 @@ export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClo
     });
   }, [voices]);
   const accentVoices = (voices ?? []).filter((voice) => voice.accent === choice.accent);
+  const pickAccent = (accent: string) => {
+    const first = (voices ?? []).find((voice) => voice.accent === accent);
+    choose({ ...choice, accent, voiceId: first?.id ?? null });
+  };
 
   const choose = (next: SpeakingVoice) => {
     setSpeakingVoice(next);
@@ -93,24 +98,33 @@ export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClo
           </View>
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-            <Text style={[styles.caption, { color: c.muted }]}>Accent</Text>
+            <Text style={[styles.caption, { color: c.muted }]}>English accent</Text>
             {voices === null ? (
               <ActivityIndicator color={c.ink} style={styles.loading} />
             ) : (
               <View style={styles.wrap}>
                 {chip('default', 'Phone default', choice.accent === null, () => choose({ ...choice, accent: null, voiceId: null }))}
-                {accents.map((accent) =>
-                  chip(accent, accentName(accent), choice.accent === accent, () => {
-                    const first = voices.find((voice) => voice.accent === accent);
-                    choose({ ...choice, accent, voiceId: first?.id ?? null });
-                  }),
-                )}
+                {accents.map((accent) => chip(accent, accentName(accent), choice.accent === accent, () => pickAccent(accent)))}
               </View>
             )}
+
+            <Text style={[styles.caption, { color: c.muted }]}>Other languages</Text>
+            <Text style={[styles.note, { color: c.muted }]}>In voice mode, Jarvis answers in the language you pick.</Text>
+            <View style={styles.wrap}>
+              {OTHER_LANGUAGES.map((language) =>
+                chip(language.code, language.name, choice.accent === language.code, () => pickAccent(language.code)),
+              )}
+            </View>
+            {choice.accent && !choice.accent.startsWith('en') && voices !== null && accentVoices.length === 0 ? (
+              <Text style={[styles.note, { color: c.error }]}>
+                {`This phone has no ${accentName(choice.accent)} voice yet, so the preview may sound wrong. Add one with the steps at the bottom.`}
+              </Text>
+            ) : null}
 
             {choice.accent && accentVoices.length > 0 ? (
               <>
                 <Text style={[styles.caption, { color: c.muted }]}>{`${accentName(choice.accent)} voices`}</Text>
+
                 <View style={styles.wrap}>
                   {accentVoices.map((voice) =>
                     chip(voice.id, voice.label, choice.voiceId === voice.id, () => choose({ ...choice, voiceId: voice.id }), voice.detail),

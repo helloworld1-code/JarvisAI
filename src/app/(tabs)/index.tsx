@@ -31,6 +31,7 @@ import Head from 'expo-router/head';
 
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
+import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
 import { Surface } from '@/components/pip-surface';
 import { DotWave } from '@/components/voice/dot-wave';
@@ -852,7 +853,12 @@ export default function HomeScreen() {
 
     try {
       const reply = await requestJarvisReply(messagesForRequest, {
-        instructions: mode ? undefined : activeProject?.instructions,
+        instructions: [
+          mode ? undefined : activeProject?.instructions,
+          fromVoice && replyLanguage() ? `Reply only in ${replyLanguage()}, whatever language the user speaks.` : undefined,
+        ]
+          .filter(Boolean)
+          .join('\n\n') || undefined,
       });
       const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply }];
       // Keep the reply in history even if you switched chats while it was loading.
