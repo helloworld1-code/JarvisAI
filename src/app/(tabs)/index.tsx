@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Head from 'expo-router/head';
 
+import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
@@ -1536,6 +1537,8 @@ export default function HomeScreen() {
         wide && styles.wideScreen,
         { backgroundColor: colors.background, experimental_backgroundImage: colors.glow },
       ]}>
+      {/* dot-grid paper behind the chat (the sidebar covers it with its own colour) */}
+      <DotGrid />
       <Head>
         <title>{incognitoMode ? 'Temporary chat · JarvisAI' : activeProject ? `${activeProject.name} · JarvisAI` : 'JarvisAI'}</title>
       </Head>

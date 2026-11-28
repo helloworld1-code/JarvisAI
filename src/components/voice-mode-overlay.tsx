@@ -3,6 +3,7 @@ import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } f
 import * as Speech from 'expo-speech';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DotGrid } from '@/components/dot-grid';
 import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
 import { DotWave } from '@/components/voice/dot-wave';
@@ -264,6 +265,7 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
     <View
       accessibilityViewIsModal
       style={[StyleSheet.absoluteFill, styles.overlay, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
+      <DotGrid />
       <View style={[styles.topBar, { paddingTop: insets.top + 14 }]}>
         <Text style={[styles.wordmark, { color: c.ink }]}>{temporary ? 'Temporary voice chat' : 'Voice mode'}</Text>
         <Pressable

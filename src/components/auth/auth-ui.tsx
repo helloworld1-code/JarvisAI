@@ -38,6 +38,7 @@ import Animated, {
 import Head from 'expo-router/head';
 import { SymbolView } from 'expo-symbols';
 
+import { DotGrid } from '@/components/dot-grid';
 import { BOX, CARD_EDGE } from '@/components/pip/geometry';
 import { usePip, type PipController } from '@/components/pip/use-pip';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
@@ -98,6 +99,7 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
       <KeyboardAvoidingView
         style={[styles.page, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}
         behavior="padding">
+        <DotGrid />
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={styles.scroll}

@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { Surface as GlassSurface } from '@/components/pip-surface';
 import { FONT, usePipColors, useStableColorScheme } from '@/theme/pip';
@@ -97,6 +98,7 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background, experimental_backgroundImage: pc.glow }]}>
+      <DotGrid />
       <Head>
         <title>Library · JarvisAI</title>
       </Head>

@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { BirthdatePickerSheet, CountryPickerSheet, formatBirthdate } from '@/components/profile/pickers';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
@@ -140,6 +141,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
+      <DotGrid />
       <Head>
         <title>Edit profile · JarvisAI</title>
       </Head>
