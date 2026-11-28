@@ -7,6 +7,7 @@ import { useThemePreference } from '@/context/appearance-preferences';
  * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
  * dark version (Pip stays white in both).
  */
+// muted and faint text pass 4.5:1 (WCAG AA) on the page, card and field colours of their theme
 export const PALETTE = {
   light: {
     page: '#E6E4DF',
@@ -14,9 +15,9 @@ export const PALETTE = {
     card: '#FBFAF8',
     rim: 'rgba(0,0,0,0.06)',
     ink: '#151515',
-    muted: '#8A877F',
-    faint: '#A9A69F',
-    placeholder: '#9A978F',
+    muted: '#5A5752',
+    faint: '#68645D',
+    placeholder: '#68645D',
     field: '#F1EFEB',
     fieldRim: 'rgba(0,0,0,0.08)',
     fieldFocus: '#FFFFFF',
@@ -37,9 +38,9 @@ export const PALETTE = {
     card: '#17171A',
     rim: 'rgba(255,255,255,0.08)',
     ink: '#F3F2EF',
-    muted: '#8E8B84',
-    faint: '#6A6862',
-    placeholder: '#6F6C66',
+    muted: '#A2A09A',
+    faint: '#8B8982',
+    placeholder: '#8B8982',
     field: '#202024',
     fieldRim: 'rgba(255,255,255,0.08)',
     fieldFocus: '#0F0F11',

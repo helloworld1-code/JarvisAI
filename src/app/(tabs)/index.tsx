@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -58,6 +58,19 @@ import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
 /** React Native Web reports hover to Pressable styles; React Native's types leave it out */
+// true only on the web with a mouse or trackpad (CSS "hover: hover"); touch screens such as iPad can't hover
+const hoverQuery = () =>
+  Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)')
+    : null;
+const subscribeHover = (onChange: () => void) => {
+  const query = hoverQuery();
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+};
+const getCanHover = () => hoverQuery()?.matches ?? false;
+const getServerCanHover = () => false;
+
 const isHovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
 type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
@@ -226,6 +239,7 @@ export default function HomeScreen() {
     ? visibleConversations.filter((conversation) => conversation.title.toLowerCase().includes(searchQuery))
     : visibleConversations;
   const lastReplyIndex = activeMessages.map((turn) => turn.role).lastIndexOf('assistant');
+  const canHover = useSyncExternalStore(subscribeHover, getCanHover, getServerCanHover);
   // Pip only animates while he is on screen: the empty home, not a conversation, voice mode or the open menu
   const pip = usePip({ active: !hasConversation && !voiceModeOpen && !drawerOpen });
 
@@ -1301,7 +1315,7 @@ export default function HomeScreen() {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Remove ${attachment.name}`}
-                          hitSlop={7}
+                          hitSlop={12}
                           onPress={() => removePendingAttachment(index)}
                           style={({ pressed }) => [
                             styles.removeAttachmentButton,
@@ -1607,13 +1621,14 @@ export default function HomeScreen() {
                         <View
                           style={[
                             styles.assistantReplyActions,
-                            // on desktop the actions show when you point at a reply (always on the latest one)
-                            wide && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
+                            // with a mouse on desktop the actions show when you point at a reply (always on the latest one);
+                            // on touch screens they always show
+                            wide && canHover && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
                           ]}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={copied ? 'Reply copied' : 'Copy reply'}
-                            hitSlop={7}
+                            hitSlop={{ top: 4, bottom: 4 }}
                             onPress={() => void copyReply(replyKey, turn.content)}
                             style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                             {icon(copied ? 'checkmark.circle' : 'doc.on.doc', copied ? '✓' : '▢', copied ? colors.accent : colors.tertiaryText, 16)}
@@ -1621,7 +1636,7 @@ export default function HomeScreen() {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Share reply"
-                            hitSlop={7}
+                            hitSlop={{ top: 4, bottom: 4 }}
                             onPress={() => void shareReply(turn.content)}
                             style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                             {icon('square.and.arrow.up', '↑', colors.tertiaryText, 16)}
@@ -1633,7 +1648,7 @@ export default function HomeScreen() {
                                 accessibilityRole="button"
                                 accessibilityLabel={saved ? 'Remove from Library' : 'Save to Library'}
                                 accessibilityState={{ selected: saved }}
-                                hitSlop={7}
+                                hitSlop={{ top: 4, bottom: 4 }}
                                 onPress={() => toggleSavedReply(index, turn.content)}
                                 style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                                 {icon(saved ? 'bookmark.fill' : 'bookmark', saved ? '★' : '☆', saved ? colors.accent : colors.tertiaryText, 16)}
@@ -1643,7 +1658,7 @@ export default function HomeScreen() {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Branch a new chat from this reply"
-                            hitSlop={7}
+                            hitSlop={{ top: 4, bottom: 4 }}
                             onPress={() => branchFromReply(index)}
                             style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                             {icon('arrow.triangle.branch', '⑂', colors.tertiaryText, 16)}
@@ -1651,7 +1666,7 @@ export default function HomeScreen() {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Search the web for this reply"
-                            hitSlop={7}
+                            hitSlop={{ top: 4, bottom: 4 }}
                             onPress={() => void searchWebForReply(turn.content)}
                             style={({ pressed }) => [styles.assistantActionButton, pressed && styles.pressed]}>
                             {icon('globe', '◎', colors.tertiaryText, 16)}
@@ -1869,8 +1884,9 @@ const styles = StyleSheet.create({
   assistantMessageRow: { justifyContent: 'flex-start' },
   assistantMessageGroup: { width: '100%', maxWidth: 680, alignItems: 'flex-start', gap: 3 },
   assistantReplyBubble: { width: '94%', alignSelf: 'flex-start', borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 15 },
-  assistantReplyActions: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8 },
-  assistantActionButton: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  // 44 × 36 buttons plus 4 pt of tap area above and below: 44 × 44 targets that don't overlap
+  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, paddingLeft: 0 },
+  assistantActionButton: { width: 44, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   messageBubble: { maxWidth: '88%', borderRadius: 27, paddingHorizontal: 16, paddingVertical: 12 },
   userMessageBubble: { borderRadius: 24, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 18, paddingVertical: 13, gap: 8 },
   userAttachmentList: { gap: 7 },
@@ -1941,7 +1957,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     includeFontPadding: false,
   },
-  composerToolButton: { width: 40, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  composerToolButton: { width: 44, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   sendButton: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   disabledButton: { opacity: 0.7 },
   disclaimer: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 16, textAlign: 'center' },
