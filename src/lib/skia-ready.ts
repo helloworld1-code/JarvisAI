@@ -1,20 +1,8 @@
-import { Platform } from 'react-native';
-
-let ready: Promise<void> | null = null;
-
 /**
- * Resolves once Skia can draw. On phones it is built in; on the web its WebAssembly engine (public/canvaskit.wasm,
- * about 8 MB) is fetched the first time Pip is shown, instead of holding up the whole app.
+ * Resolves once Skia can draw. On phones Skia is built in, so it is ready at once. The web version
+ * (skia-ready.web.ts) loads Skia's WebAssembly engine; keeping it in its own file keeps that browser-only code
+ * (it imports Node's "fs") out of the Android and iOS bundles.
  */
 export function skiaReady(): Promise<void> {
-  if (Platform.OS !== 'web') return Promise.resolve();
-  if (!ready) {
-    ready = import('@shopify/react-native-skia/lib/module/web')
-      .then(({ LoadSkiaWeb }) => LoadSkiaWeb({ locateFile: (file: string) => `/${file}` }))
-      .catch((error) => {
-        ready = null;
-        throw error;
-      });
-  }
-  return ready;
+  return Promise.resolve();
 }

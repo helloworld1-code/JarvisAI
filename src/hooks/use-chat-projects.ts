@@ -11,6 +11,7 @@ import {
   type StoredProject,
 } from '@/lib/chat-projects';
 import { supabase } from '@/lib/supabase';
+import { devWarn } from '@/lib/dev-log';
 
 /** The signed-in user's projects, kept on the device and synced to Supabase like chat history. */
 export function useChatProjects() {
@@ -32,7 +33,7 @@ export function useChatProjects() {
     const snapshot = projectsRef.current;
     localWrite.current = localWrite.current
       .then(() => writeLocalProjects(owner, snapshot))
-      .catch((error) => console.warn('Unable to save projects on this device:', error));
+      .catch((error) => devWarn('Unable to save projects on this device:', error));
   }, []);
 
   const markSynced = useCallback(
@@ -54,7 +55,7 @@ export function useChatProjects() {
         markSynced(project.id, project.updatedAt);
       }
     } catch (error) {
-      console.warn('Projects will upload when Jarvis can reach Supabase:', error);
+      devWarn('Projects will upload when Jarvis can reach Supabase:', error);
     } finally {
       syncing.current = false;
     }
@@ -69,7 +70,7 @@ export function useChatProjects() {
       apply(mergeProjects(projectsRef.current, remote));
       persistLocal();
     } catch (error) {
-      console.warn('Could not refresh projects from Supabase:', error);
+      devWarn('Could not refresh projects from Supabase:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending]);
@@ -127,7 +128,7 @@ export function useChatProjects() {
       persistLocal();
       void pushProject(updated)
         .then(() => markSynced(id, now))
-        .catch((error) => console.warn('Project saved on this device; upload will retry:', error));
+        .catch((error) => devWarn('Project saved on this device; upload will retry:', error));
     },
     [apply, markSynced, persistLocal],
   );

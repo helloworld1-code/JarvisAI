@@ -15,6 +15,7 @@ import {
   type SavedReply,
 } from '@/lib/saved-replies';
 import { supabase } from '@/lib/supabase';
+import { devWarn } from '@/lib/dev-log';
 
 type SaveReplyInput = { sourceKey: string; conversationId: string | null; conversationTitle: string; content: string };
 
@@ -51,7 +52,7 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
     const snapshot = stateRef.current;
     localWrite.current = localWrite.current
       .then(() => writeLocalSavedReplies(owner, snapshot))
-      .catch((error) => console.warn('Unable to save the Library on this device:', error));
+      .catch((error) => devWarn('Unable to save the Library on this device:', error));
   }, []);
 
   const uploadPending = useCallback(async () => {
@@ -79,7 +80,7 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (error) {
-      console.warn('Library changes will upload when Jarvis can reach Supabase:', error);
+      devWarn('Library changes will upload when Jarvis can reach Supabase:', error);
     } finally {
       syncing.current = false;
     }
@@ -94,7 +95,7 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
       apply({ ...stateRef.current, replies: mergeSavedReplies(stateRef.current, remote) });
       persistLocal();
     } catch (error) {
-      console.warn('Could not refresh the Library from Supabase:', error);
+      devWarn('Could not refresh the Library from Supabase:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending]);

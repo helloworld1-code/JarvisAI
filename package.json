@@ -6,8 +6,6 @@
     "@expo-google-fonts/geist": "^0.4.2",
     "@expo-google-fonts/geist-mono": "^0.4.3",
     "@expo/ui": "~58.0.30",
-    "@hcaptcha/react-hcaptcha": "^2.2.0",
-    "@hcaptcha/react-native-hcaptcha": "^4.1.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@ronradtke/react-native-markdown-display": "^9.0.3",
     "@shopify/react-native-skia": "2.14.0",

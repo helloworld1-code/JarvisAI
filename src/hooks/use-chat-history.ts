@@ -16,6 +16,7 @@ import {
 } from '@/lib/chat-history';
 import type { ChatTurn } from '@/lib/jarvis-chat';
 import { supabase } from '@/lib/supabase';
+import { devWarn } from '@/lib/dev-log';
 
 /**
  * Keeps every normal chat for the signed-in user: on the device first (instant and
@@ -43,7 +44,7 @@ export function useChatHistory() {
       try {
         await deleteRemoteConversation(id);
       } catch (error) {
-        console.warn('A deleted chat will be removed from your account when Jarvis can reach it:', error);
+        devWarn('A deleted chat will be removed from your account when Jarvis can reach it:', error);
         return;
       }
     }
@@ -72,7 +73,7 @@ export function useChatHistory() {
     const snapshot = conversationsRef.current;
     localWrite.current = localWrite.current
       .then(() => writeLocalHistory(owner, snapshot))
-      .catch((error) => console.warn('Unable to save chat history on this device:', error));
+      .catch((error) => devWarn('Unable to save chat history on this device:', error));
   }, []);
 
   const markSynced = useCallback(
@@ -96,7 +97,7 @@ export function useChatHistory() {
         markSynced(conversation.id, conversation.updatedAt);
       }
     } catch (error) {
-      console.warn('Chat history will upload when Jarvis can reach Supabase:', error);
+      devWarn('Chat history will upload when Jarvis can reach Supabase:', error);
     } finally {
       syncing.current = false;
     }
@@ -132,7 +133,7 @@ export function useChatHistory() {
         apply(mergeRemote(remote, fetchedAt));
         persistLocal();
       } catch (error) {
-        console.warn('Showing chats saved on this device; Supabase history is unavailable:', error);
+        devWarn('Showing chats saved on this device; Supabase history is unavailable:', error);
       }
       if (!cancelled) await deletePending();
       if (!cancelled) await uploadPending();
@@ -154,7 +155,7 @@ export function useChatHistory() {
       apply(mergeRemote(remote, fetchedAt));
       persistLocal();
     } catch (error) {
-      console.warn('Could not refresh chat history from Supabase:', error);
+      devWarn('Could not refresh chat history from Supabase:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending, deletePending, mergeRemote]);
@@ -186,7 +187,7 @@ export function useChatHistory() {
       persistLocal();
       void pushConversation(updated)
         .then(() => markSynced(id, now))
-        .catch((error) => console.warn('Chat saved on this device; upload will retry:', error));
+        .catch((error) => devWarn('Chat saved on this device; upload will retry:', error));
     },
     [apply, markSynced, persistLocal],
   );
@@ -199,7 +200,7 @@ export function useChatHistory() {
       apply(conversationsRef.current.filter((conversation) => conversation.id !== id));
       persistLocal();
       void deleteRemoteConversation(id).catch((error) =>
-        console.warn('Chat deleted on this device; it will be removed from your account later:', error),
+        devWarn('Chat deleted on this device; it will be removed from your account later:', error),
       );
     },
     [apply, persistDeleted, persistLocal],

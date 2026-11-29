@@ -74,7 +74,7 @@ export default function RegisterScreen() {
       } catch {
         // Local web dev has no public callback; Supabase falls back to its Site URL.
       }
-      // close the agreement first so the security check (hCaptcha, usually invisible) can show if it needs to
+      // close the agreement first so the security check (Cloudflare Turnstile, usually invisible) can show if it needs to
       setAgreementOpen(false);
       const captchaToken = await getToken();
       const { data, error: signUpError } = await supabaseSignupClient.auth.signUp({

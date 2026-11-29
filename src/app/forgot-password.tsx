@@ -44,7 +44,7 @@ export default function ForgotPasswordScreen() {
     setLoading(true);
     pip.setStatus('loading');
     try {
-      // hCaptcha (Supabase Attack Protection); usually invisible
+      // Cloudflare Turnstile (Supabase Attack Protection); usually invisible
       const captchaToken = await getToken();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: getAuthRedirectUrl(),

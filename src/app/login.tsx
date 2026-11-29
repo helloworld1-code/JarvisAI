@@ -40,7 +40,7 @@ export default function LoginScreen() {
     setLoading(true);
     pip.setStatus("loading");
     try {
-      // hCaptcha (Supabase Attack Protection); usually invisible
+      // Cloudflare Turnstile (Supabase Attack Protection); usually invisible
       const captchaToken = await getToken();
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),

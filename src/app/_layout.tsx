@@ -13,6 +13,7 @@ import { GlassEffectProvider } from "@/context/glass-effect";
 import { SavedRepliesProvider } from "@/context/saved-replies";
 import { completeAuthCallback } from "@/lib/auth-callback";
 import { supabase } from "@/lib/supabase";
+import { devWarn } from "@/lib/dev-log";
 
 type AuthDestination = "/" | "/reset-password";
 type PendingAuthRoute = { destination: AuthDestination };
@@ -74,7 +75,7 @@ export default function RootLayout() {
           enqueueRoute(destination);
         }
       } catch (error) {
-        console.warn("Unable to complete Supabase auth deep link:", error);
+        devWarn("Unable to complete Supabase auth deep link:", error);
       }
     };
 
@@ -106,7 +107,7 @@ export default function RootLayout() {
         if (!alive) return;
         setSignedIn(Boolean(data.session));
       } catch (error) {
-        console.warn("Unable to restore the Supabase session:", error);
+        devWarn("Unable to restore the Supabase session:", error);
       } finally {
         if (alive) setSessionReady(true);
       }

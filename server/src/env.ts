@@ -1,0 +1,68 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+/**
+ * Every setting the API reads, checked once at startup: a missing or malformed value stops the server with a clear
+ * message instead of failing later on some request. Values come from server/.env (see .env.example) or, in Docker,
+ * from docker-compose.yml.
+ */
+const list = z
+  .string()
+  .default('')
+  .transform((value) => value.split(',').map((item) => item.trim()).filter(Boolean));
+const optional = z
+  .string()
+  .optional()
+  .transform((value) => (value?.trim() ? value.trim() : undefined));
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+
+  DATABASE_URL: z.string().startsWith('postgresql://'),
+
+  // the API's own public address, e.g. http://localhost:4000 or https://api.example.com
+  BETTER_AUTH_URL: z.url(),
+  // signs sessions and tokens; at least 32 random characters (openssl rand -base64 32)
+  BETTER_AUTH_SECRET: z.string().min(32),
+  // web addresses allowed to call the API with cookies, e.g. http://localhost:8081,https://jarvisai.expo.app
+  APP_ORIGINS: list,
+  // the phone app's link scheme from app.json (expo.scheme)
+  APP_SCHEME: z.string().regex(/^[a-z][a-z0-9+.-]*$/).default('jarvismobile'),
+
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().positive().default(1025),
+  SMTP_USER: optional,
+  SMTP_PASS: optional,
+  MAIL_FROM: z.string().default('JarvisAI <no-reply@jarvisai.local>'),
+
+  S3_ENDPOINT: z.url().default('http://localhost:9000'),
+  // the address phones and browsers use for signed photo links (differs from S3_ENDPOINT inside Docker)
+  S3_PUBLIC_ENDPOINT: z.url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().default('profile-media'),
+  S3_ACCESS_KEY_ID: z.string().min(1),
+  S3_SECRET_ACCESS_KEY: z.string().min(1),
+
+  // AI providers; keys never leave the server
+  OPENROUTER_API_KEY: optional,
+  GROQ_API_KEY: optional,
+
+  // optional sign-in extras: each turns on only when its keys are set
+  TURNSTILE_SECRET_KEY: optional,
+  GOOGLE_CLIENT_ID: optional,
+  GOOGLE_CLIENT_SECRET: optional,
+  FACEBOOK_CLIENT_ID: optional,
+  FACEBOOK_CLIENT_SECRET: optional,
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  const problems = parsed.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`).join('\n');
+  // names only, never values
+  console.error(`JarvisAI API settings are missing or invalid:\n${problems}\nSee server/.env.example.`);
+  process.exit(1);
+}
+
+export const env = parsed.data;
+export const isProduction = env.NODE_ENV === 'production';

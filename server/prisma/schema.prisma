@@ -1,0 +1,173 @@
+// JarvisAI's database. Better Auth's tables (User, Session, Account, Verification) are kept in step with
+// `npx auth@latest generate`; the app's own tables are below them. Ownership ("you only see your own rows") is enforced
+// by the API, which filters every query by the signed-in user's id. Length limits are checked by the API too.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Better Auth ----------
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+
+  profile       Profile?
+  projects      ChatProject[]
+  conversations ChatConversation[]
+  messages      ChatMessage[]
+  savedReplies  SavedReply[]
+  usage         UsageWindow?
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ---------- JarvisAI ----------
+
+/// Extra profile details (Better Auth's User holds name, email and image)
+model Profile {
+  userId       String    @id @map("user_id")
+  fullName     String?   @map("full_name")
+  avatarPath   String?   @map("avatar_path")
+  coverPath    String?   @map("cover_path")
+  birthdate    DateTime? @db.Date
+  phoneCountry String?   @map("phone_country")
+  phoneNumber  String?   @map("phone_number")
+  address      String?
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model ChatProject {
+  id            String             @id @db.Uuid
+  userId        String             @map("user_id")
+  name          String
+  instructions  String             @default("")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @default(now()) @updatedAt @map("updated_at")
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversations ChatConversation[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("chat_projects")
+}
+
+model ChatConversation {
+  id        String        @id @db.Uuid
+  userId    String        @map("user_id")
+  title     String        @default("New conversation")
+  projectId String?       @map("project_id") @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @default(now()) @updatedAt @map("updated_at")
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   ChatProject?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([projectId])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  conversationId String           @map("conversation_id") @db.Uuid
+  position       Int
+  userId         String           @map("user_id")
+  role           String // "user" or "assistant"
+  content        String           @default("")
+  attachments    Json?
+  createdAt      DateTime         @default(now()) @map("created_at")
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, position])
+  @@index([userId])
+  @@map("chat_messages")
+}
+
+model SavedReply {
+  id                String   @id @db.Uuid
+  userId            String   @map("user_id")
+  sourceKey         String   @map("source_key")
+  conversationId    String?  @map("conversation_id") @db.Uuid
+  conversationTitle String   @default("") @map("conversation_title")
+  content           String
+  createdAt         DateTime @default(now()) @map("created_at")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("saved_replies")
+}
+
+/// The 5-hour token budget: one row per user, reset when the window has passed
+model UsageWindow {
+  userId    String   @id @map("user_id")
+  startedAt DateTime @default(now()) @map("started_at")
+  tokens    Int      @default(0)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("usage_windows")
+}

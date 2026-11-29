@@ -77,7 +77,11 @@ Deno.serve(async (request: Request) => {
     .then((response) => (response.ok ? response.json() : null))
     .then((rows) => (Array.isArray(rows) ? rows[0] : rows) as { used?: number; cap?: number; resets_at?: string | null } | null)
     .catch(() => null);
-  if (usage && typeof usage.used === 'number' && typeof usage.cap === 'number' && usage.used >= usage.cap) {
+  // no answer about usage means no reply: failing open would let replies skip the limit and spend the API keys
+  if (!usage || typeof usage.used !== 'number' || typeof usage.cap !== 'number') {
+    return jsonResponse({ error: 'Jarvis couldn\u2019t check your usage right now. Please try again in a moment.' }, 503);
+  }
+  if (usage.used >= usage.cap) {
     return jsonResponse(
       { error: 'You\u2019ve used your Jarvis limit for these 5 hours.', limit: true, resetsAt: usage.resets_at ?? null },
       429,

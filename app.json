@@ -22,6 +22,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.dwenrojas1.jarvismobile",
       "adaptiveIcon": {
         "backgroundColor": "#E6E4DF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
