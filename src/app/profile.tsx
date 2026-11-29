@@ -25,10 +25,7 @@ import { countryByCode, flagOf } from '@/lib/countries';
 import {
   EMPTY_PROFILE,
   fetchProfile,
-  photoUrl,
-  removeProfilePhoto,
   saveProfile,
-  saveProfilePhoto,
   uploadProfilePhoto,
   type Profile,
 } from '@/lib/profile';
@@ -57,7 +54,8 @@ export default function ProfileScreen() {
     void (async () => {
       try {
         const loaded = await fetchProfile();
-        const [avatar, cover] = await Promise.all([photoUrl(loaded.avatarPath), photoUrl(loaded.coverPath)]);
+        const avatar = loaded.avatarUrl;
+        const cover = loaded.coverUrl;
         if (!active) return;
         setProfile(loaded);
         setUrls({ avatar, cover });
@@ -96,13 +94,10 @@ export default function ProfileScreen() {
     setUploading(kind);
     setMessage(null);
     try {
-      const previous = kind === 'avatar' ? profile.avatarPath : profile.coverPath;
-      const path = await uploadProfilePhoto(kind, picked.assets[0].uri);
-      await saveProfilePhoto(kind, path);
-      const url = await photoUrl(path);
-      setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarPath' : 'coverPath']: path }));
+      // the server stores the new photo, removes the old one, and sends a link to show it
+      const url = await uploadProfilePhoto(kind, picked.assets[0].uri);
+      setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'coverUrl']: url }));
       setUrls((current) => ({ ...current, [kind]: url }));
-      void removeProfilePhoto(previous).catch(() => undefined);
       setMessage({ text: kind === 'avatar' ? 'Profile photo saved.' : 'Cover photo saved.' });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'Could not upload that photo.', error: true });

@@ -335,14 +335,16 @@ export default function HomeScreen() {
   }, [attachmentMenuOpen, height, width, pendingAttachments.length, measureAttachmentMenu]);
 
   useEffect(() => {
-    const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.replace(/\/+$/, '');
+    // Jarvis's own server answers /health. Until the app uses that server (EXPO_PUBLIC_API_URL), only the device's
+    // own network status is used, so nothing is probed and nothing fills the browser console.
+    const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
     if (networkState.isConnected === false) {
       return;
     }
-    if (!supabaseUrl) return;
+    if (!apiUrl) return;
 
     // iOS reports internet reachability as the same value as connectivity, so
-    // probe Jarvis's own Supabase host to catch Wi-Fi links without internet.
+    // probe Jarvis's own server to catch Wi-Fi links without internet.
     let active = true;
     let controller: AbortController | null = null;
     const checkNetwork = async () => {
@@ -351,12 +353,8 @@ export default function HomeScreen() {
       controller = nextController;
       const timeout = setTimeout(() => nextController.abort(), 3500);
       try {
-        await fetch(`${supabaseUrl}/rest/v1/`, {
-          method: 'HEAD',
-          cache: 'no-store',
-          signal: nextController.signal,
-          ...(Platform.OS === 'web' ? { mode: 'no-cors' as const } : {}),
-        });
+        // the server lets the web app read this; any answer at all means the internet is there
+        await fetch(`${apiUrl}/health`, { method: 'GET', cache: 'no-store', signal: nextController.signal });
         if (active) setNetworkProbeFailed(false);
       } catch {
         if (active) setNetworkProbeFailed(true);

@@ -5,8 +5,8 @@ import { StyleSheet, View } from 'react-native';
 import { CaptchaCancelled, useCaptcha } from '@/components/auth/captcha';
 import { AuthLink, AuthMessage, AuthShell, Field, PrimaryButton } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
-import { getAuthRedirectUrl } from '@/lib/auth-redirect';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { appLink, authErrorMessage, captchaHeaders } from '@/lib/auth-flow';
+import { authClient } from '@/lib/auth-client';
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESEND_AFTER = 30;
@@ -31,11 +31,6 @@ export default function ForgotPasswordScreen() {
   const send = async () => {
     if (loading) return;
     setError('');
-    if (!isSupabaseConfigured) {
-      setError('Add your Supabase URL and publishable key to the local .env file first.');
-      pip.error();
-      return;
-    }
     if (!ready) {
       setError('Enter the full email address linked to your account.');
       pip.error();
@@ -44,13 +39,15 @@ export default function ForgotPasswordScreen() {
     setLoading(true);
     pip.setStatus('loading');
     try {
-      // Cloudflare Turnstile (Supabase Attack Protection); usually invisible
+      // Cloudflare Turnstile; usually invisible
       const captchaToken = await getToken();
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: getAuthRedirectUrl(),
-        captchaToken,
+      const { error: resetError } = await authClient.requestPasswordReset({
+        email: email.trim(),
+        // the reset link brings you back to the app's New password screen
+        redirectTo: appLink('/reset-password'),
+        fetchOptions: { headers: captchaHeaders(captchaToken) },
       });
-      if (resetError) throw resetError;
+      if (resetError) throw new Error(authErrorMessage(resetError, 'Unable to send a password-reset link.'));
       setSentTo(email.trim());
       setWait(RESEND_AFTER);
       pip.setStatus('success');

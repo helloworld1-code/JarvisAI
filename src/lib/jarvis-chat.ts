@@ -1,8 +1,8 @@
-import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js';
 import { fetch as streamingFetch } from 'expo/fetch';
+import { Platform } from 'react-native';
 
-import { supabase } from '@/lib/supabase';
-import { formatResetTime } from '@/lib/usage';
+import { apiJson, errorMessage, sessionHeaders } from '@/lib/api';
+import { API_URL } from '@/lib/api-url';
 
 export type ChatTurn = {
   role: 'user' | 'assistant';
@@ -28,75 +28,34 @@ type ChatFunctionResponse = {
 /** A reply and the free model that wrote it (`fellBack`: the chosen model was unavailable, so Auto answered) */
 export type JarvisReply = { reply: string; model: string | null; fellBack: boolean; fallbackReason: string | null };
 
-export async function getFunctionErrorMessage(error: Error) {
-  if (error instanceof FunctionsHttpError) {
-    const status = (error.context as Response | undefined)?.status;
-    let detail: string | null = null;
-    try {
-      const body = await error.context.json();
-      // Jarvis functions send `error`; the Supabase gateway sends `message` or `msg`.
-      const candidate = body?.error ?? body?.message ?? body?.msg;
-      if (typeof candidate === 'string') detail = candidate;
-      // the 5-hour usage limit: say when it resets
-      if (body?.limit === true && detail) {
-        detail = typeof body.resetsAt === 'string'
-          ? `${detail} It resets at ${formatResetTime(new Date(body.resetsAt))}.`
-          : `${detail} Try again later.`;
-      }
-    } catch {
-      // Not JSON: fall back to the status below.
-    }
-    if (status === 404) {
-      return 'This Jarvis feature is not deployed yet. Deploy its Supabase Edge Function and try again.';
-    }
-    if (detail) return detail;
-    if (status) return `Jarvis's server returned an error (HTTP ${status}). Please try again.`;
-  }
-
-  if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) {
-    return 'Jarvis could not reach its AI service. Check your connection and try again.';
-  }
-  return error.message;
+/** What the chat endpoint receives: the messages (photos and text files included) and the chosen options */
+function chatBody(messages: ChatTurn[], options: { instructions?: string; model?: string }, stream: boolean) {
+  const instructions = options.instructions?.trim();
+  return {
+    ...(stream ? { stream: true } : {}),
+    ...(instructions ? { instructions } : {}),
+    ...(options.model ? { model: options.model } : {}),
+    messages: messages.map((turn) => ({
+      role: turn.role,
+      content: turn.content,
+      ...(turn.attachments?.length
+        ? {
+            attachments: turn.attachments.map((attachment) =>
+              attachment.kind === 'image'
+                ? { kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, base64: attachment.base64 }
+                : { kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, text: attachment.text },
+            ),
+          }
+        : {}),
+    })),
+  };
 }
 
 export async function requestJarvisReply(
   messages: ChatTurn[],
   options: { instructions?: string; model?: string } = {},
 ): Promise<JarvisReply> {
-  const instructions = options.instructions?.trim();
-  const { data, error } = await supabase.functions.invoke<ChatFunctionResponse>('jarvis-chat', {
-    body: {
-      ...(instructions ? { instructions } : {}),
-      ...(options.model ? { model: options.model } : {}),
-      messages: messages.map((turn) => ({
-        role: turn.role,
-        content: turn.content,
-        ...(turn.attachments?.length
-          ? {
-              attachments: turn.attachments.map((attachment) =>
-                attachment.kind === 'image'
-                  ? {
-                      kind: attachment.kind,
-                      name: attachment.name,
-                      mimeType: attachment.mimeType,
-                      base64: attachment.base64,
-                    }
-                  : {
-                      kind: attachment.kind,
-                      name: attachment.name,
-                      mimeType: attachment.mimeType,
-                      text: attachment.text,
-                    },
-              ),
-            }
-          : {}),
-      })),
-    },
-  });
-
-  if (error) {
-    throw new Error(await getFunctionErrorMessage(error));
-  }
+  const data = await apiJson<ChatFunctionResponse>('/api/chat', { method: 'POST', json: chatBody(messages, options, false) });
   if (typeof data?.error === 'string') {
     throw new Error(data.error);
   }
@@ -132,39 +91,15 @@ export async function streamJarvisReply(
   options: { instructions?: string; model?: string; signal?: AbortSignal },
   onProgress: (progress: ReplyProgress) => void,
 ): Promise<JarvisReply & { thinking: string }> {
-  const { data: session } = await supabase.auth.getSession();
-  const token = session.session?.access_token;
-  if (!token) throw new Error('Your session has ended. Sign in again to keep chatting.');
-  const instructions = options.instructions?.trim();
-
   let response: Awaited<ReturnType<typeof streamingFetch>>;
   try {
-    response = await streamingFetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/jarvis-chat`, {
+    response = await streamingFetch(`${API_URL}/api/chat`, {
       method: 'POST',
       signal: options.signal,
-      headers: {
-        apikey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '',
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        stream: true,
-        ...(instructions ? { instructions } : {}),
-        ...(options.model ? { model: options.model } : {}),
-        messages: messages.map((turn) => ({
-          role: turn.role,
-          content: turn.content,
-          ...(turn.attachments?.length
-            ? {
-                attachments: turn.attachments.map((attachment) =>
-                  attachment.kind === 'image'
-                    ? { kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, base64: attachment.base64 }
-                    : { kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, text: attachment.text },
-                ),
-              }
-            : {}),
-        })),
-      }),
+      // the web sends the session cookie; phones attach the one kept in secure storage
+      credentials: Platform.OS === 'web' ? 'include' : 'omit',
+      headers: { ...(await sessionHeaders()), 'Content-Type': 'application/json' },
+      body: JSON.stringify(chatBody(messages, options, true)),
     });
   } catch {
     if (options.signal?.aborted) throw new ReplyStoppedError({ thinking: '', answer: '' });
@@ -173,19 +108,8 @@ export async function streamJarvisReply(
 
   // errors before the stream starts come back as ordinary JSON
   if (!response.ok || !response.body) {
-    const body = (await response.json().catch(() => null)) as { error?: unknown; message?: unknown; limit?: unknown; resetsAt?: unknown } | null;
-    // the 5-hour usage limit: say when it resets
-    if (body?.limit === true) {
-      const resetsAt = typeof body.resetsAt === 'string' ? new Date(body.resetsAt) : null;
-      throw new Error(
-        resetsAt
-          ? `You\u2019ve used your Jarvis limit for these 5 hours. It resets at ${formatResetTime(resetsAt)}.`
-          : 'You\u2019ve used your Jarvis limit for these 5 hours. Try again later.',
-      );
-    }
-    const detail = body?.error ?? body?.message;
-    if (response.status === 404) throw new Error('This Jarvis feature is not deployed yet. Deploy its Supabase Edge Function and try again.');
-    throw new Error(typeof detail === 'string' ? detail : `Jarvis's server returned an error (HTTP ${response.status}). Please try again.`);
+    const body = await response.json().catch(() => null);
+    throw new Error(errorMessage(body, response.status));
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

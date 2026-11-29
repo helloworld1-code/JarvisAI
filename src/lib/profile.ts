@@ -1,10 +1,15 @@
+import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 
-import { supabase } from '@/lib/supabase';
+import { ApiError, apiFetch, apiJson, errorMessage, sessionHeaders } from '@/lib/api';
+import { API_URL } from '@/lib/api-url';
 
-/** The signed-in user's profile (public.profiles). Photos are paths in the private profile-media bucket. */
+/**
+ * The signed-in user's profile. Photos are private on the server; the profile comes with short-lived links to show
+ * them (avatarUrl, coverUrl), refreshed every time it's loaded.
+ */
 export type Profile = {
   fullName: string;
   /** YYYY-MM-DD */
@@ -14,9 +19,11 @@ export type Profile = {
   /** the number without its country code, digits only */
   phoneNumber: string;
   address: string;
-  avatarPath: string | null;
-  coverPath: string | null;
+  avatarUrl: string | null;
+  coverUrl: string | null;
 };
+
+export type PhotoKind = 'avatar' | 'cover';
 
 export const EMPTY_PROFILE: Profile = {
   fullName: '',
@@ -24,83 +31,33 @@ export const EMPTY_PROFILE: Profile = {
   phoneCountry: 'PH',
   phoneNumber: '',
   address: '',
-  avatarPath: null,
-  coverPath: null,
+  avatarUrl: null,
+  coverUrl: null,
 };
-
-const BUCKET = 'profile-media';
-/** Signed photo links last a day; they are refreshed whenever the profile is loaded */
-const LINK_SECONDS = 60 * 60 * 24;
-
-type ProfileRow = {
-  full_name: string | null;
-  birthdate: string | null;
-  phone_country: string | null;
-  phone_number: string | null;
-  address: string | null;
-  avatar_url: string | null;
-  cover_path: string | null;
-};
-
-async function currentUserId() {
-  const { data, error } = await supabase.auth.getUser();
-  if (error) throw error;
-  if (!data.user) throw new Error('Sign in to edit your profile.');
-  return data.user.id;
-}
 
 export async function fetchProfile(): Promise<Profile> {
-  const userId = await currentUserId();
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('full_name, birthdate, phone_country, phone_number, address, avatar_url, cover_path')
-    .eq('id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  const row = data as ProfileRow | null;
-  if (!row) return EMPTY_PROFILE;
-  return {
-    fullName: row.full_name ?? '',
-    birthdate: row.birthdate,
-    phoneCountry: row.phone_country ?? 'PH',
-    phoneNumber: row.phone_number ?? '',
-    address: row.address ?? '',
-    avatarPath: row.avatar_url,
-    coverPath: row.cover_path,
-  };
+  return { ...EMPTY_PROFILE, ...(await apiJson<Partial<Profile>>('/api/me/profile')) };
 }
 
+/** Saves your details (photos are saved separately, the moment you pick them) */
 export async function saveProfile(profile: Profile) {
-  const userId = await currentUserId();
-  const { error } = await supabase.from('profiles').upsert({
-    id: userId,
-    full_name: profile.fullName.trim() || null,
-    birthdate: profile.birthdate,
-    phone_country: profile.phoneNumber ? profile.phoneCountry : null,
-    phone_number: profile.phoneNumber || null,
-    address: profile.address.trim() || null,
-    avatar_url: profile.avatarPath,
-    cover_path: profile.coverPath,
-    updated_at: new Date().toISOString(),
+  await apiFetch('/api/me/profile', {
+    method: 'PUT',
+    json: {
+      fullName: profile.fullName.trim(),
+      birthdate: profile.birthdate,
+      phoneCountry: /^[A-Z]{2}$/.test(profile.phoneCountry) ? profile.phoneCountry : 'PH',
+      phoneNumber: profile.phoneNumber,
+      address: profile.address.trim(),
+    },
   });
-  if (error) throw error;
-}
-
-/** A viewable link for a stored photo (older Google avatars are already full URLs) */
-export async function photoUrl(path: string | null): Promise<string | null> {
-  if (!path) return null;
-  if (/^https?:\/\//.test(path)) return path;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, LINK_SECONDS);
-  if (error) return null;
-  return data.signedUrl;
 }
 
 /**
- * Shrinks a picked image (profile photo 512 px square, cover 1600 px wide), uploads it to the user's own folder and
- * returns its storage path. Each upload gets a new name so phones never show a cached older photo.
+ * Shrinks a picked image (profile photo 512 px square, cover 1600 px wide) and uploads it; the server stores it under
+ * a new name, removes the old one, and answers with a link to show it.
  */
-export async function uploadProfilePhoto(kind: 'avatar' | 'cover', uri: string): Promise<string> {
-  const userId = await currentUserId();
+export async function uploadProfilePhoto(kind: PhotoKind, uri: string): Promise<string | null> {
   const context = ImageManipulator.manipulate(uri);
   context.resize(kind === 'avatar' ? { width: 512, height: 512 } : { width: 1600 });
   const rendered = await context.renderAsync();
@@ -109,23 +66,25 @@ export async function uploadProfilePhoto(kind: 'avatar' | 'cover', uri: string):
     Platform.OS === 'web'
       ? new Uint8Array(await (await fetch(saved.uri)).arrayBuffer())
       : await new File(saved.uri).bytes();
-  const path = `${userId}/${kind}-${Date.now()}.jpg`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: false });
-  if (error) throw error;
-  return path;
+
+  let response: Awaited<ReturnType<typeof expoFetch>>;
+  try {
+    // Expo's fetch sends raw bytes reliably on phones too
+    response = await expoFetch(`${API_URL}/api/me/photos/${kind}`, {
+      method: 'PUT',
+      credentials: Platform.OS === 'web' ? 'include' : 'omit',
+      headers: { ...(await sessionHeaders()), 'Content-Type': 'image/jpeg' },
+      body: bytes,
+    });
+  } catch {
+    throw new ApiError('Jarvis could not reach its server. Check your connection and try again.', 0, null);
+  }
+  const body = (await response.json().catch(() => null)) as { url?: unknown } | null;
+  if (!response.ok) throw new ApiError(errorMessage(body, response.status), response.status, body);
+  return typeof body?.url === 'string' ? body.url : null;
 }
 
-/** Saves just one photo's path to the profile (the other details are left as they are) */
-export async function saveProfilePhoto(kind: 'avatar' | 'cover', path: string | null) {
-  const userId = await currentUserId();
-  const { error } = await supabase
-    .from('profiles')
-    .upsert({ id: userId, [kind === 'avatar' ? 'avatar_url' : 'cover_path']: path, updated_at: new Date().toISOString() });
-  if (error) throw error;
-}
-
-/** Removes a photo this app uploaded earlier (best effort; older Google avatar URLs are left alone) */
-export async function removeProfilePhoto(path: string | null) {
-  if (!path || /^https?:\/\//.test(path)) return;
-  await supabase.storage.from(BUCKET).remove([path]);
+/** Removes your profile photo or cover */
+export async function removeProfilePhoto(kind: PhotoKind) {
+  await apiFetch(`/api/me/photos/${kind}`, { method: 'DELETE' });
 }

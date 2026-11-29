@@ -46,17 +46,18 @@ const TURNSTILE = 'https://challenges.cloudflare.com';
  * the host's response headers.
  */
 function contentSecurityPolicy() {
-  // the backends the app calls: the JarvisAI API, and Supabase until the app switches over
-  const backends = [origin(process.env.EXPO_PUBLIC_API_URL), origin(process.env.EXPO_PUBLIC_SUPABASE_URL)].filter(Boolean).join(' ');
+  // the JarvisAI server, and where profile photos are served from (signed links)
+  const api = origin(process.env.EXPO_PUBLIC_API_URL);
+  const media = origin(process.env.EXPO_PUBLIC_MEDIA_URL);
   return [
     "default-src 'self'",
     // 'wasm-unsafe-eval' lets the browser compile Skia's WebAssembly (the robot); it doesn't allow eval() of JavaScript
     `script-src 'self' 'wasm-unsafe-eval' ${EXPO_HYDRATE_SCRIPT_HASH} ${TURNSTILE}`,
     // React Native for Web writes its styles at runtime
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${backends}`,
+    `img-src 'self' data: blob: ${media}`,
     "font-src 'self' data:",
-    `connect-src 'self' ${backends} ${TURNSTILE}`,
+    `connect-src 'self' ${api} ${TURNSTILE}`,
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
     `frame-src ${TURNSTILE}`,

@@ -14,7 +14,7 @@ import {
   type SavedRepliesState,
   type SavedReply,
 } from '@/lib/saved-replies';
-import { supabase } from '@/lib/supabase';
+import { authClient } from '@/lib/auth-client';
 import { devWarn } from '@/lib/dev-log';
 
 type SaveReplyInput = { sourceKey: string; conversationId: string | null; conversationTitle: string; content: string };
@@ -31,10 +31,12 @@ const SavedRepliesContext = createContext<SavedRepliesContextValue | null>(null)
 
 /**
  * The Library's saved replies, shared by every screen. Kept on the device for
- * instant, offline use and synced to the signed-in account in Supabase.
+ * instant, offline use and synced to the signed-in account.
  */
 export function SavedRepliesProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserId] = useState<string | null>(null);
+  // whose data this is: follows sign-in and sign-out
+  const { data: session } = authClient.useSession();
+  const userId = session?.user.id ?? null;
   const [replies, setReplies] = useState<SavedReply[]>([]);
   const stateRef = useRef<SavedRepliesState>({ replies: [], pendingRemovals: [] });
   const userIdRef = useRef<string | null>(null);
@@ -80,7 +82,7 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (error) {
-      devWarn('Library changes will upload when Jarvis can reach Supabase:', error);
+      devWarn('Library changes will upload when Jarvis can reach your account:', error);
     } finally {
       syncing.current = false;
     }
@@ -95,24 +97,10 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
       apply({ ...stateRef.current, replies: mergeSavedReplies(stateRef.current, remote) });
       persistLocal();
     } catch (error) {
-      devWarn('Could not refresh the Library from Supabase:', error);
+      devWarn('Could not refresh the Library from your account:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending]);
-
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setUserId(data.session?.user.id ?? null);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null);
-    });
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     userIdRef.current = userId;

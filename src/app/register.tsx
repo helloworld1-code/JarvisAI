@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import {
@@ -13,10 +13,18 @@ import {
 } from "@/components/auth/auth-ui";
 import { CaptchaCancelled, useCaptcha } from "@/components/auth/captcha";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
+import { SocialButtons, type SocialProvider } from "@/components/auth/social-buttons";
 import { usePip } from "@/components/pip/use-pip";
-import { getAuthRedirectUrl } from "@/lib/auth-redirect";
+import {
+  appLink,
+  authErrorMessage,
+  captchaHeaders,
+  fetchSocialProviders,
+  rememberAgreement,
+  startSocialSignIn,
+} from "@/lib/auth-flow";
+import { authClient } from "@/lib/auth-client";
 import { passwordHint, passwordOk } from "@/lib/password-rules";
-import { isSupabaseConfigured, supabase, supabaseSignupClient } from "@/lib/supabase";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -32,6 +40,19 @@ export default function RegisterScreen() {
   // the agreement opens after the form checks out; nothing is created until you agree
   const [agreementOpen, setAgreementOpen] = useState(false);
   const { captcha, getToken } = useCaptcha();
+  // Google and Facebook: which ones the server offers, the one waiting for your agreement, and the one starting
+  const [providers, setProviders] = useState<SocialProvider[]>([]);
+  const [pendingSocial, setPendingSocial] = useState<SocialProvider | null>(null);
+  const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchSocialProviders().then((list) => {
+      if (active) setProviders(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
   const ready = EMAIL_OK.test(email.trim()) && passwordOk(password) && password === confirm;
@@ -47,14 +68,34 @@ export default function RegisterScreen() {
   const submit = () => {
     if (loading || done) return;
     setError("");
-    if (!isSupabaseConfigured) return fail("Add your Supabase URL and publishable key to the local .env file first.");
     if (!EMAIL_OK.test(email.trim())) return fail("Enter a full email address, like you@example.com.");
     if (!passwordOk(password)) return fail(`Your password needs more. ${passwordHint(password)}`);
     if (password !== confirm) {
       setMismatch(true);
       return fail("Your passwords do not match.");
     }
+    setPendingSocial(null);
     setAgreementOpen(true);
+  };
+
+  // Google or Facebook: agree to the Terms first, as with email
+  const chooseSocial = (provider: SocialProvider) => {
+    if (loading || socialBusy) return;
+    setError("");
+    setPendingSocial(provider);
+    setAgreementOpen(true);
+  };
+
+  const continueWithSocial = async (provider: SocialProvider) => {
+    setAgreementOpen(false);
+    setSocialBusy(provider);
+    pip.setStatus("loading");
+    // recorded on the new account when you come back, so the agreement isn't asked for twice
+    await rememberAgreement(AGREEMENT_VERSION);
+    const problem = await startSocialSignIn(provider, providers);
+    setSocialBusy(null);
+    pip.setStatus("idle");
+    if (problem) fail(problem);
   };
 
   const disagree = () => {
@@ -68,43 +109,27 @@ export default function RegisterScreen() {
     setLoading(true);
     pip.setStatus("loading");
     try {
-      let emailRedirectTo: string | undefined;
-      try {
-        emailRedirectTo = getAuthRedirectUrl();
-      } catch {
-        // Local web dev has no public callback; Supabase falls back to its Site URL.
-      }
       // close the agreement first so the security check (Cloudflare Turnstile, usually invisible) can show if it needs to
       setAgreementOpen(false);
       const captchaToken = await getToken();
-      const { data, error: signUpError } = await supabaseSignupClient.auth.signUp({
+      const signUp = {
         email: email.trim(),
         password,
-        options: {
-          captchaToken,
-          ...(emailRedirectTo ? { emailRedirectTo } : {}),
-          data: { agreement_version: AGREEMENT_VERSION, agreed_at: new Date().toISOString() },
-        },
-      });
-      if (signUpError) throw signUpError;
-      setAgreementOpen(false);
+        // a name to start with; you can change it in Edit profile
+        name: email.trim().split("@")[0] ?? "Jarvis user",
+        // where the confirmation link brings you back to
+        callbackURL: appLink("/login?verified=1"),
+        // the Terms version you agreed to; the server records it with its own timestamp (not an account field, so
+        // Better Auth's types don't list it)
+        agreement: AGREEMENT_VERSION,
+        fetchOptions: { headers: captchaHeaders(captchaToken) },
+      };
+      const { error: signUpError } = await authClient.signUp.email(signUp as Parameters<typeof authClient.signUp.email>[0]);
+      if (signUpError) throw new Error(authErrorMessage(signUpError, "Unable to create your account."));
       setDone(true);
       pip.setStatus("success");
-      // signed straight in when the project doesn't ask for email confirmation; otherwise check your email first
-      if (data.session) {
-        const { error: sessionError } = await supabase.auth.setSession({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        });
-        if (!sessionError) {
-          setTimeout(() => router.replace("/"), 700);
-          return;
-        }
-      }
-      setTimeout(
-        () => router.replace({ pathname: "/login", params: { signup: data.session ? "created" : "confirm" } }),
-        900,
-      );
+      // the account opens once you confirm your email
+      setTimeout(() => router.replace({ pathname: "/login", params: { signup: "confirm" } }), 900);
     } catch (e) {
       setAgreementOpen(false);
       pip.setStatus("idle");
@@ -184,11 +209,12 @@ export default function RegisterScreen() {
         <AuthText>Already have an account?</AuthText>
         <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
+      <SocialButtons onPress={chooseSocial} busy={socialBusy} />
       {captcha}
       <AgreementSheet
         visible={agreementOpen}
         busy={loading}
-        onAgree={() => void createAccount()}
+        onAgree={() => void (pendingSocial ? continueWithSocial(pendingSocial) : createAccount())}
         onDisagree={disagree}
         onOpenDocument={(document) => {
           // the sheet closes so the page can show; tap Create account again to come back to it

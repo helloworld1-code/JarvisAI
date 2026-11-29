@@ -55,8 +55,8 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
 }
 
 /**
- * "Continue with Google" and "Continue with Facebook", each with the company's own logo before its name, then an
- * "or" line above the email form. Pass only the providers the server has keys for.
+ * An "or" line, then "Continue with Google" and "Continue with Facebook", each with the company's own logo before its
+ * name. Goes below the screen's main button (Sign in, Create account).
  */
 export function SocialButtons({
   providers = ['google', 'facebook'],
@@ -71,14 +71,14 @@ export function SocialButtons({
   if (providers.length === 0) return null;
   return (
     <View style={styles.group}>
-      {providers.map((provider) => (
-        <SocialButton key={provider} provider={provider} busy={busy === provider} disabled={busy !== null} onPress={() => onPress(provider)} />
-      ))}
       <View style={styles.divider} aria-hidden>
         <View style={[styles.line, { backgroundColor: c.rim }]} />
         <Text style={[styles.or, { color: c.faint }]}>or</Text>
         <View style={[styles.line, { backgroundColor: c.rim }]} />
       </View>
+      {providers.map((provider) => (
+        <SocialButton key={provider} provider={provider} busy={busy === provider} disabled={busy !== null} onPress={() => onPress(provider)} />
+      ))}
     </View>
   );
 }
@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   label: { fontFamily: FONT.medium, fontSize: 16 },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6, marginBottom: 2 },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4, marginBottom: 2 },
   line: { flex: 1, height: StyleSheet.hairlineWidth },
   or: { fontFamily: FONT.regular, fontSize: 13 },
 });

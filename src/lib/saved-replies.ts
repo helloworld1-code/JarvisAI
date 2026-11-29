@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { supabase } from '@/lib/supabase';
+import { apiFetch, apiJson } from '@/lib/api';
 
 export type SavedReply = {
   id: string;
@@ -10,7 +10,7 @@ export type SavedReply = {
   conversationTitle: string;
   content: string;
   createdAt: string;
-  /** False until it has been saved to Supabase. */
+  /** False until it has been saved to your account. */
   synced: boolean;
 };
 
@@ -20,11 +20,11 @@ export const MAX_SAVED_REPLY_LENGTH = 40000;
 
 type RemoteSavedReply = {
   id: string;
-  source_key: string;
-  conversation_id: string | null;
-  conversation_title: string;
+  sourceKey: string;
+  conversationId: string | null;
+  conversationTitle: string;
   content: string;
-  created_at: string;
+  createdAt: string;
 };
 
 const storageKey = (userId: string) => `jarvis.savedReplies.v1.${userId}`;
@@ -56,44 +56,29 @@ export async function writeLocalSavedReplies(userId: string, state: SavedReplies
 }
 
 export async function fetchRemoteSavedReplies(): Promise<SavedReply[]> {
-  const { data, error } = await supabase
-    .from('saved_replies')
-    .select('id, source_key, conversation_id, conversation_title, content, created_at')
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return ((data ?? []) as RemoteSavedReply[]).map((row) => ({
-    id: row.id,
-    sourceKey: row.source_key,
-    conversationId: row.conversation_id,
-    conversationTitle: row.conversation_title,
-    content: row.content,
-    createdAt: row.created_at,
-    synced: true,
-  }));
+  const rows = await apiJson<RemoteSavedReply[]>('/api/saved-replies');
+  return rows.map((row) => ({ ...row, synced: true }));
 }
 
+/** Saving the same reply twice (e.g. from two phones) keeps the first copy */
 export async function pushSavedReply(reply: SavedReply) {
-  const { error } = await supabase.from('saved_replies').upsert(
-    {
+  await apiFetch('/api/saved-replies', {
+    method: 'POST',
+    json: {
       id: reply.id,
-      source_key: reply.sourceKey,
-      conversation_id: reply.conversationId,
-      conversation_title: reply.conversationTitle,
+      sourceKey: reply.sourceKey,
+      conversationId: reply.conversationId,
+      conversationTitle: reply.conversationTitle,
       content: reply.content,
-      created_at: reply.createdAt,
+      createdAt: reply.createdAt,
     },
-    // Saving the same reply twice (e.g. from two phones) keeps the first copy.
-    { onConflict: 'user_id,source_key', ignoreDuplicates: true },
-  );
-  if (error) throw error;
+  });
 }
 
 export async function deleteRemoteSavedReply(sourceKey: string) {
-  const { error } = await supabase.from('saved_replies').delete().eq('source_key', sourceKey);
-  if (error) throw error;
+  await apiFetch(`/api/saved-replies/by-source/${encodeURIComponent(sourceKey)}`, { method: 'DELETE' });
 }
 
-/** Account copy plus anything saved here that hasn't uploaded, minus pending unsaves. */
 export function mergeSavedReplies(local: SavedRepliesState, remote: SavedReply[]) {
   const removed = new Set(local.pendingRemovals);
   const merged = new Map<string, SavedReply>();

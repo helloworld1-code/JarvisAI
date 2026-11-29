@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { supabase } from '@/lib/supabase';
+import { apiFetch, apiJson } from '@/lib/api';
 
 export type StoredProject = {
   id: string;
@@ -8,14 +8,14 @@ export type StoredProject = {
   instructions: string;
   createdAt: string;
   updatedAt: string;
-  /** False until the latest version has been saved to Supabase. */
+  /** False until the latest version has been saved to your account. */
   synced: boolean;
 };
 
 export const MAX_PROJECT_NAME_LENGTH = 80;
 export const MAX_PROJECT_INSTRUCTIONS_LENGTH = 4000;
 
-type RemoteProject = { id: string; name: string; instructions: string; created_at: string; updated_at: string };
+type RemoteProject = { id: string; name: string; instructions: string; createdAt: string; updatedAt: string };
 
 const storageKey = (userId: string) => `jarvis.projects.v1.${userId}`;
 
@@ -39,30 +39,15 @@ export async function writeLocalProjects(userId: string, projects: StoredProject
 }
 
 export async function fetchRemoteProjects(): Promise<StoredProject[]> {
-  const { data, error } = await supabase
-    .from('chat_projects')
-    .select('id, name, instructions, created_at, updated_at')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
-  return ((data ?? []) as RemoteProject[]).map((row) => ({
-    id: row.id,
-    name: row.name,
-    instructions: row.instructions,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    synced: true,
-  }));
+  const rows = await apiJson<RemoteProject[]>('/api/projects');
+  return rows.map((row) => ({ ...row, synced: true }));
 }
 
 export async function pushProject(project: StoredProject) {
-  const { error } = await supabase.from('chat_projects').upsert({
-    id: project.id,
-    name: project.name,
-    instructions: project.instructions,
-    created_at: project.createdAt,
-    updated_at: project.updatedAt,
+  await apiFetch(`/api/projects/${project.id}`, {
+    method: 'PUT',
+    json: { name: project.name, instructions: project.instructions, createdAt: project.createdAt, updatedAt: project.updatedAt },
   });
-  if (error) throw error;
 }
 
 /** Combines both copies; the most recently edited version of each project wins. */

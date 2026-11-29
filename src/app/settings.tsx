@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,9 +13,9 @@ import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
 import { VoicePickerSheet } from '@/components/voice/voice-picker-sheet';
 import { useAppearancePreferences, type ThemePreference } from '@/context/appearance-preferences';
-import { fetchProfile, photoUrl } from '@/lib/profile';
+import { fetchProfile } from '@/lib/profile';
 import { TONES, accentName, useSpeakingVoice } from '@/lib/speaking-voice';
-import { supabase } from '@/lib/supabase';
+import { authClient } from '@/lib/auth-client';
 import { FONT, usePipColors } from '@/theme/pip';
 
 const THEME_CHOICES: { id: ThemePreference; label: string }[] = [
@@ -31,7 +31,9 @@ export default function SettingsScreen() {
   const { width } = useWindowDimensions();
   const pip = usePip();
   const { theme, setTheme } = useAppearancePreferences();
-  const [email, setEmail] = useState('');
+  // your email, from the session
+  const { data: session } = authClient.useSession();
+  const email = session?.user.email ?? '';
   const [signingOut, setSigningOut] = useState(false);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const speakingVoice = useSpeakingVoice();
@@ -48,7 +50,8 @@ export default function SettingsScreen() {
       void (async () => {
         try {
           const loaded = await fetchProfile();
-          const [avatar, cover] = await Promise.all([photoUrl(loaded.avatarPath), photoUrl(loaded.coverPath)]);
+          const avatar = loaded.avatarUrl;
+          const cover = loaded.coverUrl;
           if (active) setProfile({ name: loaded.fullName, avatar, cover });
         } catch {
           // shown without profile details until the account can be reached
@@ -64,16 +67,6 @@ export default function SettingsScreen() {
   const pageWidth = Math.min(width - 64, 1040);
   const cardWidth = wide ? 380 : Math.min(width - 32, 560);
 
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setEmail(data.session?.user.email ?? '');
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const chooseTheme = useCallback(
     async (next: ThemePreference) => {
       pip.poke();
@@ -86,12 +79,13 @@ export default function SettingsScreen() {
   const performSignOut = useCallback(async () => {
     setSigningOut(true);
     pip.setAsleep(true);
-    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    // ends this device's session on the server too
+    const { error } = await authClient.signOut();
     if (error) {
       setSigningOut(false);
       pip.setAsleep(false);
       pip.error();
-      appAlert('Could not log out', error.message);
+      appAlert('Could not log out', error.message ?? 'Please try again.');
       return;
     }
     router.replace('/login');

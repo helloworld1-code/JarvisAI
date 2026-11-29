@@ -1,13 +1,16 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { AuthLink, AuthMessage, AuthShell, PasswordField, PrimaryButton } from '@/components/auth/auth-ui';
 import { passwordHint, passwordOk } from '@/lib/password-rules';
 import { usePip } from '@/components/pip/use-pip';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { authErrorMessage } from '@/lib/auth-flow';
+import { authClient } from '@/lib/auth-client';
 
 export default function ResetPasswordScreen() {
+  // the one-time code from the reset link in your email (or why the link didn't work)
+  const { token, error: linkError } = useLocalSearchParams<{ token?: string; error?: string }>();
   const pip = usePip();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -27,7 +30,7 @@ export default function ResetPasswordScreen() {
   const submit = async () => {
     if (loading || done) return;
     setError('');
-    if (!isSupabaseConfigured) return fail('Add your Supabase URL and publishable key to the local .env file first.');
+    if (!token) return fail('Open the reset link from your email to choose a new password, or ask for a new link.');
     if (!passwordOk(password)) return fail(`Your password needs more. ${passwordHint(password)}`);
     if (password !== confirm) {
       setMismatch(true);
@@ -36,12 +39,11 @@ export default function ResetPasswordScreen() {
     setLoading(true);
     pip.setStatus('loading');
     try {
-      const { error: updateError } = await supabase.auth.updateUser({ password });
-      if (updateError) throw updateError;
+      // the server checks the code, saves the new password and signs out your other sessions
+      const { error: resetError } = await authClient.resetPassword({ newPassword: password, token });
+      if (resetError) throw new Error(authErrorMessage(resetError, 'Unable to update your password.'));
       setDone(true);
       pip.setStatus('success');
-      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
-      if (signOutError) throw signOutError;
       setTimeout(() => router.replace('/login'), 1100);
     } catch (cause) {
       pip.setStatus('idle');
@@ -87,6 +89,9 @@ export default function ResetPasswordScreen() {
       {done ? <AuthMessage success>Password updated. Sign in with your new password.</AuthMessage> : null}
       {needs && !error && !done ? <AuthMessage>{needs}</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
+      {!error && (linkError || !token) ? (
+        <AuthMessage error>This reset link has expired or was already used. Ask for a new one.</AuthMessage>
+      ) : null}
       <PrimaryButton
         title="Update password"
         loadingLabel="Saving"

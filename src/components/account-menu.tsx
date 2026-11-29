@@ -6,8 +6,8 @@ import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type Pre
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import { appAlert } from '@/components/app-dialog';
-import { fetchProfile, photoUrl } from '@/lib/profile';
-import { supabase } from '@/lib/supabase';
+import { fetchProfile } from '@/lib/profile';
+import { authClient } from '@/lib/auth-client';
 import { fetchUsage, formatTimeLeft, type Usage } from '@/lib/usage';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -52,11 +52,11 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
     useCallback(() => {
       let active = true;
       void (async () => {
-        const { data } = await supabase.auth.getSession();
-        const email = data.session?.user.email ?? '';
+        const { data } = await authClient.getSession();
+        const email = data?.user.email ?? '';
         try {
           const loaded = await fetchProfile();
-          const avatar = await photoUrl(loaded.avatarPath);
+          const avatar = loaded.avatarUrl;
           if (active) setProfile({ name: loaded.fullName.trim(), email, avatar });
         } catch {
           if (active) setProfile((current) => ({ ...current, email }));
@@ -106,8 +106,8 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
         text: 'Log out',
         style: 'destructive',
         onPress: () =>
-          void supabase.auth.signOut({ scope: 'local' }).then(({ error }) => {
-            if (error) appAlert('Could not log out', error.message);
+          void authClient.signOut().then(({ error }) => {
+            if (error) appAlert('Could not log out', error.message ?? 'Please try again.');
             else router.replace('/login');
           }),
       },

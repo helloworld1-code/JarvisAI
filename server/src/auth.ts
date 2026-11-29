@@ -5,6 +5,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { captcha } from 'better-auth/plugins';
 
 import { env, isProduction } from './env.js';
+import { CLIENT_IP_HEADER } from './lib/client-ip.js';
 import { sendLinkEmail } from './lib/mailer.js';
 import { prisma } from './lib/prisma.js';
 
@@ -53,6 +54,8 @@ export const auth = betterAuth({
   },
   emailVerification: {
     sendOnSignUp: true,
+    // trying to sign in before confirming sends a fresh link
+    sendOnSignIn: true,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
       sendLinkEmail(user.email, 'Confirm your JarvisAI account', 'Welcome to JarvisAI. Confirm your email to finish creating your account.', 'Confirm email', url);
@@ -62,6 +65,27 @@ export const auth = betterAuth({
   // Google and Facebook turn on only when their keys are in the environment
   socialProviders: { ...google, ...facebook },
 
+  // the Terms of Use and Privacy Policy version each person agreed to; only the server sets these
+  user: {
+    additionalFields: {
+      agreementVersion: { type: 'number', required: false, input: false },
+      agreedAt: { type: 'date', required: false, input: false },
+    },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        // email sign-ups agree on the create-account screen (checked in the hook below); Google and Facebook
+        // sign-ups agree in the app right after their first sign-in (POST /api/me/agreement)
+        before: async (user, ctx) => {
+          const agreement = (ctx?.body as { agreement?: unknown } | undefined)?.agreement;
+          if (ctx?.path !== '/sign-up/email' || agreement !== env.AGREEMENT_VERSION) return { data: user };
+          return { data: { ...user, agreementVersion: env.AGREEMENT_VERSION, agreedAt: new Date() } };
+        },
+      },
+    },
+  },
+
   plugins: [
     // phone app support: sessions in secure storage and links back into the app
     expo(),
@@ -69,13 +93,16 @@ export const auth = betterAuth({
     ...(env.TURNSTILE_SECRET_KEY ? [captcha({ provider: 'cloudflare-turnstile', secretKey: env.TURNSTILE_SECRET_KEY })] : []),
   ],
 
-  // the password rule, checked on the server whatever the app sends
+  // the password rule, and agreeing to the Terms for email sign-up, checked on the server whatever the app sends
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== '/sign-up/email' && ctx.path !== '/reset-password' && ctx.path !== '/change-password') return;
-      const body = ctx.body as { password?: unknown; newPassword?: unknown } | undefined;
+      const body = ctx.body as { password?: unknown; newPassword?: unknown; agreement?: unknown } | undefined;
       const problem = passwordProblem(body?.password ?? body?.newPassword);
       if (problem) throw new APIError('BAD_REQUEST', { message: problem });
+      if (ctx.path === '/sign-up/email' && body?.agreement !== env.AGREEMENT_VERSION) {
+        throw new APIError('BAD_REQUEST', { message: 'Agree to the Terms of Use and Privacy Policy to create an account.' });
+      }
     }),
   },
 
@@ -93,6 +120,8 @@ export const auth = betterAuth({
   },
 
   advanced: {
+    // the caller's address comes only from the header the API sets itself (see lib/client-ip.ts)
+    ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     useSecureCookies: isProduction,
     // only http-only cookies hold the session on the web, so page scripts can't read it
     defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', secure: isProduction },

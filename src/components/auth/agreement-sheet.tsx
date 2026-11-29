@@ -13,7 +13,7 @@ import { FONT, usePipColors } from '@/theme/pip';
 export const AGREEMENT_VERSION = 2;
 
 const DATA_POINTS: [string, string][] = [
-  ['Your account', 'Your email and password (stored securely by Supabase), plus any profile details you add.'],
+  ['Your account', 'Your email and password (stored securely on JarvisAI’s server), plus any profile details you add.'],
   ['Your chats', 'Chats, projects and saved replies are kept in your account and on your device. Temporary chats aren’t saved, and you can delete any chat.'],
   ['AI replies', 'What you send, including attached images and files, goes to the AI services OpenRouter and Groq to write replies. Free models may keep prompts to improve their service.'],
   ['Voice', 'When you speak, the recording goes to Groq to be turned into text. Jarvis doesn’t keep it.'],

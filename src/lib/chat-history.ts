@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { ChatAttachment, ChatTurn } from '@/lib/jarvis-chat';
-import { supabase } from '@/lib/supabase';
+import { apiFetch, apiJson } from '@/lib/api';
 
 export type StoredConversation = {
   id: string;
@@ -11,7 +11,7 @@ export type StoredConversation = {
   updatedAt: string;
   /** The project this chat belongs to, if any. */
   projectId?: string | null;
-  /** False until the latest version has been saved to Supabase. */
+  /** False until the latest version has been saved to your account. */
   synced: boolean;
 };
 
@@ -20,15 +20,10 @@ type AttachmentSummary = { kind: ChatAttachment['kind']; name: string; mimeType:
 type RemoteConversation = {
   id: string;
   title: string;
-  created_at: string;
-  updated_at: string;
-  project_id?: string | null;
-  chat_messages: {
-    position: number;
-    role: ChatTurn['role'];
-    content: string;
-    attachments: AttachmentSummary[] | null;
-  }[] | null;
+  createdAt: string;
+  updatedAt: string;
+  projectId: string | null;
+  messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[] }[];
 };
 
 const storageKey = (userId: string) => `jarvis.chatHistory.v1.${userId}`;
@@ -80,60 +75,41 @@ export async function writeLocalHistory(userId: string, conversations: StoredCon
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify({ conversations }));
 }
 
-const MESSAGE_FIELDS = 'chat_messages(position, role, content, attachments)';
-
 export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
-  const load = (fields: string) =>
-    supabase.from('chat_conversations').select(fields).order('updated_at', { ascending: false });
-  let { data, error } = await load(`id, title, created_at, updated_at, project_id, ${MESSAGE_FIELDS}`);
-  // Before the projects migration runs there is no project_id column; load chats without it.
-  if (error?.code === '42703') {
-    ({ data, error } = await load(`id, title, created_at, updated_at, ${MESSAGE_FIELDS}`));
-  }
-  if (error) throw error;
-
-  return ((data ?? []) as unknown as RemoteConversation[]).map((row) => ({
+  const rows = await apiJson<RemoteConversation[]>('/api/conversations');
+  return rows.map((row) => ({
     id: row.id,
     title: row.title,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    projectId: row.project_id ?? null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    projectId: row.projectId ?? null,
     synced: true,
-    messages: [...(row.chat_messages ?? [])]
-      .sort((first, second) => first.position - second.position)
-      .map((message) =>
-        message.attachments?.length
-          ? { role: message.role, content: message.content, attachments: message.attachments.map(fromSummary) }
-          : { role: message.role, content: message.content },
-      ),
+    messages: row.messages.map((message) =>
+      message.attachments?.length
+        ? { role: message.role, content: message.content, attachments: message.attachments.map(fromSummary) }
+        : { role: message.role, content: message.content },
+    ),
   }));
 }
 
+/** Saves the whole chat to your account (its details and every message, replacing the previous copy) */
 export async function pushConversation(conversation: StoredConversation) {
-  const { error: conversationError } = await supabase.from('chat_conversations').upsert({
-    id: conversation.id,
-    title: conversation.title,
-    created_at: conversation.createdAt,
-    updated_at: conversation.updatedAt,
-    // Sent only for project chats, so plain chats still sync before the projects migration.
-    ...(conversation.projectId ? { project_id: conversation.projectId } : {}),
+  await apiFetch(`/api/conversations/${conversation.id}`, {
+    method: 'PUT',
+    json: {
+      title: conversation.title.trim() || 'New conversation',
+      createdAt: conversation.createdAt,
+      updatedAt: conversation.updatedAt,
+      projectId: conversation.projectId ?? null,
+      messages: conversation.messages.map((turn) => ({
+        role: turn.role,
+        content: turn.content,
+        ...(turn.attachments?.length
+          ? { attachments: turn.attachments.map(({ kind, name, mimeType }) => ({ kind, name, mimeType })) }
+          : {}),
+      })),
+    },
   });
-  if (conversationError) throw conversationError;
-  if (conversation.messages.length === 0) return;
-
-  const { error: messagesError } = await supabase.from('chat_messages').upsert(
-    conversation.messages.map((turn, position) => ({
-      conversation_id: conversation.id,
-      position,
-      role: turn.role,
-      content: turn.content,
-      attachments: turn.attachments?.length
-        ? turn.attachments.map(({ kind, name, mimeType }) => ({ kind, name, mimeType }))
-        : null,
-    })),
-    { onConflict: 'conversation_id,position' },
-  );
-  if (messagesError) throw messagesError;
 }
 
 /**
@@ -180,6 +156,5 @@ export async function writeDeletedIds(userId: string, ids: string[]) {
 
 /** Deletes a chat and its messages from the account */
 export async function deleteRemoteConversation(id: string) {
-  const { error } = await supabase.from('chat_conversations').delete().eq('id', id);
-  if (error) throw error;
+  await apiFetch(`/api/conversations/${id}`, { method: 'DELETE' });
 }

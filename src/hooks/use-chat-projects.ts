@@ -10,12 +10,14 @@ import {
   writeLocalProjects,
   type StoredProject,
 } from '@/lib/chat-projects';
-import { supabase } from '@/lib/supabase';
+import { authClient } from '@/lib/auth-client';
 import { devWarn } from '@/lib/dev-log';
 
-/** The signed-in user's projects, kept on the device and synced to Supabase like chat history. */
+/** The signed-in user's projects, kept on the device and synced to your account like chat history. */
 export function useChatProjects() {
-  const [userId, setUserId] = useState<string | null>(null);
+  // whose data this is: follows sign-in and sign-out
+  const { data: session } = authClient.useSession();
+  const userId = session?.user.id ?? null;
   const [projects, setProjects] = useState<StoredProject[]>([]);
   const projectsRef = useRef<StoredProject[]>([]);
   const userIdRef = useRef<string | null>(null);
@@ -55,7 +57,7 @@ export function useChatProjects() {
         markSynced(project.id, project.updatedAt);
       }
     } catch (error) {
-      devWarn('Projects will upload when Jarvis can reach Supabase:', error);
+      devWarn('Projects will upload when Jarvis can reach your account:', error);
     } finally {
       syncing.current = false;
     }
@@ -70,24 +72,10 @@ export function useChatProjects() {
       apply(mergeProjects(projectsRef.current, remote));
       persistLocal();
     } catch (error) {
-      devWarn('Could not refresh projects from Supabase:', error);
+      devWarn('Could not refresh projects from your account:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending]);
-
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setUserId(data.session?.user.id ?? null);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null);
-    });
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     userIdRef.current = userId;

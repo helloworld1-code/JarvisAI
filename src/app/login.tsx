@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import {
@@ -11,13 +11,20 @@ import {
   PrimaryButton,
 } from "@/components/auth/auth-ui";
 import { CaptchaCancelled, useCaptcha } from "@/components/auth/captcha";
+import { SocialButtons, type SocialProvider } from "@/components/auth/social-buttons";
 import { usePip } from "@/components/pip/use-pip";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { authErrorMessage, captchaHeaders, fetchSocialProviders, startSocialSignIn } from "@/lib/auth-flow";
+import { authClient } from "@/lib/auth-client";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginScreen() {
-  const { signup } = useLocalSearchParams<{ signup?: string }>();
+  const { signup, verified, social, declined } = useLocalSearchParams<{
+    signup?: string;
+    verified?: string;
+    social?: string;
+    declined?: string;
+  }>();
   const pip = usePip();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,26 +35,47 @@ export default function LoginScreen() {
   const ready = EMAIL_OK.test(email.trim()) && password.length > 0;
 
   const { captcha, getToken } = useCaptcha();
+  // Google and Facebook: which ones the server offers, and which one is starting
+  const [providers, setProviders] = useState<SocialProvider[]>([]);
+  const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchSocialProviders().then((list) => {
+      if (active) setProviders(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const continueWith = async (provider: SocialProvider) => {
+    if (loading || socialBusy) return;
+    setError("");
+    setSocialBusy(provider);
+    pip.setStatus("loading");
+    const problem = await startSocialSignIn(provider, providers);
+    setSocialBusy(null);
+    pip.setStatus("idle");
+    if (problem) {
+      setError(problem);
+      pip.error();
+    }
+  };
 
   const submit = async () => {
     if (loading || done) return;
     setError("");
-    if (!isSupabaseConfigured) {
-      setError("Add your Supabase URL and publishable key to the local .env file first.");
-      pip.error();
-      return;
-    }
     setLoading(true);
     pip.setStatus("loading");
     try {
-      // Cloudflare Turnstile (Supabase Attack Protection); usually invisible
+      // Cloudflare Turnstile; usually invisible
       const captchaToken = await getToken();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
+      const { error: signInError } = await authClient.signIn.email({
         email: email.trim(),
         password,
-        options: { captchaToken },
+        fetchOptions: { headers: captchaHeaders(captchaToken) },
       });
-      if (signInError) throw signInError;
+      if (signInError) throw new Error(authErrorMessage(signInError, "Unable to sign in."));
       // hearts for a moment; the root layout then opens the app
       setDone(true);
       pip.setStatus("success");
@@ -95,11 +123,15 @@ export default function LoginScreen() {
       {signup === "confirm" ? (
         <AuthMessage>Account created. Open the confirmation link we emailed you, then sign in.</AuthMessage>
       ) : null}
+      {verified ? <AuthMessage success>Email confirmed. Sign in with your email and password.</AuthMessage> : null}
+      {social === "failed" && !error ? <AuthMessage error>That sign-in didn’t finish. Please try again.</AuthMessage> : null}
+      {declined ? <AuthMessage>You didn’t agree, so no account was created.</AuthMessage> : null}
       {error ? <AuthMessage error>{error}</AuthMessage> : null}
       <PrimaryButton title="Sign in" onPress={() => void submit()} loading={loading} done={done ? "Welcome back" : undefined} />
       <View style={styles.center}>
         <AuthLink onPress={() => router.push("/register")}>Create account</AuthLink>
       </View>
+      <SocialButtons onPress={(provider) => void continueWith(provider)} busy={socialBusy} />
       {captcha}
     </AuthShell>
   );

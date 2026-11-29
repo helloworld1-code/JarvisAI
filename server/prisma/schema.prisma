@@ -23,6 +23,9 @@ model User {
   image         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt
+  /// which version of the Terms of Use and Privacy Policy this person agreed to, and when (set by the server)
+  agreementVersion Int?
+  agreedAt         DateTime?
   sessions      Session[]
   accounts      Account[]
 

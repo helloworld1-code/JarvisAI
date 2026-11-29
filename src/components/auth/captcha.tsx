@@ -5,7 +5,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { FONT, usePipColors, useStableColorScheme } from '@/theme/pip';
 
 /**
- * Cloudflare Turnstile on phones (the web version is captcha.web.tsx; same interface). Supabase's Attack Protection
+ * Cloudflare Turnstile on phones (the web version is captcha.web.tsx; same interface). JarvisAI's server
  * requires a token for sign in, sign up and password resets. Turnstile runs in a hidden web view; most people never
  * see it, and when Cloudflare wants a click it shows as a small card with one checkbox. Without
  * EXPO_PUBLIC_TURNSTILE_SITE_KEY there is no check and getToken() gives undefined.

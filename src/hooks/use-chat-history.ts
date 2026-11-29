@@ -15,16 +15,18 @@ import {
   type StoredConversation,
 } from '@/lib/chat-history';
 import type { ChatTurn } from '@/lib/jarvis-chat';
-import { supabase } from '@/lib/supabase';
+import { authClient } from '@/lib/auth-client';
 import { devWarn } from '@/lib/dev-log';
 
 /**
  * Keeps every normal chat for the signed-in user: on the device first (instant and
- * offline), then in Supabase so it survives reinstalls and appears on other devices.
+ * offline), then in your account so it survives reinstalls and appears on other devices.
  * Chats that could not be uploaded stay marked unsynced and are retried.
  */
 export function useChatHistory() {
-  const [userId, setUserId] = useState<string | null>(null);
+  // whose data this is: follows sign-in and sign-out
+  const { data: session } = authClient.useSession();
+  const userId = session?.user.id ?? null;
   const [conversations, setConversations] = useState<StoredConversation[]>([]);
   const conversationsRef = useRef<StoredConversation[]>([]);
   const userIdRef = useRef<string | null>(null);
@@ -97,25 +99,11 @@ export function useChatHistory() {
         markSynced(conversation.id, conversation.updatedAt);
       }
     } catch (error) {
-      devWarn('Chat history will upload when Jarvis can reach Supabase:', error);
+      devWarn('Chat history will upload when Jarvis can reach your account:', error);
     } finally {
       syncing.current = false;
     }
   }, [markSynced]);
-
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active) setUserId(data.session?.user.id ?? null);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user.id ?? null);
-    });
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     userIdRef.current = userId;
@@ -133,7 +121,7 @@ export function useChatHistory() {
         apply(mergeRemote(remote, fetchedAt));
         persistLocal();
       } catch (error) {
-        devWarn('Showing chats saved on this device; Supabase history is unavailable:', error);
+        devWarn('Showing chats saved on this device; your account is unavailable:', error);
       }
       if (!cancelled) await deletePending();
       if (!cancelled) await uploadPending();
@@ -155,7 +143,7 @@ export function useChatHistory() {
       apply(mergeRemote(remote, fetchedAt));
       persistLocal();
     } catch (error) {
-      devWarn('Could not refresh chat history from Supabase:', error);
+      devWarn('Could not refresh chat history from your account:', error);
     }
     await uploadPending();
   }, [apply, persistLocal, uploadPending, deletePending, mergeRemote]);

@@ -1,5 +1,5 @@
 /**
- * The password rule, matching the Supabase Auth settings (Authentication → Sign In / Providers → Email):
+ * The password rule, matching the server's check (server/src/auth.ts):
  * at least 8 characters with a lowercase letter, an uppercase letter and a digit. Checked in the app so people see
  * what's missing while they type, instead of a rejection after they submit.
  */

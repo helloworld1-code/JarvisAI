@@ -29,6 +29,8 @@ const schema = z.object({
   APP_ORIGINS: list,
   // the phone app's link scheme from app.json (expo.scheme)
   APP_SCHEME: z.string().regex(/^[a-z][a-z0-9+.-]*$/).default('jarvismobile'),
+  // behind a hosting proxy: the header it sets with the caller's address (e.g. cf-connecting-ip); empty = direct
+  TRUSTED_CLIENT_IP_HEADER: optional.transform((value) => value?.toLowerCase()),
 
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
@@ -47,6 +49,13 @@ const schema = z.object({
   // AI providers; keys never leave the server
   OPENROUTER_API_KEY: optional,
   GROQ_API_KEY: optional,
+  // provider addresses (changed only to point tests at a fake AI service)
+  OPENROUTER_BASE_URL: z.url().default('https://openrouter.ai/api/v1'),
+  GROQ_BASE_URL: z.url().default('https://api.groq.com/openai/v1'),
+  // tokens each user may use per 5 hours
+  USAGE_CAP: z.coerce.number().int().positive().default(200_000),
+  // the current Terms of Use and Privacy Policy version (AGREEMENT_VERSION in the app's agreement-sheet.tsx)
+  AGREEMENT_VERSION: z.coerce.number().int().positive().default(2),
 
   // optional sign-in extras: each turns on only when its keys are set
   TURNSTILE_SECRET_KEY: optional,

@@ -1,13 +1,17 @@
 # JarvisAI backend: Supabase → Prisma + Docker
 
-Status (2026-11-29): **approved, phase 1 code written; waiting for Docker Desktop** to start the database. The live web site (jarvisai.expo.app) is **offline** on purpose: development first, then launch. No more Supabase work: the app still has its Supabase code until phase 6 replaces it.
+Status (2026-11-29): **phases 1–5 done; phase 6 (the app on this server) mostly done.** The app no longer uses Supabase at all: sign-in, chats, projects, Library, profile, photos, chat, voice, usage and delete account all go to `server/`. Tested in the browser: create account → confirmation email → signed in → log out, on desktop and phone sizes. Still to check in the app: a real chat reply (needs your OpenRouter and Groq keys in `server/.env`), photo upload, and a phone in Expo Go. The live web site (jarvisai.expo.app) is **offline** on purpose: development first, then launch. No more Supabase work: the app still has its Supabase code until phase 6 replaces it.
 
 Progress:
-- [x] Phase 1 code: `docker-compose.yml` (Postgres, MinIO, Mailpit, API), `server/` (Hono, Prisma 7.10.1, Better Auth 1.7.29), Dockerfile, settings checked at startup, security headers, strict CORS, request size limit, `/health`. Server typecheck passes.
-- [x] Phase 2 schema: `server/prisma/schema.prisma` with Better Auth's tables (checked against its generator: "already up to date") and the six JarvisAI tables. First migration runs once Docker is up.
-- [x] Phase 3 config: email and password with confirmation, password reset, your password rule enforced on the server, rate limits, http-only session cookies, Turnstile, Google and Facebook (each on when its keys are set).
-- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" and Facebook's official "f" before their names. They go on the sign-in and create-account screens in phase 6.
-- [ ] Run it: `docker compose up --build`, first migration, sign up through Mailpit.
+- [x] Phase 1: `docker-compose.yml` (Postgres, RustFS for photos, Mailpit, API), `server/` (Hono, Prisma 7.10.1, Better Auth 1.7.29), Dockerfile with a package cache, settings checked at startup, security headers, strict CORS, request size limit, `/health`. MinIO was replaced by **RustFS** because MinIO stopped publishing free Docker images; the S3 code is the same.
+- [x] Phase 2: schema with Better Auth's tables (matches its generator) and the six JarvisAI tables; first migration `20261129132810_init` applied.
+- [x] Phase 3: email and password with confirmation, password reset, your password rule on the server, rate limits, http-only session cookies, Turnstile, Google and Facebook (each on when its keys are set). Callers can't fake their address to dodge rate limits: the API sets it itself (`server/src/lib/client-ip.ts`).
+- [x] Phase 4: chats, projects, saved replies, profile and photos (`server/src/routes/`). The server names and checks every photo (real JPEG, PNG or WebP, up to 5 MB) and links it to the profile itself.
+- [x] Phase 5: chat (streaming in the same format as before), voice, the 5-hour usage cap and delete account (`server/src/routes/ai.ts`, `account.ts`). Added on top of the old functions: per-user request limits, at most two replies streaming at once, Stop cancels the provider request, a stopped reply still counts toward usage, photos no longer overcount in the token estimate, and provider error text stays in the server log.
+- [x] The app's connection check no longer pings Supabase (that was the stream of `rest/v1 … 401` console errors); it will check this server's `/health` once the app points at it.
+- [x] Phase 6 (app): `src/lib/auth-client.ts` (Better Auth; sessions in http-only cookies on the web, secure storage on phones), `src/lib/api.ts`, all data and AI calls moved over, Supabase package and code removed. Google and Facebook sit below the main button and its link on Sign in and Create account. Everyone agrees to the current Terms: email sign-ups while creating the account, Google and Facebook sign-ups right after their first sign-in (declining removes the new account). Privacy Policy and Terms no longer name Supabase.
+- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" and Facebook's official "f" before their names; they go on the sign-in and create-account screens (desktop and mobile) in phase 6.
+- Checks (from `server/`, with the stack running): `npm run check:auth` (26: sign-up, confirmation email, sign-in, reset, headers, origins, size and rate limits), `npm run check:data` (30: every data route, and that one account can't see, change or delete another's data) and `npm run check:ai` (30: chat, streaming, Stop, fallback, limits, voice, cap and delete account, against a fake AI service so no credits are spent). All pass.
 
 ## Goal
 
@@ -20,7 +24,7 @@ Run JarvisAI's backend as our own server: a Node API that uses Prisma to talk to
 | Auth: sign up, sign in, sign out, sessions, email confirmation, password reset | 10 screens and libraries (`login`, `register`, `forgot-password`, `reset-password`, `auth-callback`, `_layout`, `settings`, `account-menu`, ...) | **Better Auth** inside the API server, storing users and sessions in Postgres through Prisma. Its Expo plugin keeps the session in secure storage on phones and in cookies on the web. |
 | 6 tables with row-level security: `profiles`, `chat_conversations`, `chat_messages`, `chat_projects`, `saved_replies`, `usage_windows` | `chat-history`, `chat-projects`, `saved-replies`, `profile`, `usage` | Same tables as a **Prisma schema**. The rule "you only see your own rows" moves into the API: every query is filtered by the signed-in user's id. |
 | `jarvis_my_usage` / `jarvis_add_usage` (5-hour token cap) | `usage.ts`, chat and voice functions | One small usage module in the API (same 200,000 tokens per 5 hours). |
-| Storage bucket `profile-media` (photo and cover) | `profile.ts` | **MinIO** in Docker on your Mac (S3-compatible). At launch it becomes Cloudflare R2 or S3 with no code change. Photos served through short-lived signed links, as now. |
+| Storage bucket `profile-media` (photo and cover) | `profile.ts` | **RustFS** in Docker on your Mac (S3-compatible). At launch it becomes Cloudflare R2 or S3 with no code change. Photos served through short-lived signed links, as now. |
 | Edge function `jarvis-chat` (410 lines: OpenRouter and Groq, streaming NDJSON, thinking, usage) | `jarvis-chat.ts` | `POST /api/chat`, same streaming format, so the app's streaming code barely changes. |
 | Edge function `jarvis-transcribe` (Groq Whisper, usage) | `jarvis-voice.ts` | `POST /api/transcribe` |
 | Edge function `jarvis-delete-account` | `account.ts` | `DELETE /api/me`: deletes the user, their rows and their photos. |
@@ -37,12 +41,12 @@ API server (Node + TypeScript, Hono, Docker)
   ├─ /api/auth/*  Better Auth
   ├─ /api/...     chats, projects, saved replies, profile, usage, chat, transcribe, delete account
   ├─ Prisma ──────► Postgres (Docker)
-  ├─ S3 client ───► MinIO (Docker) for photos
+  ├─ S3 client ───► RustFS (Docker) for photos
   └─ SMTP ────────► Mailpit (Docker, dev) / Gmail or Resend (launch)
 OpenRouter + Groq keys live only in the server's environment, never in the app.
 ```
 
-New code lives in a `server/` folder in this repo (outside `src/app`). One `docker-compose.yml` starts Postgres, MinIO, Mailpit and the API with `docker compose up`.
+New code lives in a `server/` folder in this repo (outside `src/app`). One `docker-compose.yml` starts Postgres, RustFS, Mailpit and the API with `docker compose up`.
 
 ## API
 
@@ -61,7 +65,7 @@ New code lives in a `server/` folder in this repo (outside `src/app`). One `dock
 
 ## Phases
 
-1. **Local stack.** `docker-compose.yml` with Postgres, MinIO and Mailpit, plus the `server/` project (Hono, Prisma, Better Auth), a health check, and `.env.example` for the server. You run `docker compose up` once Docker Desktop is installed.
+1. **Local stack.** `docker-compose.yml` with Postgres, RustFS and Mailpit, plus the `server/` project (Hono, Prisma, Better Auth), a health check, and `.env.example` for the server. You run `docker compose up` once Docker Desktop is installed.
 2. **Database.** Prisma schema for the six tables plus Better Auth's tables, and the first migration.
 3. **Auth.** Better Auth with email and password, email confirmation, password reset and the same password rule (8+ characters, upper, lower, number). Expo client set up in the app.
 4. **Data endpoints.** Conversations, projects, saved replies, profile and photos, with ownership checks on every one, plus tests that one user can't read or change another's rows.
