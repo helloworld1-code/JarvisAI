@@ -67,6 +67,8 @@ const schema = z.object({
   TURNSTILE_SECRET_KEY: optional,
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
+  GITHUB_CLIENT_ID: optional,
+  GITHUB_CLIENT_SECRET: optional,
 });
 
 const parsed = schema.safeParse(process.env);

@@ -5,12 +5,12 @@
  *
  * Throwaway accounts (random passwords, never printed) are deleted at the end. Exits with code 1 if any check fails.
  */
-import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
 import { env } from '../src/env.js';
 import { prisma } from '../src/lib/prisma.js';
+import { CAPTCHA_HEADER, startOwnApi } from './own-api.js';
 
 const FAKE_PORT = 4555;
 const API_PORT = 4100;
@@ -98,7 +98,7 @@ async function account(label: string): Promise<Account> {
   const email = `check-${label}-${randomUUID().slice(0, 8)}@jarvisai.test`;
   const password = `Aa1${randomBytes(12).toString('base64url')}`;
   emails.push(email);
-  const headers = { 'content-type': 'application/json', origin: ORIGIN };
+  const headers = { 'content-type': 'application/json', origin: ORIGIN, ...CAPTCHA_HEADER };
   const signUp = await fetch(`${API}/api/auth/sign-up/email`, { method: 'POST', headers, body: JSON.stringify({ email, password, name: label, agreement: 2 }) });
   if (signUp.status !== 200) throw new Error(`Sign-up for ${label} answered ${signUp.status}`);
   await fetch(await linkFromEmail(email, 'verify-email'), { redirect: 'manual' });
@@ -226,43 +226,25 @@ async function run() {
 
 // ---------- run ----------
 await new Promise<void>((resolve) => fake.listen(FAKE_PORT, resolve));
-const api = spawn('npx', ['tsx', 'src/index.ts'], {
-  env: {
-    ...process.env,
-    PORT: String(API_PORT),
-    BETTER_AUTH_URL: API,
-    OPENROUTER_BASE_URL: `http://localhost:${FAKE_PORT}/openrouter`,
-    GROQ_BASE_URL: `http://localhost:${FAKE_PORT}/groq`,
-    OPENROUTER_API_KEY: 'fake-key-for-checks',
-    GROQ_API_KEY: 'fake-key-for-checks',
-    // test emails go to Mailpit, never to real inboxes
-    SMTP_HOST: 'localhost',
-    SMTP_PORT: '1025',
-    SMTP_USER: '',
-    SMTP_PASS: '',
-    REQUIRE_EMAIL_VERIFICATION: 'true',
-  },
-  stdio: ['ignore', 'ignore', 'pipe'],
+const ownApi = await startOwnApi(API_PORT, {
+  OPENROUTER_BASE_URL: `http://localhost:${FAKE_PORT}/openrouter`,
+  GROQ_BASE_URL: `http://localhost:${FAKE_PORT}/groq`,
+  OPENROUTER_API_KEY: 'fake-key-for-checks',
+  GROQ_API_KEY: 'fake-key-for-checks',
 });
-let apiErrors = '';
-api.stderr?.on('data', (chunk: Buffer) => (apiErrors += chunk.toString()));
 
 try {
-  for (let attempt = 0; attempt < 60; attempt++) {
-    if (await fetch(`${API}/health`).then((r) => r.ok).catch(() => false)) break;
-    await wait(500);
-  }
   await run();
 } catch (error) {
   check('The check ran to the end', false, error instanceof Error ? error.message : String(error));
 } finally {
   await prisma.user.deleteMany({ where: { email: { in: emails } } }).catch(() => undefined);
   await prisma.$disconnect();
-  api.kill();
+  ownApi.stop();
   fake.close();
 }
 
-check('The API had no unhandled errors', !apiErrors.includes('Unhandled'), apiErrors.slice(0, 200));
+check('The API had no unhandled errors', !ownApi.errors().includes('Unhandled'), ownApi.errors().slice(0, 200));
 const width = Math.max(...results.map((result) => result.name.length));
 for (const result of results) console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name.padEnd(width)}  ${result.ok ? '' : result.detail}`);
 const failed = results.filter((result) => !result.ok).length;

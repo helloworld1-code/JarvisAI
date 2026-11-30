@@ -13,7 +13,7 @@ import {
 import { CaptchaCancelled, useCaptcha } from "@/components/auth/captcha";
 import { SocialButtons, type SocialProvider } from "@/components/auth/social-buttons";
 import { usePip } from "@/components/pip/use-pip";
-import { authErrorMessage, captchaHeaders, fetchSocialProviders, startSocialSignIn } from "@/lib/auth-flow";
+import { authErrorMessage, captchaHeaders, fetchSocialProviders, startSocialSignIn, visibleSocialProviders } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -36,7 +36,7 @@ export default function LoginScreen() {
   const ready = EMAIL_OK.test(email.trim()) && password.length > 0;
 
   const { captcha, getToken } = useCaptcha();
-  // Google: whether the server offers it, and whether it's starting
+  // Google and GitHub: whether the server offers them, and whether it's starting
   const [providers, setProviders] = useState<SocialProvider[]>([]);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
   useEffect(() => {
@@ -137,7 +137,7 @@ export default function LoginScreen() {
       <View style={styles.center}>
         <AuthLink onPress={() => router.push("/register")}>Create account</AuthLink>
       </View>
-      <SocialButtons onPress={(provider) => void continueWith(provider)} busy={socialBusy} />
+      <SocialButtons providers={visibleSocialProviders(providers)} onPress={(provider) => void continueWith(provider)} busy={socialBusy} />
       {captcha}
     </AuthShell>
   );

@@ -42,19 +42,27 @@ export function authErrorMessage(error: AuthError, fallback: string) {
   }
 }
 
-/** Which sign-in options the server has switched on (Google) */
+/** Which sign-in options the server has switched on (Google, GitHub) */
 export async function fetchSocialProviders(): Promise<SocialProvider[]> {
   try {
     const config = await apiJson<{ socialProviders?: unknown }>('/api/config');
     return Array.isArray(config.socialProviders)
-      ? config.socialProviders.filter((item): item is SocialProvider => item === 'google')
+      ? config.socialProviders.filter((item): item is SocialProvider => item === 'google' || item === 'github')
       : [];
   } catch {
     return [];
   }
 }
 
-const PROVIDER_NAME: Record<SocialProvider, string> = { google: 'Google' };
+const PROVIDER_NAME: Record<SocialProvider, string> = { google: 'Google', github: 'GitHub' };
+
+/**
+ * The buttons to show: Google always (it explains itself if the server has it off), GitHub only once the server says
+ * it's switched on, so there's no button that can't work.
+ */
+export function visibleSocialProviders(available: SocialProvider[]): SocialProvider[] {
+  return available.includes('github') ? ['google', 'github'] : ['google'];
+}
 
 // Agreeing on the create-account screen, then continuing with Google: the agreement is kept on this device
 // for a few minutes so the app can record it on the new account when you come back, instead of asking again.
@@ -84,7 +92,7 @@ export async function recordAgreement(version: number) {
 }
 
 /**
- * Continue with Google. The web page goes to Google and comes back signed in; phones open it in a
+ * Continue with Google or GitHub. The web page goes to the provider and comes back signed in; phones open it in a
  * secure in-app browser and return to the app. Resolves with an error message, or null when it went ahead.
  */
 export async function startSocialSignIn(provider: SocialProvider, available: SocialProvider[]): Promise<string | null> {

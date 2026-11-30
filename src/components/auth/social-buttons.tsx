@@ -4,7 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
-export type SocialProvider = 'google';
+export type SocialProvider = 'google' | 'github';
 
 /** Google's four-colour "G", as published in Google's sign-in branding guidelines (unaltered shapes and colours) */
 export function GoogleLogo({ size = 20 }: { size?: number }) {
@@ -18,7 +18,20 @@ export function GoogleLogo({ size = 20 }: { size?: number }) {
   );
 }
 
-const LABEL: Record<SocialProvider, string> = { google: 'Continue with Google' };
+/** GitHub's mark (the Invertocat), as published in GitHub's logo guidelines: one colour, black on light, white on dark */
+export function GitHubLogo({ size = 20, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+      <Path
+        fill={color}
+        fillRule="evenodd"
+        d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+      />
+    </Svg>
+  );
+}
+
+const LABEL: Record<SocialProvider, string> = { google: 'Continue with Google', github: 'Continue with GitHub' };
 
 function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialProvider; onPress: () => void; busy: boolean; disabled: boolean }) {
   const c = usePipColors();
@@ -39,15 +52,21 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
         disabled && !busy && { opacity: 0.5 },
       ]}>
       <GlassBackdrop mode={glass} dark={dark} />
-      {busy ? <ActivityIndicator color={c.ink} /> : <GoogleLogo />}
+      {busy ? (
+        <ActivityIndicator color={c.ink} />
+      ) : provider === 'github' ? (
+        <GitHubLogo color={dark ? '#FFFFFF' : '#000000'} />
+      ) : (
+        <GoogleLogo />
+      )}
       <Text style={[styles.label, { color: c.ink }]}>{LABEL[provider]}</Text>
     </Pressable>
   );
 }
 
 /**
- * An "or" line, then "Continue with Google" with Google's own logo before its name. Goes below the screen's main
- * button (Sign in, Create account).
+ * An "or" line, then "Continue with Google" and "Continue with GitHub", each with its own logo before its name. Goes
+ * below the screen's main button (Sign in, Create account).
  */
 export function SocialButtons({
   providers = ['google'],

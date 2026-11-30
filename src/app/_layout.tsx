@@ -41,13 +41,13 @@ export default function RootLayout() {
   const fontsReady = fontsLoaded || Boolean(fontError);
 
   // Everyone agrees to the current Terms of Use and Privacy Policy before using Jarvis. Email sign-ups agree while
-  // creating the account; Google sign-ups (and everyone, when the Terms change) agree here.
+  // creating the account; Google and GitHub sign-ups (and everyone, when the Terms change) agree here.
   const agreedVersion = session?.user.agreementVersion ?? null;
   const needsAgreement = signedIn && (agreedVersion ?? 0) < AGREEMENT_VERSION;
   const [agreementBusy, setAgreementBusy] = useState(false);
   const [checkedRemembered, setCheckedRemembered] = useState(false);
 
-  // agreed on the create-account screen just before continuing with Google: record it, don't ask again
+  // agreed on the create-account screen just before continuing with Google or GitHub: record it, don't ask again
   useEffect(() => {
     if (!needsAgreement || checkedRemembered) return;
     let active = true;
@@ -83,7 +83,7 @@ export default function RootLayout() {
   const disagree = async () => {
     setAgreementBusy(true);
     try {
-      // a brand-new account that never agreed (just made with Google) is removed again
+      // a brand-new account that never agreed (just made with Google or GitHub) is removed again
       if (agreedVersion === null) await apiJson("/api/me", { method: "DELETE", json: { confirm: "DELETE" } }).catch(() => undefined);
       await authClient.signOut().catch(() => undefined);
       router.replace({ pathname: "/login", params: agreedVersion === null ? { declined: "1" } : {} });

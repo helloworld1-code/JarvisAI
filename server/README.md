@@ -7,7 +7,9 @@ emails) in Docker. The full plan and security checklist are in `../docs/backend-
 
 1. Install and open Docker Desktop.
 2. `cp .env.example .env` and fill it in: a `BETTER_AUTH_SECRET` (`openssl rand -base64 36`), and your OpenRouter and
-   Groq keys for real replies. Google sign-in and Turnstile turn on only when their keys are set.
+   Groq keys for real replies. Google sign-in, GitHub sign-in and Turnstile turn on only when their keys are set.
+   For GitHub, create an OAuth App (GitHub → Settings → Developer settings → OAuth Apps) with the callback URL
+   `http://localhost:4000/api/auth/callback/github`; launch needs a second OAuth App with the live API's address.
 3. From the repo root: `docker compose up -d --build`
 
 ## Everyday

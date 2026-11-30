@@ -57,6 +57,7 @@ app.get('/api/config', (c) =>
   c.json({
     socialProviders: [
       ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? ['google'] : []),
+      ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? ['github'] : []),
     ],
     agreementVersion: env.AGREEMENT_VERSION,
   }),

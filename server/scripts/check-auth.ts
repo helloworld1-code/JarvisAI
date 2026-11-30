@@ -1,6 +1,6 @@
 /**
- * End-to-end check of sign-in and its security rules against the running API (docker compose up).
- * Run from server/: npm run check:auth
+ * End-to-end check of sign-in and its security rules. Needs the Docker stack (database, Mailpit) and starts its own
+ * copy of the API (port 4101), so test emails never reach real inboxes. Run from server/: npm run check:auth
  *
  * Uses a throwaway account with a random password (never printed), reads the emails from Mailpit, and deletes the
  * account at the end. Exits with code 1 if any check fails.
@@ -8,8 +8,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { prisma } from '../src/lib/prisma.js';
+import { CAPTCHA_HEADER, startOwnApi } from './own-api.js';
 
-const API = process.env.API_URL ?? 'http://localhost:4000';
+// GitHub sign-in switched on with made-up keys: enough to check where it sends people, never used to sign in
+const ownApi = await startOwnApi(4101, { GITHUB_CLIENT_ID: 'check-github-id', GITHUB_CLIENT_SECRET: 'check-github-secret' });
+const API = ownApi.url;
 const MAIL = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 const ORIGIN = (process.env.APP_ORIGINS ?? 'http://localhost:8081').split(',')[0]!.trim();
 
@@ -26,7 +29,7 @@ let password = strongPassword();
 function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   return fetch(`${API}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers },
+    headers: { 'content-type': 'application/json', origin: ORIGIN, ...CAPTCHA_HEADER, ...headers },
     body: JSON.stringify(body),
     redirect: 'manual',
   });
@@ -71,6 +74,21 @@ async function run() {
   // 3. sign up only after agreeing to the Terms; no sign-in before the email is confirmed
   const config = (await fetch(`${API}/api/config`).then((r) => r.json())) as { agreementVersion?: number; socialProviders?: unknown };
   check('Config says the Terms version and sign-in options', config.agreementVersion === 2 && Array.isArray(config.socialProviders));
+  check('Config offers GitHub once its keys are set', Array.isArray(config.socialProviders) && config.socialProviders.includes('github'));
+
+  // GitHub sign-in goes to GitHub itself, asks only for the profile and email (no access to code), and refuses to
+  // send people back to an address JarvisAI doesn't trust
+  const github = await post('/api/auth/sign-in/social', { provider: 'github', callbackURL: `${ORIGIN}/` });
+  const githubUrl = github.ok ? new URL(((await github.json()) as { url?: string }).url ?? 'about:blank') : null;
+  const githubScopes = (githubUrl?.searchParams.get('scope') ?? '').split(/[ ,]+/).filter(Boolean).sort();
+  check(
+    'GitHub sign-in goes to github.com with the app callback',
+    githubUrl?.origin === 'https://github.com' && githubUrl.searchParams.get('redirect_uri') === `${API}/api/auth/callback/github`,
+    githubUrl?.toString() ?? `status ${github.status}`,
+  );
+  check('GitHub asks only for the profile and email', githubScopes.join(' ') === 'read:user user:email', githubScopes.join(' '));
+  const githubElsewhere = await post('/api/auth/sign-in/social', { provider: 'github', callbackURL: 'https://evil.example/' });
+  check('GitHub sign-in refuses an outside return address', githubElsewhere.status === 403, `status ${githubElsewhere.status}`);
   const noAgreement = await post('/api/auth/sign-up/email', { email, password, name: 'Check' });
   check('Sign-up without agreeing to the Terms is refused', noAgreement.status === 400, `status ${noAgreement.status}`);
   const signUp = await post('/api/auth/sign-up/email', { email, password, name: 'Check', agreement: 2 });
@@ -132,6 +150,12 @@ async function run() {
   check('Requests over 12 MB are refused', huge.status === 413, `status ${huge.status}`);
 
   // 8. password reset: weak new password refused, strong accepted, old sessions signed out
+  const noCaptcha = await fetch(`${API}/api/auth/request-password-reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ email, redirectTo: `${ORIGIN}/reset-password` }),
+  });
+  check('A request without passing the CAPTCHA is refused', noCaptcha.status === 400, `status ${noCaptcha.status}`);
   const requestReset = await post('/api/auth/request-password-reset', { email, redirectTo: `${ORIGIN}/reset-password` });
   check('Password reset can be requested', requestReset.status === 200, `status ${requestReset.status}`);
   const resetLink = await linkFromEmail('reset-password');
@@ -169,8 +193,10 @@ try {
   // the throwaway account and everything linked to it
   await prisma.user.deleteMany({ where: { email } }).catch(() => undefined);
   await prisma.$disconnect();
+  ownApi.stop();
 }
 
+check('The API had no unhandled errors', !ownApi.errors().includes('Unhandled'), ownApi.errors().slice(0, 200));
 const width = Math.max(...results.map((result) => result.name.length));
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name.padEnd(width)}  ${result.ok ? '' : result.detail}`);

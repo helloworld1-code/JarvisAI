@@ -25,6 +25,12 @@ const google =
     ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
     : {};
 
+// GitHub asks for the public profile and the email list (to find a confirmed email even when it's hidden)
+const github =
+  env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+    ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
+    : {};
+
 if (isProduction && !env.REQUIRE_EMAIL_VERIFICATION) {
   throw new Error('REQUIRE_EMAIL_VERIFICATION must stay on in production.');
 }
@@ -64,9 +70,11 @@ export const auth = betterAuth({
     },
   },
 
-  // Google turns on only when its keys are in the environment
-  socialProviders: { ...google },
-  // signing in with Google joins the existing JarvisAI account that has the same email (Google confirms emails)
+  // Google and GitHub each turn on only when their keys are in the environment
+  socialProviders: { ...google, ...github },
+  // Signing in with Google joins the existing JarvisAI account that has the same email (Google confirms emails).
+  // GitHub isn't trusted outright: it joins an existing account only when GitHub reports that email as confirmed,
+  // and a GitHub account with no confirmed email can't take over anyone's JarvisAI account.
   account: {
     accountLinking: { enabled: true, trustedProviders: ['google'] },
   },
@@ -81,7 +89,7 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // email sign-ups agree on the create-account screen (checked in the hook below); Google sign-ups agree in
+        // email sign-ups agree on the create-account screen (checked in the hook below); Google and GitHub sign-ups agree in
         // the app right after their first sign-in (POST /api/me/agreement)
         before: async (user, ctx) => {
           const agreement = (ctx?.body as { agreement?: unknown } | undefined)?.agreement;

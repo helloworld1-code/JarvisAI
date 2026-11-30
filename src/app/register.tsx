@@ -22,6 +22,7 @@ import {
   fetchSocialProviders,
   rememberAgreement,
   startSocialSignIn,
+  visibleSocialProviders,
 } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
 import { passwordHint, passwordOk } from "@/lib/password-rules";
@@ -40,7 +41,7 @@ export default function RegisterScreen() {
   // the agreement opens after the form checks out; nothing is created until you agree
   const [agreementOpen, setAgreementOpen] = useState(false);
   const { captcha, getToken } = useCaptcha();
-  // Google: whether the server offers it, whether it's waiting for your agreement, and whether it's starting
+  // Google and GitHub: whether the server offers them, whether it's waiting for your agreement, and whether it's starting
   const [providers, setProviders] = useState<SocialProvider[]>([]);
   const [pendingSocial, setPendingSocial] = useState<SocialProvider | null>(null);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
@@ -78,7 +79,7 @@ export default function RegisterScreen() {
     setAgreementOpen(true);
   };
 
-  // Google: agree to the Terms first, as with email
+  // Google and GitHub: agree to the Terms first, as with email
   const chooseSocial = (provider: SocialProvider) => {
     if (loading || socialBusy) return;
     setError("");
@@ -211,7 +212,7 @@ export default function RegisterScreen() {
         <AuthText>Already have an account?</AuthText>
         <AuthLink onPress={() => router.replace("/login")}>Sign in</AuthLink>
       </View>
-      <SocialButtons onPress={chooseSocial} busy={socialBusy} />
+      <SocialButtons providers={visibleSocialProviders(providers)} onPress={chooseSocial} busy={socialBusy} />
       {captcha}
       <AgreementSheet
         visible={agreementOpen}

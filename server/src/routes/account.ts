@@ -22,7 +22,7 @@ async function deletePhotos(owner: string) {
   } while (token);
 }
 
-/** Records that you agreed to the current Terms of Use and Privacy Policy (e.g. after your first Google sign-in) */
+/** Records that you agreed to the current Terms of Use and Privacy Policy (e.g. after your first Google or GitHub sign-in) */
 account.post('/me/agreement', async (c) => {
   const body = await readJson(c, z.object({ version: z.literal(env.AGREEMENT_VERSION) }));
   if (body instanceof Response) return body;

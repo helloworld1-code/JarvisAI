@@ -20,7 +20,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       heading: 'What we collect',
       paragraphs: ['We collect only what JarvisAI needs to work:'],
       points: [
-        'Account details: your email address and password, or the basic profile Google shares if you sign in with it (your name, email and picture). Your password is stored on our server only in a scrambled form we cannot read.',
+        'Account details: your email address and password, or the basic profile Google or GitHub shares if you sign in with one of them (your name, email and picture). Your password is stored on our server only in a scrambled form we cannot read.',
         'Profile details you choose to add: your name, birthdate, address, mobile number, profile picture and cover photo. All of these are optional.',
         'Your chats: the messages you send, Jarvis’s replies, the names of files you attach, your projects and their instructions, and replies you save to your Library. Temporary chats are not saved.',
         'Attachments: images and the text of files you attach are sent with your message so Jarvis can answer. We keep only the file name in your chat history, not the image or file itself.',
@@ -43,6 +43,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       points: [
         'Our hosting provider runs JarvisAI’s own server, which stores your account, profile, photos, chats, projects, saved replies and usage.',
         'Google, if you choose to sign in with it, confirms who you are and shares your basic profile with us.',
+        'GitHub, if you choose to sign in with it, confirms who you are and shares your public profile and confirmed email address with us. We don’t ask for access to your code or repositories.',
         'OpenRouter and the AI model providers it connects to receive your messages, attachments and any project instructions in order to write replies.',
         'Groq receives your messages when you pick a Groq model, and your voice recordings for transcription.',
       ],

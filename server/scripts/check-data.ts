@@ -1,7 +1,7 @@
 /**
  * Checks that the data routes work and that one account can never read, change or delete another account's chats,
- * projects, saved replies, profile or photos. Runs against the API (docker compose up). From server/:
- * npm run check:data
+ * projects, saved replies, profile or photos. Needs the Docker stack and starts its own copy of the API (port 4102),
+ * so test emails never reach real inboxes. From server/: npm run check:data
  *
  * Makes two throwaway accounts (random passwords, never printed), confirms them through Mailpit, and deletes both
  * accounts and their photos at the end. Exits with code 1 if any check fails.
@@ -13,8 +13,10 @@ import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { env } from '../src/env.js';
 import { prisma } from '../src/lib/prisma.js';
 import { s3 } from '../src/lib/storage.js';
+import { CAPTCHA_HEADER, startOwnApi } from './own-api.js';
 
-const API = process.env.API_URL ?? 'http://localhost:4000';
+const ownApi = await startOwnApi(4102);
+const API = ownApi.url;
 const MAIL = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 const ORIGIN = env.APP_ORIGINS[0] ?? 'http://localhost:8081';
 
@@ -44,7 +46,7 @@ async function account(label: string): Promise<Account> {
   const email = `check-${label}-${randomUUID().slice(0, 8)}@jarvisai.test`;
   const password = `Aa1${randomBytes(12).toString('base64url')}`;
   emails.push(email);
-  const json = { 'content-type': 'application/json', origin: ORIGIN };
+  const json = { 'content-type': 'application/json', origin: ORIGIN, ...CAPTCHA_HEADER };
   const signUp = await fetch(`${API}/api/auth/sign-up/email`, { method: 'POST', headers: json, body: JSON.stringify({ email, password, name: label, agreement: 2 }) });
   if (signUp.status !== 200) throw new Error(`Sign-up for ${label} answered ${signUp.status}`);
   await fetch(await linkFromEmail(email, 'verify-email'), { redirect: 'manual' });
@@ -194,6 +196,7 @@ try {
   }
   await prisma.user.deleteMany({ where: { email: { in: emails } } }).catch(() => undefined);
   await prisma.$disconnect();
+  ownApi.stop();
 }
 
 const width = Math.max(...results.map((result) => result.name.length));

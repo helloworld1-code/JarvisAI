@@ -10,7 +10,7 @@ Progress:
 - [x] Phase 5: chat (streaming in the same format as before), voice, the 5-hour usage cap and delete account (`server/src/routes/ai.ts`, `account.ts`). Added on top of the old functions: per-user request limits, at most two replies streaming at once, Stop cancels the provider request, a stopped reply still counts toward usage, photos no longer overcount in the token estimate, and provider error text stays in the server log.
 - [x] The app's connection check no longer pings Supabase (that was the stream of `rest/v1 … 401` console errors); it will check this server's `/health` once the app points at it.
 - [x] Phase 6 (app): `src/lib/auth-client.ts` (Better Auth; sessions in http-only cookies on the web, secure storage on phones), `src/lib/api.ts`, all data and AI calls moved over, Supabase package and code removed. Google sits below the main button and its link on Sign in and Create account. Everyone agrees to the current Terms: email sign-ups while creating the account, Google sign-ups right after their first sign-in (declining removes the new account). Privacy Policy and Terms no longer name Supabase.
-- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" before its name; they go on the sign-in and create-account screens (desktop and mobile) in phase 6.
+- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" and GitHub's mark before their names (GitHub shows once the server has its keys); they go on the sign-in and create-account screens (desktop and mobile) in phase 6.
 - Checks (from `server/`, with the stack running): `npm run check:auth` (26: sign-up, confirmation email, sign-in, reset, headers, origins, size and rate limits), `npm run check:data` (30: every data route, and that one account can't see, change or delete another's data) and `npm run check:ai` (30: chat, streaming, Stop, fallback, limits, voice, cap and delete account, against a fake AI service so no credits are spent). All pass.
 
 ## Goal
@@ -101,7 +101,7 @@ Built into the new server:
 
 ## Decisions already made
 
-- **Sign-in:** Better Auth, with email and password plus Google. **Data:** start fresh, since the app isn't launched (old Supabase accounts and chats are not copied). **CAPTCHA:** Cloudflare Turnstile.
+- **Sign-in:** Better Auth, with email and password plus Google and GitHub (Apple at App Store time: it needs the $99/year developer account and a real https address). **Data:** start fresh, since the app isn't launched (old Supabase accounts and chats are not copied). **CAPTCHA:** Cloudflare Turnstile.
 - **Development:** Docker Desktop on your Mac. **Launch host:** decided in phase 9.
 
 ## Risks
