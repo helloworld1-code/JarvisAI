@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { BirthdatePickerSheet, CountryPickerSheet, formatBirthdate } from '@/components/profile/pickers';
@@ -36,6 +37,8 @@ type PhotoKind = 'avatar' | 'cover';
 /** Edit your profile: cover and profile photos, name, birthdate, mobile number (with country code) and address */
 export default function ProfileScreen() {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
   const [urls, setUrls] = useState<{ avatar: string | null; cover: string | null }>({ avatar: null, cover: null });
@@ -146,7 +149,8 @@ export default function ProfileScreen() {
           accessibilityLabel="Go back"
           hitSlop={10}
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
-          style={({ pressed }) => [styles.round, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.round, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
         </Pressable>
         <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
@@ -186,7 +190,8 @@ export default function ProfileScreen() {
                 ) : !urls.cover ? (
                   <Text style={[styles.coverHint, { color: c.muted }]}>Add a cover photo</Text>
                 ) : null}
-                <View style={[styles.chip, { backgroundColor: c.card, borderColor: c.rim }]}>
+                <View style={[styles.chip, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark)]}>
+                  <GlassBackdrop mode={glass} dark={dark} />
                   <Text style={[styles.chipLabel, { color: c.ink }]}>{urls.cover ? 'Change cover' : 'Add cover'}</Text>
                 </View>
               </Pressable>
@@ -212,7 +217,8 @@ export default function ProfileScreen() {
                 </Pressable>
               </View>
 
-              <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }]}>
+              <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
+                <GlassBackdrop mode={glass} dark={dark} />
                 <View ref={nameRef} collapsable={false} style={styles.field}>
                   <Text style={label}>Full name</Text>
                   <TextInput

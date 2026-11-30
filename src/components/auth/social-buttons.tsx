@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
 export type SocialProvider = 'google' | 'facebook';
@@ -35,6 +36,8 @@ const LABEL: Record<SocialProvider, string> = { google: 'Continue with Google', 
 
 function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialProvider; onPress: () => void; busy: boolean; disabled: boolean }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   return (
     <Pressable
       accessibilityRole="button"
@@ -45,9 +48,11 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: c.card, borderColor: c.rim },
-        pressed && { opacity: 0.75 },
+        glassSurface(glass, c.card, dark),
+        pressed && (glass === 'none' ? { opacity: 0.75 } : glassPressed),
         disabled && !busy && { opacity: 0.5 },
       ]}>
+      <GlassBackdrop mode={glass} dark={dark} />
       {busy ? <ActivityIndicator color={c.ink} /> : provider === 'google' ? <GoogleLogo /> : <FacebookLogo />}
       <Text style={[styles.label, { color: c.ink }]}>{LABEL[provider]}</Text>
     </Pressable>

@@ -14,6 +14,7 @@ import {
   type SpeakingVoice,
   type VoiceOption,
 } from '@/lib/speaking-voice';
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
 const MORE_VOICES =
@@ -26,6 +27,8 @@ const MORE_VOICES =
 /** Choose Jarvis's accent, voice and tone; every choice plays a short preview */
 export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const choice = useSpeakingVoice();
   const [voices, setVoices] = useState<VoiceOption[] | null>(null);
@@ -85,7 +88,8 @@ export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClo
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close voice choices" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
-        <View style={[styles.sheet, { backgroundColor: c.card, borderColor: c.rim, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        <View style={[styles.sheet, { backgroundColor: c.card, borderColor: c.rim, paddingBottom: Math.max(insets.bottom, 16) + 8 }, glassSurface(glass, c.card, dark, 'strong')]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <View style={[styles.grabber, { backgroundColor: c.fieldRim }]} />
           <View style={styles.headerRow}>
             <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>Jarvis&apos;s voice</Text>

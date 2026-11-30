@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type PressableStateCallbackType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FREE_MODELS, modelById, setModelChoice, useModelChoice } from '@/lib/jarvis-models';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -191,6 +192,8 @@ export function ComposerOptions({
 /** A list that rises from the bottom on phones and sits as a centred card on wide screens */
 function OptionSheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width >= 768;
@@ -204,7 +207,9 @@ function OptionSheet({ visible, title, onClose, children }: { visible: boolean; 
             styles.sheet,
             wide ? styles.sheetWide : { paddingBottom: Math.max(insets.bottom, 12) + 6 },
             { backgroundColor: c.card, borderColor: c.rim },
+            glassSurface(glass, c.card, dark, 'strong'),
           ]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text accessibilityRole="header" style={[styles.sheetTitle, { color: c.ink }]}>{title}</Text>
           <ScrollView contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator={false}>
             {children}

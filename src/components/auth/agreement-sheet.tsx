@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
 /**
@@ -36,6 +37,8 @@ export function AgreementSheet({
   onOpenDocument: (document: 'terms' | 'privacy') => void;
 }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width >= 768;
@@ -76,7 +79,9 @@ export function AgreementSheet({
             styles.sheet,
             wide ? styles.sheetWide : { paddingBottom: Math.max(insets.bottom, 16) + 6 },
             { backgroundColor: c.card, borderColor: c.rim },
+            glassSurface(glass, c.card, dark, 'strong'),
           ]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>Before you start</Text>
             <Text style={[styles.lead, { color: c.muted }]}>Here’s what JarvisAI collects and where it goes.</Text>

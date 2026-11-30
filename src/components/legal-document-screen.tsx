@@ -3,6 +3,7 @@ import Head from 'expo-router/head';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { DotGrid } from '@/components/dot-grid';
 import { LEGAL_UPDATED, type LegalDocument } from '@/lib/legal';
 import { FONT, usePipColors } from '@/theme/pip';
@@ -10,6 +11,8 @@ import { FONT, usePipColors } from '@/theme/pip';
 /** A legal document (Terms of Use, Privacy Policy) as a readable page; open to everyone, signed in or not */
 export function LegalDocumentScreen({ document }: { document: LegalDocument }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
 
   const goBack = () => {
@@ -29,12 +32,14 @@ export function LegalDocumentScreen({ document }: { document: LegalDocument }) {
           accessibilityLabel="Go back"
           hitSlop={10}
           onPress={goBack}
-          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 32 }]}>
-        <View style={[styles.page, { backgroundColor: c.card, borderColor: c.rim }]}>
+        <View style={[styles.page, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>{document.title}</Text>
           <Text style={[styles.updated, { color: c.muted }]}>{`Last updated ${LEGAL_UPDATED}`}</Text>
           <Text selectable style={[styles.paragraph, { color: c.ink }]}>{document.intro}</Text>

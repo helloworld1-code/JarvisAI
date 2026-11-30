@@ -1,47 +1,27 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Platform } from 'react-native';
-import { isLiquidGlassAvailable } from 'expo-glass-effect';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
+import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 
 const GlassEffectContext = createContext(false);
 
+/**
+ * Whether this device draws Apple's Liquid Glass (iOS 26 and later). Reduce Transparency and Increase Contrast are
+ * left to iOS, which frosts the glass by itself for people who turn them on.
+ */
+function detectLiquidGlass() {
+  if (Platform.OS !== 'ios') return false;
+  try {
+    // the second check avoids a crash on some iOS 26 betas whose glass API is incomplete
+    return isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+  } catch {
+    return false;
+  }
+}
+
 export function GlassEffectProvider({ children }: { children: ReactNode }) {
-  const [enabled, setEnabled] = useState(false);
-
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-
-    let active = true;
-    const update = (reduceTransparency: boolean) => {
-      let available = false;
-      if (!reduceTransparency) {
-        try {
-          available = isLiquidGlassAvailable();
-        } catch {
-          available = false;
-        }
-      }
-      if (active) setEnabled(available);
-    };
-
-    AccessibilityInfo.isReduceTransparencyEnabled()
-      .then(update)
-      .catch(() => update(true));
-    const subscription = AccessibilityInfo.addEventListener(
-      'reduceTransparencyChanged',
-      update,
-    );
-
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, []);
-
-  return (
-    <GlassEffectContext.Provider value={enabled}>
-      {children}
-    </GlassEffectContext.Provider>
-  );
+  // the device can't change while the app runs, so this is worked out once
+  const [enabled] = useState(detectLiquidGlass);
+  return <GlassEffectContext.Provider value={enabled}>{children}</GlassEffectContext.Provider>;
 }
 
 export function useLiquidGlass() {

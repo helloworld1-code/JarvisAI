@@ -45,8 +45,6 @@ example
 /ios
 /android
 
-# Supabase CLI local state
-supabase/.temp/
 
 # local Claude Code skills (installed with `npx skills add`, not part of the app)
 .claude/skills/

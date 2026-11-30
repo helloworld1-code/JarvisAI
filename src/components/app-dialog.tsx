@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
 /**
@@ -40,6 +41,8 @@ function close(dialog: Dialog, button?: DialogButton) {
 export function AppDialogHost() {
   const dialog = useSyncExternalStore(subscribe, getCurrent, getServerCurrent);
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const cancel = dialog?.buttons.find((button) => button.style === 'cancel');
 
   // Escape cancels on the web
@@ -69,7 +72,8 @@ export function AppDialogHost() {
         <View
           accessibilityViewIsModal
           accessibilityRole="alert"
-          style={[styles.card, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }]}>
+          style={[styles.card, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }, glassSurface(glass, c.card, dark, 'strong')]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>{dialog.title}</Text>
           {dialog.message ? <Text style={[styles.message, { color: c.muted }]}>{dialog.message}</Text> : null}
           <View style={[styles.buttons, stacked && styles.buttonsStacked]}>

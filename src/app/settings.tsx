@@ -6,6 +6,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { deleteAccount } from '@/lib/account';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
@@ -27,6 +28,8 @@ const THEME_CHOICES: { id: ThemePreference; label: string }[] = [
 /** Settings in the Pip look: Pip peeks over the account card; appearance, about and log out below */
 export default function SettingsScreen() {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const pip = usePip();
@@ -132,7 +135,7 @@ export default function SettingsScreen() {
   };
 
   const version = Constants.expoConfig?.version ?? '1.0.0';
-  const card = [styles.card, { backgroundColor: c.card, borderColor: c.rim }];
+  const card = [styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')];
 
   const accountCard = (
           <PipPeekCard pip={pip} width={cardWidth} cardStyle={styles.accountCard}>
@@ -167,6 +170,7 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>Appearance</Text>
             <View style={card}>
+              <GlassBackdrop mode={glass} dark={dark} />
               <Text style={[styles.rowTitle, { color: c.ink }]}>Theme</Text>
               <Text style={[styles.rowDetail, { color: c.muted }]}>System follows your phone&apos;s light or dark mode.</Text>
               <View style={[styles.segments, { backgroundColor: c.field, borderColor: c.fieldRim }]}>
@@ -195,6 +199,7 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>Voice</Text>
             <View style={card}>
+              <GlassBackdrop mode={glass} dark={dark} />
               <View style={styles.infoRow}>
                 <View style={styles.voiceCopy}>
                   <Text style={[styles.rowTitle, { color: c.ink }]}>Jarvis&apos;s voice</Text>
@@ -217,6 +222,7 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <Text style={[styles.caption, styles.sectionLabel, { color: c.muted }]}>About</Text>
             <View style={card}>
+              <GlassBackdrop mode={glass} dark={dark} />
               <View style={styles.infoRow}>
                 <Text style={[styles.rowTitle, { color: c.ink }]}>Version</Text>
                 <Text style={[styles.mono, { color: c.muted }]}>{version}</Text>
@@ -255,7 +261,8 @@ export default function SettingsScreen() {
               accessibilityLabel="Log out"
               disabled={signingOut}
               onPress={confirmSignOut}
-              style={({ pressed }) => [styles.logout, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.logout, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
+              <GlassBackdrop mode={glass} dark={dark} />
               <Text style={[styles.logoutLabel, { color: c.error }]}>Log out</Text>
               {signingOut ? <ActivityIndicator color={c.error} /> : null}
             </Pressable>
@@ -287,7 +294,8 @@ export default function SettingsScreen() {
           accessibilityLabel="Go back"
           hitSlop={10}
           onPress={goBack}
-          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.backButton, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
         </Pressable>
         <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>

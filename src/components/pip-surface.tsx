@@ -1,24 +1,38 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { usePipColors } from '@/theme/pip';
 
 type SurfaceProps = {
   children: ReactNode;
-  /** the surface's fill (the name matches the old glass surface's prop) */
+  /** the surface's fill where there is no glass */
   fallbackColor: ColorValue;
   style?: StyleProp<ViewStyle>;
-  // accepted so existing call sites keep working; the Pip look has no glass
   dark?: boolean;
   accent?: string;
+  /** colours the glass, e.g. for a switched-on button */
   tintColor?: ColorValue;
+  /** the glass reacts to touch (for controls you press) */
   interactive?: boolean;
 };
 
-/** A flat card in the Pip look: a fill, a faint rim and continuous corners */
-export function Surface({ children, fallbackColor, style }: SurfaceProps) {
+/**
+ * A floating control's surface (message bar, header buttons, bubbles): Liquid Glass on iOS 26+, frosted glass in
+ * browsers on Apple devices, the flat Pip card elsewhere (see components/glass.tsx).
+ */
+export function Surface({ children, fallbackColor, style, dark, tintColor, interactive }: SurfaceProps) {
   const c = usePipColors();
-  return <View style={[styles.surface, { backgroundColor: fallbackColor, borderColor: c.rim }, style]}>{children}</View>;
+  const mode = useGlassMode();
+  const systemDark = useIsDark();
+  const isDark = dark ?? systemDark;
+  const fill = tintColor ?? fallbackColor;
+  return (
+    <View style={[styles.surface, { borderColor: c.rim }, glassSurface(mode, fill, isDark), mode === 'frosted' && tintColor ? { backgroundColor: tintColor } : null, style]}>
+      <GlassBackdrop mode={mode} interactive={interactive} tint={tintColor} dark={isDark} />
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

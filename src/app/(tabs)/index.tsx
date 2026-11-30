@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  DevSettings,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
@@ -26,7 +27,7 @@ import * as Linking from 'expo-linking';
 import { useNetworkState } from 'expo-network';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 
 import { AccountMenu } from '@/components/account-menu';
@@ -41,7 +42,9 @@ import { ReplyActionButton } from '@/components/chat/reply-action-button';
 import { ReplyIcon } from '@/components/chat/reply-icons';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
+import { GlassBackdrop, glassSurface, useGlassMode } from '@/components/glass';
 import { Surface } from '@/components/pip-surface';
+import { ThoughtBubble } from '@/components/thought-bubble';
 import { DotWave } from '@/components/voice/dot-wave';
 import { FONT, PALETTE } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
@@ -52,6 +55,10 @@ import { useSavedReplies } from '@/context/saved-replies';
 import { subscribeToOpenChat } from '@/lib/open-chat-request';
 import { replySourceKey } from '@/lib/saved-replies';
 import { createConversationId } from '@/lib/chat-history';
+import { API_URL } from '@/lib/api-url';
+import { authClient } from '@/lib/auth-client';
+import { greeting, useDayPart } from '@/lib/greeting';
+import { fetchProfile } from '@/lib/profile';
 import {
   MAX_VOICE_RECORDING_MS,
   MicrophonePermissionError,
@@ -132,6 +139,7 @@ type IconName =
   | 'plus'
   | 'mic'
   | 'folder'
+  | 'wifi.slash'
   | 'chevron.right'
   | 'chevron.down'
   | 'bubble.left'
@@ -163,6 +171,7 @@ const androidSymbolNames = {
   photo: 'image',
   pencil: 'edit',
   globe: 'public',
+  'wifi.slash': 'wifi_off',
   'arrow.up': 'arrow_upward',
   plus: 'add',
   mic: 'mic',
@@ -191,9 +200,13 @@ const androidSymbolNames = {
 
 export default function HomeScreen() {
   const dark = useStableColorScheme() === 'dark';
+  // Liquid Glass (iOS 26+), frosted glass (Apple browsers) or solid, for every surface on this screen
+  const glass = useGlassMode();
   const [composerFocused, setComposerFocused] = useState(false);
   const networkState = useNetworkState();
   const [networkProbeFailed, setNetworkProbeFailed] = useState(false);
+  // bumped by the offline bubble to check the connection again right away
+  const [networkRecheck, setNetworkRecheck] = useState(0);
   const isOnline = networkState.isConnected !== false
     && networkState.isInternetReachable !== false
     && !networkProbeFailed;
@@ -268,6 +281,44 @@ export default function HomeScreen() {
   // Pip only animates while he is on screen: the empty home, not a conversation, voice mode or the open menu
   const pip = usePip({ active: !hasConversation && !voiceModeOpen && !drawerOpen });
 
+  // the home greeting: "Good morning Dwen, what can I do for you?", by this device's clock
+  const dayPart = useDayPart();
+  const { data: session } = authClient.useSession();
+  const [profileFirstName, setProfileFirstName] = useState('');
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      // your name from Edit profile, refreshed when you come back to this screen
+      void fetchProfile()
+        .then((profile) => {
+          if (active) setProfileFirstName(profile.fullName.trim().split(/\s+/)[0] ?? '');
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+  // otherwise the account's name, unless it was only made from the email address (e.g. "dwenrojas1")
+  const accountName = session?.user.name?.trim() ?? '';
+  const accountFirstName = accountName && accountName !== session?.user.email?.split('@')[0] ? (accountName.split(/\s+/)[0] ?? '') : '';
+  const firstName = profileFirstName || accountFirstName;
+
+  // the offline bubble: reload the site on the web, the app while developing, and otherwise check again and refresh
+  const reloadJarvis = () => {
+    pip.poke();
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') window.location.reload();
+      return;
+    }
+    if (__DEV__) {
+      DevSettings.reload();
+      return;
+    }
+    setNetworkProbeFailed(false);
+    setNetworkRecheck((count) => count + 1);
+  };
+
   const measureAttachmentMenu = useCallback(() => {
     if (!attachmentMenuOpen) return;
     requestAnimationFrame(() => {
@@ -335,9 +386,9 @@ export default function HomeScreen() {
   }, [attachmentMenuOpen, height, width, pendingAttachments.length, measureAttachmentMenu]);
 
   useEffect(() => {
-    // Jarvis's own server answers /health. Until the app uses that server (EXPO_PUBLIC_API_URL), only the device's
-    // own network status is used, so nothing is probed and nothing fills the browser console.
-    const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+    // Jarvis's own server answers /health (API_URL: on a phone in development, localhost is already swapped for the
+    // computer's address, so the phone checks the real server and not itself)
+    const apiUrl = API_URL;
     if (networkState.isConnected === false) {
       return;
     }
@@ -371,7 +422,7 @@ export default function HomeScreen() {
       clearInterval(interval);
       controller?.abort();
     };
-  }, [networkState.isConnected]);
+  }, [networkState.isConnected, networkRecheck]);
 
   useEffect(() => {
     let active = true;
@@ -666,11 +717,6 @@ export default function HomeScreen() {
     saveProject(projectId, name, instructions);
     setProjectDraft(null);
     if (isNew) enterProject(projectId);
-  };
-
-  const chooseQuickAction = (prompt: string) => {
-    setMessage(prompt);
-    inputRef.current?.focus();
   };
 
   const prepareImageAttachment = async (asset: ImagePicker.ImagePickerAsset): Promise<ChatAttachment> => {
@@ -1519,7 +1565,9 @@ export default function HomeScreen() {
               paddingTop: insets.top + 18,
               paddingBottom: Math.max(insets.bottom, 12) + 16,
             },
+            glassSurface(glass, colors.sidebar, dark, 'strong'),
           ]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           {menuContent}
         </View>
       ) : null}
@@ -1569,6 +1617,7 @@ export default function HomeScreen() {
               dark={dark}
               accent={colors.accent}
               fallbackColor={incognitoMode ? colors.primaryText : colors.surface}
+              tintColor={incognitoMode ? colors.primaryText : undefined}
               style={styles.headerButtonSurface}
               interactive>
               <Pressable
@@ -1655,7 +1704,8 @@ export default function HomeScreen() {
               <>
                 {isSending && liveReply?.answer ? (
                   // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
-                  <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, wide && styles.assistantReplyPlain]}>
+                  <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'), wide && styles.assistantReplyPlain]}>
+                    {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
                     <AssistantMarkdown content={liveReply.answer} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
                   </View>
                 ) : isSending ? (
@@ -1707,9 +1757,11 @@ export default function HomeScreen() {
                               backgroundColor: colors.surfaceElevated,
                               borderColor: colors.border,
                             },
+                            !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'),
                             // on desktop replies sit on the page; only your messages get a bubble
                             wide && styles.assistantReplyPlain,
                           ]}>
+                          {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
                           <AssistantMarkdown
                             content={turn.content}
                             dark={dark}
@@ -1764,7 +1816,9 @@ export default function HomeScreen() {
                           backgroundColor: colors.accentSoft,
                           borderColor: colors.border,
                         },
+                        glassSurface(glass, colors.accentSoft, dark, 'strong'),
                       ]}>
+                      <GlassBackdrop mode={glass} dark={dark} />
                       {turn.attachments?.length ? (
                         <View style={styles.userAttachmentList}>
                           {turn.attachments.map((attachment, attachmentIndex) =>
@@ -1801,12 +1855,24 @@ export default function HomeScreen() {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             <View style={styles.heroArea}>
-              <PipPeekCard pip={pip} width={Math.min(width - 32, 520)} cardStyle={styles.heroCard}>
+              <PipPeekCard
+                pip={pip}
+                width={Math.min(width - 32, 520)}
+                cardStyle={styles.heroCard}
+                bubble={
+                  !isOnline ? (
+                    // Jarvis thinking about the missing internet; tapping the bubble reloads
+                    <ThoughtBubble accessibilityLabel="No internet. Tap to reload Jarvis" onPress={reloadJarvis} reduceMotion={reduceMotion}>
+                      {icon('wifi.slash', '⚠', colors.primaryText, 18)}
+                      <Text style={[styles.reloadHint, { color: colors.secondaryText }]}>Tap to reload</Text>
+                    </ThoughtBubble>
+                  ) : null
+                }>
                 <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
                   {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : 'Jarvis'}
                 </Text>
                 <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.primaryText }]}>
-                  {incognitoMode ? 'Jarvis isn\u2019t looking' : !isOnline ? 'Jarvis is resting' : 'What can I help with?'}
+                  {incognitoMode ? 'Jarvis isn\u2019t looking' : !isOnline ? 'Jarvis is resting' : greeting(dayPart, firstName)}
                 </Text>
                 {incognitoMode ? (
                   <Text style={[styles.heroText, { color: colors.secondaryText }]}>
@@ -1817,31 +1883,7 @@ export default function HomeScreen() {
                   <Text style={[styles.heroText, { color: colors.secondaryText }]}>
                     Reconnect to the internet to chat. Your saved chats are still in the menu.
                   </Text>
-                ) : (
-                  <View style={styles.quickActions}>
-                    {(
-                      [
-                        // things the free models do well (they can't make images or browse the web)
-                        ['Write or edit', 'pencil', '✎', 'Help me write or edit: '],
-                        ['Summarize text', 'doc.text', '▤', 'Summarize this for me: '],
-                        ['Brainstorm ideas', 'sparkles', '✦', 'Help me brainstorm ideas for: '],
-                      ] as const
-                    ).map(([label, symbol, fallback, prompt]) => (
-                      <Pressable
-                        key={label}
-                        accessibilityRole="button"
-                        accessibilityLabel={label}
-                        onPress={() => chooseQuickAction(prompt)}
-                        style={(state) => [styles.quickAction, isHovered(state) && { backgroundColor: colors.accentSoft }, { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                        <View style={[styles.quickActionIcon, { backgroundColor: colors.surface }]}>
-                          {icon(symbol, fallback, colors.primaryText, 17)}
-                        </View>
-                        <Text style={[styles.quickActionText, { color: colors.primaryText }]}>{label}</Text>
-                        {icon('chevron.right', '›', colors.tertiaryText, 15)}
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
+                ) : null}
               </PipPeekCard>
               {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}
             </View>
@@ -1929,7 +1971,9 @@ export default function HomeScreen() {
                   },
                 ],
               },
+              glassSurface(glass, colors.sidebar, dark, 'strong'),
             ]}>
+            <GlassBackdrop mode={glass} dark={dark} />
             {menuContent}
           </Animated.View>
         </View>
@@ -1954,9 +1998,6 @@ const styles = StyleSheet.create({
   contentContainer: { flexGrow: 1, justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 0, paddingBottom: 20 },
   homeContentContainer: { justifyContent: 'center', paddingBottom: 12 },
   chatContentContainer: { justifyContent: 'flex-start', paddingHorizontal: 18, paddingTop: 14 },
-  quickActions: { gap: 8, marginTop: 22 },
-  quickAction: { minHeight: 52, borderRadius: 26, paddingLeft: 8, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  quickActionText: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
   messageList: { width: '100%', maxWidth: 716, alignSelf: 'center', gap: 16 },
   wideMessageList: { maxWidth: 796 },
   messageRow: { width: '100%', flexDirection: 'row' },
@@ -2094,8 +2135,8 @@ const styles = StyleSheet.create({
   historyGroupLabel: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14, marginLeft: 12, marginTop: 4, marginBottom: 4 },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
   heroCard: { padding: 26 },
+  reloadHint: { fontFamily: FONT.medium, fontSize: 9.5, marginTop: 2 },
   heroCaption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
   heroTitle: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
   heroText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },
-  quickActionIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

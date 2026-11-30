@@ -40,6 +40,7 @@ import { SymbolView } from 'expo-symbols';
 
 import { DotGrid } from '@/components/dot-grid';
 import { BOX, CARD_EDGE } from '@/components/pip/geometry';
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { usePip, type PipController } from '@/components/pip/use-pip';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
 import { skiaReady } from '@/lib/skia-ready';
@@ -152,13 +153,19 @@ export function PipPeekCard({
   width,
   children,
   cardStyle,
+  bubble,
 }: {
   pip: PipController;
   width: number;
   children: ReactNode;
   cardStyle?: StyleProp<ViewStyle>;
+  /** something floating beside Pip's head, like a thought bubble (e.g. the offline reload bubble) */
+  bubble?: ReactNode;
 }) {
   const c = useColors();
+  // the card is glass on Apple devices (see components/glass.tsx); Pip's body shows softly through it
+  const glass = useGlassMode();
+  const dark = useIsDark();
   // Pip is drawn in his design's units; on a phone he is a little larger relative to the card than in the design
   const scale = Math.min(0.9, Math.max(0.55, (width / 680) * 1.3));
   const headroom = 190 * scale;
@@ -171,7 +178,14 @@ export function PipPeekCard({
           <PipBody pip={pip} scale={scale} onPoke={pip.poke} style={[styles.pip, { left: pipLeft, top: pipTop }]} />
         </Suspense>
       ) : null}
-      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, cardStyle]}>{children}</View>
+      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong'), cardStyle]}>
+        <GlassBackdrop mode={glass} dark={dark} />
+        {children}
+      </View>
+      {bubble ? (
+        // up and to the left of his head, its tail pointing at him
+        <View style={{ position: 'absolute', top: 8 * scale, right: width * 0.26 + 96 * scale, zIndex: 3 }}>{bubble}</View>
+      ) : null}
       {canDrawPip ? (
         <Suspense fallback={null}>
           <PipHands pip={pip} scale={scale} style={[styles.pip, { left: pipLeft, top: pipTop }]} />

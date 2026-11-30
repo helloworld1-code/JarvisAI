@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef, type React
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type PressableStateCallbackType } from 'react-native';
 import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { appAlert } from '@/components/app-dialog';
 import { fetchProfile } from '@/lib/profile';
 import { authClient } from '@/lib/auth-client';
@@ -39,6 +40,8 @@ function JarvisMark({ color, size = 18 }: { color: string; size?: number }) {
 
 export function AccountMenu({ onNavigate }: { /** called before leaving the screen, e.g. to close the phone menu */ onNavigate?: () => void }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const { height } = useWindowDimensions();
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
   const [open, setOpen] = useState(false);
@@ -166,7 +169,9 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
             style={[
               styles.menu,
               { left: position.left, bottom: position.bottom, width: position.width, backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow },
+              glassSurface(glass, c.card, dark, 'strong'),
             ]}>
+            <GlassBackdrop mode={glass} dark={dark} />
             <Text numberOfLines={1} style={[styles.email, { color: c.muted }]}>
               {profile.email || 'Your Jarvis account'}
             </Text>

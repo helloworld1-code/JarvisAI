@@ -3,6 +3,7 @@ import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } f
 import * as Speech from 'expo-speech';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { DotGrid } from '@/components/dot-grid';
 import { PipPeekCard } from '@/components/auth/auth-ui';
 import { usePip } from '@/components/pip/use-pip';
@@ -44,6 +45,8 @@ const END_RED = '#E5484D';
 export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, onClose, renderIcon }: VoiceModeOverlayProps) {
   const insets = useSafeAreaInsets();
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const { width } = useWindowDimensions();
   const pip = usePip();
   const voice = useVoiceRecorder();
@@ -272,7 +275,8 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
           accessibilityRole="button"
           accessibilityLabel={`Jarvis's voice: ${voiceSummary}. Change voice`}
           onPress={() => void openVoicePicker()}
-          style={({ pressed }) => [styles.voiceButton, { backgroundColor: c.card, borderColor: c.rim }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.voiceButton, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
+          <GlassBackdrop mode={glass} dark={dark} />
           <Text style={[styles.voiceButtonLabel, { color: c.ink }]}>Voice</Text>
           <Text numberOfLines={1} style={[styles.voiceButtonDetail, { color: c.muted }]}>{voiceSummary}</Text>
         </Pressable>

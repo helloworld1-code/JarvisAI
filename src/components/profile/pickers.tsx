@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { COUNTRIES, flagOf, type Country } from '@/lib/countries';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -28,6 +29,8 @@ function SheetHeader({ title, onClose, action }: { title: string; onClose: () =>
 /** A searchable list of countries with their flags and dialling codes */
 export function CountryPickerSheet({ selected, onPick, onClose }: { selected: string; onPick: (country: Country) => void; onClose: () => void }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const results = useMemo(() => {
@@ -41,7 +44,8 @@ export function CountryPickerSheet({ selected, onPick, onClose }: { selected: st
 
   return (
     <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={onClose}>
-      <View style={[styles.sheet, { backgroundColor: c.page }]}>
+      <View style={[styles.sheet, { backgroundColor: c.page }, glassSurface(glass, c.page, dark, 'strong')]}>
+        <GlassBackdrop mode={glass} dark={dark} />
         <SheetHeader title="Country code" onClose={onClose} />
         <View style={styles.searchWrap}>
           <TextInput
@@ -90,6 +94,8 @@ const daysIn = (year: number, month: number) => new Date(year, month + 1, 0).get
 /** Pick a birthdate from three columns: month, day, year (YYYY-MM-DD out) */
 export function BirthdatePickerSheet({ value, onPick, onClose }: { value: string | null; onPick: (date: string) => void; onClose: () => void }) {
   const c = usePipColors();
+  const glass = useGlassMode();
+  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const thisYear = new Date().getFullYear();
   const initial = value ? value.split('-').map(Number) : [2000, 1, 1];
@@ -124,7 +130,8 @@ export function BirthdatePickerSheet({ value, onPick, onClose }: { value: string
 
   return (
     <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={onClose}>
-      <View style={[styles.sheet, { backgroundColor: c.page, paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.sheet, { backgroundColor: c.page, paddingBottom: insets.bottom + 12 }, glassSurface(glass, c.page, dark, 'strong')]}>
+        <GlassBackdrop mode={glass} dark={dark} />
         <SheetHeader title="Birthdate" onClose={onClose} action={{ label: 'Done', onPress: done }} />
         <Text style={[styles.preview, { color: c.ink }]}>
           {MONTHS[month]} {safeDay}, {year}
