@@ -7,6 +7,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { auth } from './auth.js';
 import { env, isProduction } from './env.js';
 import { withClientIp } from './lib/client-ip.js';
+import { checkEmail } from './lib/mailer.js';
 import { requireSession, type SignedIn } from './lib/session.js';
 import { account } from './routes/account.js';
 import { ai } from './routes/ai.js';
@@ -88,6 +89,8 @@ app.onError((error, c) => {
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`JarvisAI API listening on http://localhost:${info.port}`);
 });
+
+checkEmail();
 
 // photo storage is ready before anyone uploads; a failure is logged (photos fail) but sign-in and chat keep working
 ensureBucket().catch((error: unknown) => {

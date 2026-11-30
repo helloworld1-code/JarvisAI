@@ -29,6 +29,10 @@ const facebook =
     ? { facebook: { clientId: env.FACEBOOK_CLIENT_ID, clientSecret: env.FACEBOOK_CLIENT_SECRET } }
     : {};
 
+if (isProduction && !env.REQUIRE_EMAIL_VERIFICATION) {
+  throw new Error('REQUIRE_EMAIL_VERIFICATION must stay on in production.');
+}
+
 export const auth = betterAuth({
   appName: 'JarvisAI',
   baseURL: env.BETTER_AUTH_URL,
@@ -46,16 +50,17 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    requireEmailVerification: true,
+    // on for launch; REQUIRE_EMAIL_VERIFICATION=false in development signs new accounts straight in
+    requireEmailVerification: env.REQUIRE_EMAIL_VERIFICATION,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       sendLinkEmail(user.email, 'Reset your JarvisAI password', 'Someone asked to reset the password for your JarvisAI account.', 'Choose a new password', url);
     },
   },
   emailVerification: {
-    sendOnSignUp: true,
+    sendOnSignUp: env.REQUIRE_EMAIL_VERIFICATION,
     // trying to sign in before confirming sends a fresh link
-    sendOnSignIn: true,
+    sendOnSignIn: env.REQUIRE_EMAIL_VERIFICATION,
     autoSignInAfterVerification: true,
     sendVerificationEmail: async ({ user, url }) => {
       sendLinkEmail(user.email, 'Confirm your JarvisAI account', 'Welcome to JarvisAI. Confirm your email to finish creating your account.', 'Confirm email', url);

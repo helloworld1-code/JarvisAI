@@ -36,7 +36,11 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   SMTP_USER: optional,
   SMTP_PASS: optional,
+  // inside Docker, "localhost" in SMTP_HOST means this service instead (Mailpit)
+  SMTP_LOCALHOST_ALIAS: optional,
   MAIL_FROM: z.string().default('JarvisAI <no-reply@jarvisai.local>'),
+  // new accounts must confirm their email before signing in; switch off only for development
+  REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
 
   S3_ENDPOINT: z.url().default('http://localhost:9000'),
   // the address phones and browsers use for signed photo links (differs from S3_ENDPOINT inside Docker)

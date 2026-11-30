@@ -129,7 +129,9 @@ export default function RegisterScreen() {
       setDone(true);
       pip.setStatus("success");
       // the account opens once you confirm your email
-      setTimeout(() => router.replace({ pathname: "/login", params: { signup: "confirm" } }), 900);
+      // Gmail addresses get a button straight to Gmail to click the confirmation link
+      const gmail = /@(gmail|googlemail)\.com$/i.test(email.trim());
+      setTimeout(() => router.replace({ pathname: "/login", params: { signup: "confirm", ...(gmail ? { mailbox: "gmail" } : {}) } }), 900);
     } catch (e) {
       setAgreementOpen(false);
       pip.setStatus("idle");

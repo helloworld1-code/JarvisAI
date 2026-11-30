@@ -63,8 +63,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jarvis}:${POSTGRES_PASSWORD:-jarvis-dev-only}@db:5432/${POSTGRES_DB:-jarvis}
       S3_ENDPOINT: http://storage:9000
       S3_PUBLIC_ENDPOINT: http://localhost:9000
-      SMTP_HOST: mail
-      SMTP_PORT: "1025"
+      # SMTP_HOST=localhost in server/.env means Mailpit, which Docker reaches by its service name
+      SMTP_LOCALHOST_ALIAS: mail
     ports:
       # 0.0.0.0 so a phone on the same Wi-Fi can reach your Mac during testing
       - "4000:4000"

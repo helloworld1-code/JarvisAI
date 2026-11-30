@@ -6,12 +6,27 @@ import { env } from '../env.js';
  * Sign-up confirmation and password reset emails. In development they go to Mailpit (http://localhost:8025), which
  * catches everything; in production SMTP_* points at a real sender (Gmail, Resend, ...).
  */
+const host = env.SMTP_HOST === 'localhost' && env.SMTP_LOCALHOST_ALIAS ? env.SMTP_LOCALHOST_ALIAS : env.SMTP_HOST;
+const isLocal = host === 'localhost' || host === env.SMTP_LOCALHOST_ALIAS;
+
 const transport = nodemailer.createTransport({
-  host: env.SMTP_HOST,
+  host,
   port: env.SMTP_PORT,
   secure: env.SMTP_PORT === 465,
   auth: env.SMTP_USER && env.SMTP_PASS ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
 });
+
+/** Checks the email settings once at startup and says where email goes (never prints the password) */
+export function checkEmail() {
+  if (!isLocal && (!env.SMTP_USER || !env.SMTP_PASS)) {
+    console.warn(`Email: ${host} needs SMTP_USER and SMTP_PASS in server/.env; emails can't be sent until they're set.`);
+    return;
+  }
+  transport
+    .verify()
+    .then(() => console.log(`Email: sending through ${host}${isLocal ? ' (Mailpit, http://localhost:8025)' : ''}.`))
+    .catch((error: unknown) => console.error(`Email: ${host} refused the connection or sign-in:`, error instanceof Error ? error.message : error));
+}
 
 function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);

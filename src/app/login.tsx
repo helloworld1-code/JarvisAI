@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Linking, StyleSheet, TextInput, View } from "react-native";
 
 import {
   AuthLink,
@@ -19,7 +19,8 @@ import { authClient } from "@/lib/auth-client";
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginScreen() {
-  const { signup, verified, social, declined } = useLocalSearchParams<{
+  const { signup, verified, social, declined, mailbox } = useLocalSearchParams<{
+    mailbox?: string;
     signup?: string;
     verified?: string;
     social?: string;
@@ -122,6 +123,11 @@ export default function LoginScreen() {
       {signup === "created" ? <AuthMessage success>Account created. Sign in with your email and password.</AuthMessage> : null}
       {signup === "confirm" ? (
         <AuthMessage>Account created. Open the confirmation link we emailed you, then sign in.</AuthMessage>
+      ) : null}
+      {signup === "confirm" && mailbox === "gmail" ? (
+        <View style={styles.center}>
+          <AuthLink onPress={() => void Linking.openURL("https://mail.google.com/mail/u/0/#inbox")}>Open Gmail</AuthLink>
+        </View>
       ) : null}
       {verified ? <AuthMessage success>Email confirmed. Sign in with your email and password.</AuthMessage> : null}
       {social === "failed" && !error ? <AuthMessage error>That sign-in didn’t finish. Please try again.</AuthMessage> : null}
