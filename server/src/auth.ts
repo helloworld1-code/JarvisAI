@@ -69,6 +69,11 @@ export const auth = betterAuth({
 
   // Google and Facebook turn on only when their keys are in the environment
   socialProviders: { ...google, ...facebook },
+  // signing in with Google or Facebook joins the existing JarvisAI account that has the same email; both only share
+  // email addresses their owners have confirmed
+  account: {
+    accountLinking: { enabled: true, trustedProviders: ['google', 'facebook'] },
+  },
 
   // the Terms of Use and Privacy Policy version each person agreed to; only the server sets these
   user: {

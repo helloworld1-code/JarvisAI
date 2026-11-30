@@ -235,6 +235,12 @@ const api = spawn('npx', ['tsx', 'src/index.ts'], {
     GROQ_BASE_URL: `http://localhost:${FAKE_PORT}/groq`,
     OPENROUTER_API_KEY: 'fake-key-for-checks',
     GROQ_API_KEY: 'fake-key-for-checks',
+    // test emails go to Mailpit, never to real inboxes
+    SMTP_HOST: 'localhost',
+    SMTP_PORT: '1025',
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    REQUIRE_EMAIL_VERIFICATION: 'true',
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });

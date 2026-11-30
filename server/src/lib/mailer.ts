@@ -22,10 +22,16 @@ export function checkEmail() {
     console.warn(`Email: ${host} needs SMTP_USER and SMTP_PASS in server/.env; emails can't be sent until they're set.`);
     return;
   }
-  transport
-    .verify()
-    .then(() => console.log(`Email: sending through ${host}${isLocal ? ' (Mailpit, http://localhost:8025)' : ''}.`))
-    .catch((error: unknown) => console.error(`Email: ${host} refused the connection or sign-in:`, error instanceof Error ? error.message : error));
+  // a few tries: right after a container starts, its network can take a moment
+  const attempt = (triesLeft: number) =>
+    transport
+      .verify()
+      .then(() => console.log(`Email: sending through ${host}${isLocal ? ' (Mailpit, http://localhost:8025)' : ''}.`))
+      .catch((error: unknown) => {
+        if (triesLeft > 1) return void setTimeout(() => attempt(triesLeft - 1), 5_000);
+        console.error(`Email: ${host} refused the connection or sign-in:`, error instanceof Error ? error.message : error);
+      });
+  attempt(4);
 }
 
 function escapeHtml(text: string) {
