@@ -7,7 +7,7 @@ import { useThemePreference } from '@/context/appearance-preferences';
  * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
  * dark version (Pip stays white in both).
  */
-// Colour grading after Claude's: a warm canvas, a recessed sidebar a step darker, and raised cards and message box a
+// Colour grading: a warm canvas, a recessed sidebar a step darker, and raised cards and message box a
 // step lighter. Light is softened (no glaring whites) and dark is a warm charcoal rather than near-black. Muted and
 // faint text pass 4.5:1 (WCAG AA) on every surface of their theme: page, sidebar, card and field.
 export const PALETTE = {

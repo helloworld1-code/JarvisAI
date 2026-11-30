@@ -46,6 +46,6 @@ example
 /android
 
 
-# local Claude Code skills (installed with `npx skills add`, not part of the app)
-.claude/skills/
+# local editor and tool settings (not part of the app)
+.claude/
 skills-lock.json
