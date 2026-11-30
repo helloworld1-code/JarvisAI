@@ -24,10 +24,6 @@ const google =
   env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
     ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
     : {};
-const facebook =
-  env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET
-    ? { facebook: { clientId: env.FACEBOOK_CLIENT_ID, clientSecret: env.FACEBOOK_CLIENT_SECRET } }
-    : {};
 
 if (isProduction && !env.REQUIRE_EMAIL_VERIFICATION) {
   throw new Error('REQUIRE_EMAIL_VERIFICATION must stay on in production.');
@@ -44,8 +40,9 @@ export const auth = betterAuth({
     ...env.APP_ORIGINS,
     `${env.APP_SCHEME}://`,
     `${env.APP_SCHEME}://*`,
-    // Expo Go during development only
-    ...(isProduction ? [] : ['exp://', 'exp://**']),
+    // Expo Go during development only, and only the exact addresses listed (any exp:// address would let someone on
+    // the same network receive sign-in links)
+    ...(isProduction ? [] : env.EXPO_GO_ORIGINS.flatMap((origin) => [origin, `${origin}/**`])),
   ],
 
   emailAndPassword: {
@@ -67,12 +64,11 @@ export const auth = betterAuth({
     },
   },
 
-  // Google and Facebook turn on only when their keys are in the environment
-  socialProviders: { ...google, ...facebook },
-  // signing in with Google or Facebook joins the existing JarvisAI account that has the same email; both only share
-  // email addresses their owners have confirmed
+  // Google turns on only when its keys are in the environment
+  socialProviders: { ...google },
+  // signing in with Google joins the existing JarvisAI account that has the same email (Google confirms emails)
   account: {
-    accountLinking: { enabled: true, trustedProviders: ['google', 'facebook'] },
+    accountLinking: { enabled: true, trustedProviders: ['google'] },
   },
 
   // the Terms of Use and Privacy Policy version each person agreed to; only the server sets these
@@ -85,8 +81,8 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // email sign-ups agree on the create-account screen (checked in the hook below); Google and Facebook
-        // sign-ups agree in the app right after their first sign-in (POST /api/me/agreement)
+        // email sign-ups agree on the create-account screen (checked in the hook below); Google sign-ups agree in
+        // the app right after their first sign-in (POST /api/me/agreement)
         before: async (user, ctx) => {
           const agreement = (ctx?.body as { agreement?: unknown } | undefined)?.agreement;
           if (ctx?.path !== '/sign-up/email' || agreement !== env.AGREEMENT_VERSION) return { data: user };

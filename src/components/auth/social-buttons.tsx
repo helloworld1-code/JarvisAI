@@ -1,10 +1,10 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
-export type SocialProvider = 'google' | 'facebook';
+export type SocialProvider = 'google';
 
 /** Google's four-colour "G", as published in Google's sign-in branding guidelines (unaltered shapes and colours) */
 export function GoogleLogo({ size = 20 }: { size?: number }) {
@@ -18,21 +18,7 @@ export function GoogleLogo({ size = 20 }: { size?: number }) {
   );
 }
 
-/** Facebook's logo: the white "f" in the Facebook-blue circle (#0866FF, Meta's current brand colour) */
-export function FacebookLogo({ size = 20 }: { size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      {/* white behind the cut-out "f" so it stays white on dark backgrounds */}
-      <Circle cx={12} cy={12} r={11} fill="#FFFFFF" />
-      <Path
-        fill="#0866FF"
-        d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"
-      />
-    </Svg>
-  );
-}
-
-const LABEL: Record<SocialProvider, string> = { google: 'Continue with Google', facebook: 'Continue with Facebook' };
+const LABEL: Record<SocialProvider, string> = { google: 'Continue with Google' };
 
 function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialProvider; onPress: () => void; busy: boolean; disabled: boolean }) {
   const c = usePipColors();
@@ -53,18 +39,18 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
         disabled && !busy && { opacity: 0.5 },
       ]}>
       <GlassBackdrop mode={glass} dark={dark} />
-      {busy ? <ActivityIndicator color={c.ink} /> : provider === 'google' ? <GoogleLogo /> : <FacebookLogo />}
+      {busy ? <ActivityIndicator color={c.ink} /> : <GoogleLogo />}
       <Text style={[styles.label, { color: c.ink }]}>{LABEL[provider]}</Text>
     </Pressable>
   );
 }
 
 /**
- * An "or" line, then "Continue with Google" and "Continue with Facebook", each with the company's own logo before its
- * name. Goes below the screen's main button (Sign in, Create account).
+ * An "or" line, then "Continue with Google" with Google's own logo before its name. Goes below the screen's main
+ * button (Sign in, Create account).
  */
 export function SocialButtons({
-  providers = ['google', 'facebook'],
+  providers = ['google'],
   onPress,
   busy = null,
 }: {

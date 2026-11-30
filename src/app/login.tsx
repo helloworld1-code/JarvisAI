@@ -36,7 +36,7 @@ export default function LoginScreen() {
   const ready = EMAIL_OK.test(email.trim()) && password.length > 0;
 
   const { captcha, getToken } = useCaptcha();
-  // Google and Facebook: which ones the server offers, and which one is starting
+  // Google: whether the server offers it, and whether it's starting
   const [providers, setProviders] = useState<SocialProvider[]>([]);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
   useEffect(() => {

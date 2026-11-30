@@ -7,7 +7,7 @@ import { apiJson } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 
 /**
- * A link back into the app, for emails (confirm, reset password) and Google/Facebook sign-in: the web page's own
+ * A link back into the app, for emails (confirm, reset password) and Google sign-in: the web page's own
  * address on the web, the app's link (jarvismobile://…, or exp://… in Expo Go) on phones.
  */
 export function appLink(path: string) {
@@ -42,21 +42,21 @@ export function authErrorMessage(error: AuthError, fallback: string) {
   }
 }
 
-/** Which sign-in options the server has switched on (Google, Facebook) */
+/** Which sign-in options the server has switched on (Google) */
 export async function fetchSocialProviders(): Promise<SocialProvider[]> {
   try {
     const config = await apiJson<{ socialProviders?: unknown }>('/api/config');
     return Array.isArray(config.socialProviders)
-      ? config.socialProviders.filter((item): item is SocialProvider => item === 'google' || item === 'facebook')
+      ? config.socialProviders.filter((item): item is SocialProvider => item === 'google')
       : [];
   } catch {
     return [];
   }
 }
 
-const PROVIDER_NAME: Record<SocialProvider, string> = { google: 'Google', facebook: 'Facebook' };
+const PROVIDER_NAME: Record<SocialProvider, string> = { google: 'Google' };
 
-// Agreeing on the create-account screen, then continuing with Google or Facebook: the agreement is kept on this device
+// Agreeing on the create-account screen, then continuing with Google: the agreement is kept on this device
 // for a few minutes so the app can record it on the new account when you come back, instead of asking again.
 const PENDING_AGREEMENT_KEY = 'jarvis.pendingAgreement';
 const PENDING_AGREEMENT_MS = 30 * 60 * 1000;
@@ -84,7 +84,7 @@ export async function recordAgreement(version: number) {
 }
 
 /**
- * Continue with Google or Facebook. The web page goes to the provider and comes back signed in; phones open it in a
+ * Continue with Google. The web page goes to Google and comes back signed in; phones open it in a
  * secure in-app browser and return to the app. Resolves with an error message, or null when it went ahead.
  */
 export async function startSocialSignIn(provider: SocialProvider, available: SocialProvider[]): Promise<string | null> {

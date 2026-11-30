@@ -40,7 +40,7 @@ export default function RegisterScreen() {
   // the agreement opens after the form checks out; nothing is created until you agree
   const [agreementOpen, setAgreementOpen] = useState(false);
   const { captcha, getToken } = useCaptcha();
-  // Google and Facebook: which ones the server offers, the one waiting for your agreement, and the one starting
+  // Google: whether the server offers it, whether it's waiting for your agreement, and whether it's starting
   const [providers, setProviders] = useState<SocialProvider[]>([]);
   const [pendingSocial, setPendingSocial] = useState<SocialProvider | null>(null);
   const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
@@ -78,7 +78,7 @@ export default function RegisterScreen() {
     setAgreementOpen(true);
   };
 
-  // Google or Facebook: agree to the Terms first, as with email
+  // Google: agree to the Terms first, as with email
   const chooseSocial = (provider: SocialProvider) => {
     if (loading || socialBusy) return;
     setError("");

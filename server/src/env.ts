@@ -29,6 +29,8 @@ const schema = z.object({
   APP_ORIGINS: list,
   // the phone app's link scheme from app.json (expo.scheme)
   APP_SCHEME: z.string().regex(/^[a-z][a-z0-9+.-]*$/).default('jarvismobile'),
+  // development only: the exact Expo Go addresses allowed for sign-in links, e.g. exp://192.168.1.20:8081
+  EXPO_GO_ORIGINS: list,
   // behind a hosting proxy: the header it sets with the caller's address (e.g. cf-connecting-ip); empty = direct
   TRUSTED_CLIENT_IP_HEADER: optional.transform((value) => value?.toLowerCase()),
 
@@ -65,8 +67,6 @@ const schema = z.object({
   TURNSTILE_SECRET_KEY: optional,
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
-  FACEBOOK_CLIENT_ID: optional,
-  FACEBOOK_CLIENT_SECRET: optional,
 });
 
 const parsed = schema.safeParse(process.env);

@@ -5,12 +5,12 @@ Status (2026-11-29): **phases 1–5 done; phase 6 (the app on this server) mostl
 Progress:
 - [x] Phase 1: `docker-compose.yml` (Postgres, RustFS for photos, Mailpit, API), `server/` (Hono, Prisma 7.10.1, Better Auth 1.7.29), Dockerfile with a package cache, settings checked at startup, security headers, strict CORS, request size limit, `/health`. MinIO was replaced by **RustFS** because MinIO stopped publishing free Docker images; the S3 code is the same.
 - [x] Phase 2: schema with Better Auth's tables (matches its generator) and the six JarvisAI tables; first migration `20261129132810_init` applied.
-- [x] Phase 3: email and password with confirmation, password reset, your password rule on the server, rate limits, http-only session cookies, Turnstile, Google and Facebook (each on when its keys are set). Callers can't fake their address to dodge rate limits: the API sets it itself (`server/src/lib/client-ip.ts`).
+- [x] Phase 3: email and password with confirmation, password reset, your password rule on the server, rate limits, http-only session cookies, Turnstile, Google sign-in (on when its keys are set). Callers can't fake their address to dodge rate limits: the API sets it itself (`server/src/lib/client-ip.ts`).
 - [x] Phase 4: chats, projects, saved replies, profile and photos (`server/src/routes/`). The server names and checks every photo (real JPEG, PNG or WebP, up to 5 MB) and links it to the profile itself.
 - [x] Phase 5: chat (streaming in the same format as before), voice, the 5-hour usage cap and delete account (`server/src/routes/ai.ts`, `account.ts`). Added on top of the old functions: per-user request limits, at most two replies streaming at once, Stop cancels the provider request, a stopped reply still counts toward usage, photos no longer overcount in the token estimate, and provider error text stays in the server log.
 - [x] The app's connection check no longer pings Supabase (that was the stream of `rest/v1 … 401` console errors); it will check this server's `/health` once the app points at it.
-- [x] Phase 6 (app): `src/lib/auth-client.ts` (Better Auth; sessions in http-only cookies on the web, secure storage on phones), `src/lib/api.ts`, all data and AI calls moved over, Supabase package and code removed. Google and Facebook sit below the main button and its link on Sign in and Create account. Everyone agrees to the current Terms: email sign-ups while creating the account, Google and Facebook sign-ups right after their first sign-in (declining removes the new account). Privacy Policy and Terms no longer name Supabase.
-- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" and Facebook's official "f" before their names; they go on the sign-in and create-account screens (desktop and mobile) in phase 6.
+- [x] Phase 6 (app): `src/lib/auth-client.ts` (Better Auth; sessions in http-only cookies on the web, secure storage on phones), `src/lib/api.ts`, all data and AI calls moved over, Supabase package and code removed. Google sits below the main button and its link on Sign in and Create account. Everyone agrees to the current Terms: email sign-ups while creating the account, Google sign-ups right after their first sign-in (declining removes the new account). Privacy Policy and Terms no longer name Supabase.
+- [x] Sign-in buttons: `src/components/auth/social-buttons.tsx` with Google's official "G" before its name; they go on the sign-in and create-account screens (desktop and mobile) in phase 6.
 - Checks (from `server/`, with the stack running): `npm run check:auth` (26: sign-up, confirmation email, sign-in, reset, headers, origins, size and rate limits), `npm run check:data` (30: every data route, and that one account can't see, change or delete another's data) and `npm run check:ai` (30: chat, streaming, Stop, fallback, limits, voice, cap and delete account, against a fake AI service so no credits are spent). All pass.
 
 ## Goal
@@ -101,7 +101,7 @@ Built into the new server:
 
 ## Decisions already made
 
-- **Sign-in:** Better Auth, with email and password plus Google and Facebook. **Data:** start fresh, since the app isn't launched (old Supabase accounts and chats are not copied). **CAPTCHA:** Cloudflare Turnstile.
+- **Sign-in:** Better Auth, with email and password plus Google. **Data:** start fresh, since the app isn't launched (old Supabase accounts and chats are not copied). **CAPTCHA:** Cloudflare Turnstile.
 - **Development:** Docker Desktop on your Mac. **Launch host:** decided in phase 9.
 
 ## Risks

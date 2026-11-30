@@ -7,6 +7,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { auth } from './auth.js';
 import { env, isProduction } from './env.js';
 import { withClientIp } from './lib/client-ip.js';
+import { refuseUnlistedExpoCallback } from './lib/expo-callback-guard.js';
 import { checkEmail } from './lib/mailer.js';
 import { requireSession, type SignedIn } from './lib/session.js';
 import { account } from './routes/account.js';
@@ -45,14 +46,17 @@ app.use(
 // requests bigger than a chat with photos are refused before they're read
 app.use('/api/*', bodyLimit({ maxSize: 12 * 1024 * 1024, onError: (c) => c.json({ error: 'That request is too large.' }, 413) }));
 
-app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(withClientIp(c)));
+app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
+  const refused = await refuseUnlistedExpoCallback(c);
+  if (refused) return refused;
+  return auth.handler(withClientIp(c));
+});
 
 // public: which sign-in options this server offers, and the current Terms version (nothing secret)
 app.get('/api/config', (c) =>
   c.json({
     socialProviders: [
       ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? ['google'] : []),
-      ...(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET ? ['facebook'] : []),
     ],
     agreementVersion: env.AGREEMENT_VERSION,
   }),

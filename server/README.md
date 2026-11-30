@@ -7,7 +7,7 @@ emails) in Docker. The full plan and security checklist are in `../docs/backend-
 
 1. Install and open Docker Desktop.
 2. `cp .env.example .env` and fill it in: a `BETTER_AUTH_SECRET` (`openssl rand -base64 36`), and your OpenRouter and
-   Groq keys for real replies. Google, Facebook and Turnstile turn on only when their keys are set.
+   Groq keys for real replies. Google sign-in and Turnstile turn on only when their keys are set.
 3. From the repo root: `docker compose up -d --build`
 
 ## Everyday
