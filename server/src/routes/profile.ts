@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { env } from '../env.js';
 import { prisma } from '../lib/prisma.js';
 import { userId, type SignedIn } from '../lib/session.js';
-import { s3, s3Links } from '../lib/storage.js';
+import { linkSignerFor, s3 } from '../lib/storage.js';
 import { readJson } from '../lib/validate.js';
 
 /**
@@ -38,9 +38,9 @@ const profileBody = z.object({
 
 const kind = z.enum(['avatar', 'cover']);
 
-async function link(path: string | null) {
+async function link(path: string | null, requestHost: string | undefined) {
   if (!path) return null;
-  return getSignedUrl(s3Links, new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: path }), { expiresIn: LINK_SECONDS });
+  return getSignedUrl(linkSignerFor(requestHost), new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: path }), { expiresIn: LINK_SECONDS });
 }
 
 /** What the file really is, from its first bytes; the type a client claims isn't trusted */
@@ -60,8 +60,8 @@ profile.get('/me/profile', async (c) => {
     phoneCountry: row?.phoneCountry ?? 'PH',
     phoneNumber: row?.phoneNumber ?? '',
     address: row?.address ?? '',
-    avatarUrl: await link(row?.avatarPath ?? null),
-    coverUrl: await link(row?.coverPath ?? null),
+    avatarUrl: await link(row?.avatarPath ?? null, c.req.header('host')),
+    coverUrl: await link(row?.coverPath ?? null, c.req.header('host')),
   });
 });
 
@@ -101,7 +101,7 @@ profile.put('/me/photos/:kind', async (c) => {
   const previous = before?.[field];
   if (previous) await s3.send(new DeleteObjectCommand({ Bucket: env.S3_BUCKET, Key: previous })).catch(() => undefined);
 
-  return c.json({ url: await link(path) });
+  return c.json({ url: await link(path, c.req.header('host')) });
 });
 
 profile.delete('/me/photos/:kind', async (c) => {

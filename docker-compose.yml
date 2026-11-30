@@ -37,7 +37,8 @@ services:
       RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_CONSOLE_ENABLE: "true"
     ports:
-      - "127.0.0.1:9000:9000"
+      # all addresses, so a phone on the same Wi-Fi can open signed photo links (photos stay private without one)
+      - "9000:9000"
       - "127.0.0.1:9001:9001"
     volumes:
       - jarvis-storage:/data
