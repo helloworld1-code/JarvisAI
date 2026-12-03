@@ -15,6 +15,7 @@ import { SavedRepliesProvider } from "@/context/saved-replies";
 import { apiJson } from "@/lib/api";
 import { recordAgreement, takeRememberedAgreement } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
+import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
 
 // screens you can use while signed out
 const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password"];
@@ -94,8 +95,9 @@ export default function RootLayout() {
 
   // signed out: only the sign-in screens (and the Terms and Privacy pages); signed in: not the sign-in screens
   const route = String(segments[0] ?? "");
-  // the Terms of Use and Privacy Policy are open to everyone, signed in or not
-  const openToAll = route === "terms" || route === "privacy";
+  // the Terms of Use and Privacy Policy are open to everyone, signed in or not, and so is the page the email
+  // confirmation link lands on (it decides itself where to go)
+  const openToAll = route === "terms" || route === "privacy" || route === "verified";
   const inAuthRoute = AUTH_ROUTES.includes(route);
   const redirectTo =
     !sessionReady || openToAll
@@ -109,6 +111,9 @@ export default function RootLayout() {
   useEffect(() => {
     if (redirectTo) router.replace(redirectTo);
   }, [redirectTo]);
+
+  // web: when you confirm your email in a new tab, the signed-out tab you left opens Jarvis
+  useTakeOverVerifiedSignIn(sessionReady && !signedIn && route !== "verified", refetch);
 
   // the plain page with a spinner, shown while loading and over a screen you're about to be sent away from
   // (so a signed-out visitor never glimpses the home screen before the sign-in page)
@@ -156,6 +161,7 @@ export default function RootLayout() {
                 <Stack.Screen name="profile" />
                 <Stack.Screen name="terms" />
                 <Stack.Screen name="privacy" />
+                <Stack.Screen name="verified" />
               </Stack>
               <AgreementSheet
                 visible={needsAgreement && checkedRemembered && !readingDocument}

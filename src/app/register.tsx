@@ -119,7 +119,7 @@ export default function RegisterScreen() {
         // a name to start with; you can change it in Edit profile
         name: email.trim().split("@")[0] ?? "Jarvis user",
         // where the confirmation link brings you back to
-        callbackURL: appLink("/login?verified=1"),
+        callbackURL: appLink("/verified"),
         // the Terms version you agreed to; the server records it with its own timestamp (not an account field, so
         // Better Auth's types don't list it)
         agreement: AGREEMENT_VERSION,

@@ -400,11 +400,21 @@ export function PrimaryButton({ title, onPress, loading = false, done, loadingLa
           <Text style={[styles.buttonText, { color: c.buttonText }]}>{label}</Text>
           {counting ? (
             <View style={styles.countdown}>
-              <LayoutAnimationConfig skipEntering>
-                <Animated.Text key={countdown} entering={TICK} style={[styles.buttonText, styles.countdownDigits, { color: c.buttonText }]}>
-                  {countdown}
-                </Animated.Text>
-              </LayoutAnimationConfig>
+              {/* a fixed slot as wide as "00": the label is centred, so a narrower number (1, or 9 after 10)
+                  would otherwise pull "Resend in" sideways */}
+              <View>
+                <Text aria-hidden style={[styles.buttonText, styles.countdownSlot]}>
+                  {'0'.repeat(Math.max(2, String(countdown).length))}
+                </Text>
+                <LayoutAnimationConfig skipEntering>
+                  <Animated.Text
+                    key={countdown}
+                    entering={TICK}
+                    style={[styles.buttonText, styles.countdownDigits, { color: c.buttonText }]}>
+                    {countdown}
+                  </Animated.Text>
+                </LayoutAnimationConfig>
+              </View>
               <Text style={[styles.buttonText, { color: c.buttonText }]}>s</Text>
             </View>
           ) : null}
@@ -478,8 +488,8 @@ const styles = StyleSheet.create({
   buttonLabel: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   buttonText: { fontFamily: FONT.medium, fontSize: 17 },
   countdown: { flexDirection: 'row', marginLeft: -5 },
-  // equal-width digits, so 10 → 9 doesn't shift the text
-  countdownDigits: { fontVariant: ['tabular-nums'] },
+  countdownSlot: { opacity: 0 },
+  countdownDigits: { position: 'absolute', left: -8, right: -8, top: 0, textAlign: 'center' },
   link: { fontFamily: FONT.medium, fontSize: 14 },
   message: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
 });
