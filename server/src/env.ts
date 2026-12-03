@@ -46,7 +46,8 @@ const schema = z.object({
   SMTP_LOCALHOST_ALIAS: optional,
   MAIL_FROM: z.string().default('JarvisAI <no-reply@jarvisai.local>'),
   // production on hosts that block SMTP (Render's free plan): send through Brevo's web API instead (free, 300 a day)
-  BREVO_API_KEY: optional,
+  // pasted keys sometimes keep quote marks or a "key=" prefix; Brevo then answers "Key not found"
+  BREVO_API_KEY: optional.transform((value) => value?.replace(/^(?:BREVO_API_KEY\s*=\s*)?["']?|["']?$/g, '') || undefined),
   // new accounts must confirm their email before signing in; switch off only for development
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
 

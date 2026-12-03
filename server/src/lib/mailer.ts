@@ -49,7 +49,13 @@ async function sendWithBrevo(message: { to: string; subject: string; text: strin
 /** Checks the email settings once at startup and says where email goes (never prints the password) */
 export function checkEmail() {
   if (env.BREVO_API_KEY) {
-    console.log(`Email: sending through Brevo's web API as ${parseSender(env.MAIL_FROM).email}.`);
+    // says what kind of key it is (API keys start with xkeysib-, SMTP keys with xsmtpsib-), never the key itself
+    const kind = env.BREVO_API_KEY.startsWith('xkeysib-')
+      ? 'an API key'
+      : env.BREVO_API_KEY.startsWith('xsmtpsib-')
+        ? 'an SMTP key, which the web API refuses; make an API key under SMTP & API → API Keys'
+        : `not a Brevo API key (it should start with xkeysib-; this one is ${env.BREVO_API_KEY.length} characters)`;
+    console.log(`Email: sending through Brevo's web API as ${parseSender(env.MAIL_FROM).email}; BREVO_API_KEY is ${kind}.`);
     return;
   }
   if (!isLocal && (!env.SMTP_USER || !env.SMTP_PASS)) {
