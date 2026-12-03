@@ -33,6 +33,10 @@ const schema = z.object({
   EXPO_GO_ORIGINS: list,
   // behind a hosting proxy: the header it sets with the caller's address (e.g. cf-connecting-ip); empty = direct
   TRUSTED_CLIENT_IP_HEADER: optional.transform((value) => value?.toLowerCase()),
+  // production: the web app forwards /api/* to this server and signs each request with this shared secret (at least
+  // 32 characters). When set, only requests carrying it are served (plus /health), and the caller's address is read
+  // from the web app's forwarded header.
+  PROXY_SECRET: optional.refine((value) => !value || value.length >= 32, 'PROXY_SECRET needs at least 32 characters'),
 
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
@@ -41,6 +45,8 @@ const schema = z.object({
   // inside Docker, "localhost" in SMTP_HOST means this service instead (Mailpit)
   SMTP_LOCALHOST_ALIAS: optional,
   MAIL_FROM: z.string().default('JarvisAI <no-reply@jarvisai.local>'),
+  // production on hosts that block SMTP (Render's free plan): send through Brevo's web API instead (free, 300 a day)
+  BREVO_API_KEY: optional,
   // new accounts must confirm their email before signing in; switch off only for development
   REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
 

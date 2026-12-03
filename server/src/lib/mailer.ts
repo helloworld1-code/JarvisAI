@@ -4,7 +4,8 @@ import { env } from '../env.js';
 
 /**
  * Sign-up confirmation and password reset emails. In development they go to Mailpit (http://localhost:8025), which
- * catches everything; in production SMTP_* points at a real sender (Gmail, Resend, ...).
+ * catches everything; in production SMTP_* points at a real sender (Gmail, ...), or BREVO_API_KEY sends through
+ * Brevo's web API on hosts that block SMTP.
  */
 const host = env.SMTP_HOST === 'localhost' && env.SMTP_LOCALHOST_ALIAS ? env.SMTP_LOCALHOST_ALIAS : env.SMTP_HOST;
 const isLocal = host === 'localhost' || host === env.SMTP_LOCALHOST_ALIAS;
@@ -16,8 +17,35 @@ const transport = nodemailer.createTransport({
   auth: env.SMTP_USER && env.SMTP_PASS ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
 });
 
+/** "Name <address>" or "address" → Brevo's sender object */
+function parseSender(from: string) {
+  const match = /^(.*)<([^>]+)>\s*$/.exec(from);
+  return match ? { name: match[1]!.trim().replace(/^"|"$/g, ''), email: match[2]!.trim() } : { email: from.trim() };
+}
+
+/** Sends through Brevo's web API (HTTPS), for hosts that block SMTP */
+async function sendWithBrevo(message: { to: string; subject: string; text: string; html: string }) {
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': env.BREVO_API_KEY!, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      sender: parseSender(env.MAIL_FROM),
+      to: [{ email: message.to }],
+      subject: message.subject,
+      textContent: message.text,
+      htmlContent: message.html,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Brevo answered ${response.status}`);
+}
+
 /** Checks the email settings once at startup and says where email goes (never prints the password) */
 export function checkEmail() {
+  if (env.BREVO_API_KEY) {
+    console.log(`Email: sending through Brevo's web API as ${parseSender(env.MAIL_FROM).email}.`);
+    return;
+  }
   if (!isLocal && (!env.SMTP_USER || !env.SMTP_PASS)) {
     console.warn(`Email: ${host} needs SMTP_USER and SMTP_PASS in server/.env; emails can't be sent until they're set.`);
     return;
@@ -46,7 +74,9 @@ export function sendLinkEmail(to: string, subject: string, intro: string, button
 <p><a href="${escapeHtml(url)}" style="display:inline-block;background:#1E1C19;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none">${escapeHtml(buttonText)}</a></p>
 <p style="color:#605A52;font-size:13px">If you didn't ask for this, you can ignore this email.</p>
 </div>`;
-  void transport
-    .sendMail({ from: env.MAIL_FROM, to, subject, text: `${intro}\n\n${buttonText}: ${url}`, html })
-    .catch((error: unknown) => console.error('Email could not be sent:', error instanceof Error ? error.message : error));
+  const text = `${intro}\n\n${buttonText}: ${url}`;
+  const sending = env.BREVO_API_KEY
+    ? sendWithBrevo({ to, subject, text, html })
+    : transport.sendMail({ from: env.MAIL_FROM, to, subject, text, html });
+  void sending.catch((error: unknown) => console.error('Email could not be sent:', error instanceof Error ? error.message : error));
 }

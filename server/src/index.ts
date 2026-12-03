@@ -6,7 +6,7 @@ import { secureHeaders } from 'hono/secure-headers';
 
 import { auth } from './auth.js';
 import { env, isProduction } from './env.js';
-import { withClientIp } from './lib/client-ip.js';
+import { fromTrustedProxy, withClientIp } from './lib/client-ip.js';
 import { refuseUnlistedExpoCallback } from './lib/expo-callback-guard.js';
 import { checkEmail } from './lib/mailer.js';
 import { requireSession, type SignedIn } from './lib/session.js';
@@ -30,6 +30,15 @@ app.use(
     strictTransportSecurity: isProduction ? 'max-age=31536000; includeSubDomains' : false,
   }),
 );
+
+// In production everything goes through the JarvisAI web app (same address as the site, so sign-in cookies are
+// first-party and work in Safari). Requests that skip it and come straight to this server are refused.
+if (env.PROXY_SECRET) {
+  app.use('/api/*', async (c, next) => {
+    if (!fromTrustedProxy(c)) return c.json({ error: 'Not found.' }, 404);
+    await next();
+  });
+}
 
 // only the JarvisAI web app may call the API from a browser (phones don't send an Origin, so CORS doesn't apply)
 app.use(
