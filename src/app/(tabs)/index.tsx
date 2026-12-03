@@ -198,6 +198,25 @@ const androidSymbolNames = {
   trash: 'delete',
 } satisfies Record<IconName, AndroidSymbol>;
 
+/** Earlier turns sent with a new message: the last 14, long earlier replies shortened, and the oldest dropped
+ * until it fits what the server takes (36,000 characters in all), so a long reply never blocks the next message */
+const HISTORY_TURN_LIMIT = 8000;
+const HISTORY_TOTAL_LIMIT = 30000;
+function historyForRequest(turns: ChatTurn[]): ChatTurn[] {
+  const recent = turns.slice(-14).map((turn, index, all) => {
+    if (index === all.length - 1) return turn;
+    const content = turn.content.length > HISTORY_TURN_LIMIT ? `${turn.content.slice(0, HISTORY_TURN_LIMIT)}…` : turn.content;
+    return { role: turn.role, content };
+  });
+  const size = (turn: ChatTurn) =>
+    turn.content.length + (turn.attachments ?? []).reduce((sum, item) => sum + ('text' in item && typeof item.text === 'string' ? item.text.length : 0), 0);
+  let total = recent.reduce((sum, turn) => sum + size(turn), 0);
+  while (recent.length > 1 && total > HISTORY_TOTAL_LIMIT) total -= size(recent.shift()!);
+  // the history should start with one of your messages
+  while (recent.length > 1 && recent[0]!.role !== 'user') recent.shift();
+  return recent;
+}
+
 export default function HomeScreen() {
   const dark = useStableColorScheme() === 'dark';
   // Liquid Glass (iOS 26+), frosted glass (Apple browsers) or solid, for every surface on this screen
@@ -261,6 +280,16 @@ export default function HomeScreen() {
   // set when a saved chat opens: its rows lay out over a few frames, so keep jumping to the latest message until
   // they settle (a short window, so it never fights someone scrolling up)
   const jumpToLatest = useRef(false);
+  // After you send, your message moves to the top of the chat and Jarvis's reply grows below it (it isn't pushed out
+  // of view). The space under the last exchange is filled so the message can sit at the top; heights are measured.
+  const [pinned, setPinned] = useState<{ index: number; content: string } | null>(null);
+  const [listHeight, setListHeight] = useState(0);
+  const [pinnedHeights, setPinnedHeights] = useState({ user: 0, reply: 0, live: 0 });
+  const measurePinned = (part: 'user' | 'reply' | 'live', height: number) =>
+    setPinnedHeights((current) => (Math.abs(current[part] - height) < 1 ? current : { ...current, [part]: height }));
+  // set when you send; the chat scrolls your message to the top as the room under it settles (for a moment only)
+  const scrollAfterSend = useRef(false);
+  const pinScrollUntil = useRef(0);
   const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
@@ -446,11 +475,31 @@ export default function HomeScreen() {
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => {
-    if (hasConversation || isSending) {
-      messageListRef.current?.scrollToEnd({ animated: true });
+  // the pin only counts for the last exchange of the chat on screen (opening another chat drops it)
+  const pinnedIndex =
+    pinned && pinned.index >= activeMessages.length - 2 && activeMessages[pinned.index]?.role === 'user' && activeMessages[pinned.index]?.content === pinned.content
+      ? pinned.index
+      : null;
+  // room under the pinned exchange, so your message can sit at the top of the chat while the reply is short
+  const LIST_GAP = 16;
+  const LIST_PADDING = 14 + 20;
+  const pinnedTail =
+    pinnedHeights.user + LIST_GAP + (pinnedHeights.reply ? pinnedHeights.reply + LIST_GAP : 0) + pinnedHeights.live;
+  const pinSpace = pinnedIndex !== null && pinnedHeights.user > 0 && listHeight > 0 ? Math.max(0, listHeight - LIST_PADDING - pinnedTail) : 0;
+
+  const pinReady = pinnedIndex !== null && pinnedHeights.user > 0 && listHeight > 0;
+  /** Called when the chat's height changes: right after you send, keeps your message at the top while it settles */
+  const keepPinnedMessageOnTop = () => {
+    if (!pinReady) return;
+    const now = Date.now();
+    if (scrollAfterSend.current) {
+      scrollAfterSend.current = false;
+      pinScrollUntil.current = now + 900;
     }
-  }, [activeMessages.length, hasConversation, isSending]);
+    // scroll to the message itself (not the end), so it lines up with the top padding exactly like the first message
+    if (now < pinScrollUntil.current && pinnedIndex !== null)
+      messageListRef.current?.scrollToIndex({ index: pinnedIndex, viewPosition: 0, viewOffset: 14, animated: false });
+  };
 
   // Normal chats are saved to history as they happen; only incognito chats are
   // kept in this short, in-memory list that ends when incognito is turned off.
@@ -905,9 +954,7 @@ export default function HomeScreen() {
       ...currentMessages,
       { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) },
     ];
-    const messagesForRequest = nextMessages.slice(-14).map((turn, index, turns) =>
-      index === turns.length - 1 || !turn.attachments ? turn : { role: turn.role, content: turn.content },
-    );
+    const messagesForRequest = historyForRequest(nextMessages);
     const requestId = ++requestGeneration.current;
     let startedAt = Date.now();
     // Normal chats are saved when sent and again when the reply arrives, so
@@ -926,6 +973,10 @@ export default function HomeScreen() {
     setModelNotice(null);
     setLiveReply(null);
     setIsSending(true);
+    // pin the message you just sent to the top of the chat
+    setPinned({ index: nextMessages.length - 1, content: nextMessages[nextMessages.length - 1]?.content ?? '' });
+    setPinnedHeights({ user: 0, reply: 0, live: 0 });
+    scrollAfterSend.current = true;
     pip.setStatus('loading');
     Keyboard.dismiss();
     if (mode) setIncognitoMessages(nextMessages);
@@ -1684,11 +1735,12 @@ export default function HomeScreen() {
             ref={messageListRef}
             data={activeMessages}
             keyExtractor={(_, index) => `${incognitoMode ? 'incognito' : 'regular'}-${index}`}
-            extraData={[copiedReplyKey, hoveredReply, canHover, wide, dark, savedReplies, activeConversationId]}
+            extraData={[copiedReplyKey, hoveredReply, canHover, wide, dark, savedReplies, activeConversationId, pinnedIndex]}
             initialNumToRender={12}
             maxToRenderPerBatch={8}
             windowSize={11}
             style={styles.contentScroll}
+            onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
             contentContainerStyle={[
               styles.contentContainer,
               styles.chatContentContainer,
@@ -1697,11 +1749,14 @@ export default function HomeScreen() {
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            onScrollToIndexFailed={() => messageListRef.current?.scrollToEnd({ animated: false })}
             onContentSizeChange={() => {
               if (jumpToLatest.current) messageListRef.current?.scrollToEnd({ animated: false });
+              keepPinnedMessageOnTop();
             }}
             ListFooterComponent={
               <>
+                <View onLayout={(event) => pinnedIndex !== null && measurePinned('live', event.nativeEvent.layout.height)}>
                 {isSending && liveReply?.answer ? (
                   // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
                   <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'), wide && styles.assistantReplyPlain]}>
@@ -1713,6 +1768,8 @@ export default function HomeScreen() {
                 ) : null}
                 {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
                 {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
+                </View>
+                {pinSpace > 0 ? <View style={{ height: pinSpace }} /> : null}
               </>
             }
             renderItem={({ item: turn, index }) => {
@@ -1723,6 +1780,7 @@ export default function HomeScreen() {
                   return (
                     <View
                       key={messageKey}
+                      onLayout={index === (pinnedIndex ?? -2) + 1 ? (event) => measurePinned('reply', event.nativeEvent.layout.height) : undefined}
                       onPointerEnter={() => setHoveredReply(index)}
                       onPointerLeave={() => setHoveredReply((current) => (current === index ? null : current))}
                       style={[styles.messageRow, styles.assistantMessageRow]}>
@@ -1807,7 +1865,10 @@ export default function HomeScreen() {
                 }
 
                 return (
-                  <View key={messageKey} style={[styles.messageRow, styles.userMessageRow]}>
+                  <View
+                    key={messageKey}
+                    onLayout={index === pinnedIndex ? (event) => measurePinned('user', event.nativeEvent.layout.height) : undefined}
+                    style={[styles.messageRow, styles.userMessageRow]}>
                     <View
                       style={[
                         styles.messageBubble,

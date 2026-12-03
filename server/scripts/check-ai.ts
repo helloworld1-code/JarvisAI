@@ -134,8 +134,15 @@ async function run() {
   const plain = await call(a, 'POST', '/api/chat', ask('hi', { instructions: 'Answer like a pirate.' }));
   const plainBody = (await plain.json()) as { reply?: string; fellBack?: boolean };
   check('A reply comes back', plain.status === 200 && plainBody.reply === 'Hello there', `status ${plain.status}`);
-  const sentToModel = seen.at(-1)?.body as { model?: string; messages?: { role: string; content: unknown }[] } | undefined;
-  check('The free router answers by default', sentToModel?.model === 'openrouter/free');
+  const sentToModel = seen.at(-1)?.body as { model?: string; messages?: { role: string; content: unknown }[]; tools?: { type?: string }[] } | undefined;
+  check(
+    'Auto answers with the web-searching Groq model',
+    Boolean(seen.at(-1)?.path.includes('/groq')) && sentToModel?.model === 'openai/gpt-oss-120b' && Boolean(sentToModel?.tools?.some((tool) => tool.type === 'browser_search')),
+  );
+  check('The system prompt gives today’s date', String(sentToModel?.messages?.[0]?.content).includes(`Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })}`));
+  // a photo needs a model that can see it: Auto uses the free router then
+  await call(b, 'POST', '/api/chat', { messages: [{ role: 'user', content: 'what is this', attachments: [{ kind: 'image', name: 'p.jpg', mimeType: 'image/jpeg', base64: 'AAAA' }] }] });
+  check('Auto with a photo uses the free router', (seen.at(-1)?.body as { model?: string } | undefined)?.model === 'openrouter/free');
   check('The system prompt and project instructions go first', sentToModel?.messages?.[0]?.role === 'system' && String(sentToModel.messages[0].content).includes('pirate'));
   check('The reply counts toward usage (42 tokens)', (await usage(a)).used === 42);
 

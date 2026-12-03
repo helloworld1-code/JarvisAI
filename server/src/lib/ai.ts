@@ -13,6 +13,27 @@ const GROQ_MODELS = new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/
 
 const SYSTEM_PROMPT =
   'You are Jarvis, a helpful AI assistant in a mobile app. Be clear, friendly, and concise. Ask a follow-up question when the request is unclear. Do not claim that you performed actions outside this chat. If you are uncertain, say so.';
+const SEARCH_PROMPT =
+  'You can search the web. Search when the question is about news, recent or current events, people, organisations, prices, laws, products, or any fact you are not sure is up to date, and base your answer on what you find. Do not search for casual conversation, writing, coding, or maths. Do not paste web addresses into the answer: the app lists your sources under it.';
+
+/** Groq models that can search the web with Groq's built-in browser tool */
+const SEARCH_MODELS = new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+/** What "Auto" uses when a message has no photo: a model that can search the web */
+const AUTO_SEARCH_MODEL = 'groq:openai/gpt-oss-120b';
+
+export function canSearch(model: string) {
+  return model.startsWith('groq:') && SEARCH_MODELS.has(model.slice('groq:'.length));
+}
+
+/**
+ * The model that actually answers. "Auto" answers with the web-searching Groq model when Groq is set up and the
+ * message has no photo (Groq's models read text only); otherwise with OpenRouter's free router, as before.
+ */
+export function resolveModel(requested: string | undefined, request: { messages: { attachments?: { kind: string }[] }[] }) {
+  if (requested && requested !== AUTO_MODEL) return requested;
+  const hasPhoto = request.messages.some((turn) => turn.attachments?.some((item) => item.kind === 'image'));
+  return env.GROQ_API_KEY && !hasPhoto ? AUTO_SEARCH_MODEL : AUTO_MODEL;
+}
 
 export function isAllowedModel(model: string) {
   if (model === AUTO_MODEL || FREE_MODEL_ID.test(model)) return true;
@@ -34,7 +55,8 @@ const textAttachment = z.object({
 });
 const message = z.object({
   role: z.enum(['user', 'assistant']),
-  content: z.string().max(4_000).transform((value) => value.trim()),
+  // your messages are capped at 4,000 characters (checked below); Jarvis's own replies in the history can be longer
+  content: z.string().max(40_000).transform((value) => value.trim()),
   attachments: z.array(z.discriminatedUnion('kind', [imageAttachment, textAttachment])).max(3).optional(),
 });
 
@@ -51,6 +73,7 @@ export const chatRequest = z
     body.messages.forEach((turn, index) => {
       const attachments = turn.attachments ?? [];
       if (attachments.length && turn.role !== 'user') ctx.addIssue({ code: 'custom', path: ['messages', index], message: 'only your messages can have attachments' });
+      if (turn.role === 'user' && turn.content.length > 4_000) ctx.addIssue({ code: 'custom', path: ['messages', index, 'content'], message: 'a message can be up to 4,000 characters' });
       if (!turn.content && attachments.length === 0) ctx.addIssue({ code: 'custom', path: ['messages', index], message: 'a message needs text or an attachment' });
       total += turn.content.length + attachments.reduce((sum, item) => sum + (item.kind === 'text' ? item.text.length : 0), 0);
     });
@@ -62,11 +85,14 @@ export type ChatRequest = z.infer<typeof chatRequest>;
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string | Part[] };
 
-export function systemPrompt(instructions: string | undefined) {
+export function systemPrompt(instructions: string | undefined, model: string) {
+  // models don't know today's date on their own, so "latest" or "this year" would mean their training cut-off
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const base = `${SYSTEM_PROMPT} Today is ${today} (UTC).${canSearch(model) ? ` ${SEARCH_PROMPT}` : ''}`;
   const trimmed = instructions?.trim();
   return trimmed
-    ? `${SYSTEM_PROMPT}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${trimmed}`
-    : SYSTEM_PROMPT;
+    ? `${base}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${trimmed}`
+    : base;
 }
 
 function providerMessages(request: ChatRequest, system: string, textOnly: boolean): ProviderMessage[] {
@@ -107,6 +133,8 @@ export function askModel(model: string, request: ChatRequest, system: string, st
         temperature: 0.7,
         reasoning_effort: 'low',
         include_reasoning: stream,
+        // the gpt-oss models search the web when they decide a question needs it (Groq runs the search)
+        ...(canSearch(model) ? { tools: [{ type: 'browser_search' }], tool_choice: 'auto' } : {}),
         max_completion_tokens: 2_000,
         stream,
         ...(stream ? { stream_options: { include_usage: true } } : {}),

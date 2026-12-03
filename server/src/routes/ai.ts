@@ -2,11 +2,12 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 
 import { env } from '../env.js';
-import { AUTO_MODEL, askModel, chatRequest, estimateTokens, failureMessage, systemPrompt } from '../lib/ai.js';
+import { AUTO_MODEL, askModel, chatRequest, estimateTokens, failureMessage, resolveModel, systemPrompt } from '../lib/ai.js';
 import { createConcurrencyLimit, createLimiter } from '../lib/limiter.js';
 import { userId, type SignedIn } from '../lib/session.js';
 import { addUsage, readUsage } from '../lib/usage.js';
 import { readJson } from '../lib/validate.js';
+import { browsingNote, collectSources, createCitationFilter, sourcesFooter, stripCitations, type ExecutedTool } from '../lib/web-search.js';
 
 /** Chat replies, voice transcription and the usage meter (was the jarvis-chat and jarvis-transcribe functions) */
 export const ai = new Hono<SignedIn>();
@@ -39,7 +40,11 @@ async function logFailure(what: string, response: Response) {
   console.warn(`[ai] ${what} answered ${response.status}${message}`);
 }
 
-type Completion = { choices?: { message?: { content?: unknown } }[]; model?: unknown; usage?: { total_tokens?: unknown } };
+type Completion = {
+  choices?: { message?: { content?: unknown; executed_tools?: ExecutedTool[] } }[];
+  model?: unknown;
+  usage?: { total_tokens?: unknown };
+};
 
 async function overBudget(c: Context<SignedIn>, owner: string) {
   const usage = await readUsage(owner);
@@ -57,8 +62,11 @@ ai.post('/chat', async (c) => {
   const blocked = await overBudget(c, owner);
   if (blocked) return blocked;
 
-  const model = request.model ?? AUTO_MODEL;
-  const system = systemPrompt(request.instructions);
+  // "Auto" (no model chosen) answers with a model that can search the web when it can; see resolveModel
+  const chosen = request.model ?? AUTO_MODEL;
+  const model = resolveModel(request.model, request);
+  const systemFor = (answering: string) => systemPrompt(request.instructions, answering);
+  const system = systemFor(model);
   // stop asking the provider as soon as the app goes away (e.g. the Stop button), so nothing more is spent
   const upstreamAbort = new AbortController();
   c.req.raw.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
@@ -70,10 +78,12 @@ ai.post('/chat', async (c) => {
     if (!response.ok && model !== AUTO_MODEL) {
       await logFailure(model, response);
       usedModel = AUTO_MODEL;
-      response = await askModel(AUTO_MODEL, request, system, stream, upstreamAbort.signal);
+      response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), stream, upstreamAbort.signal);
     }
     return { response, usedModel };
   };
+  // the app says "another model answered" only when you picked one yourself; under Auto that's Auto's business
+  const fellBackFrom = (usedModel: string) => chosen !== AUTO_MODEL && usedModel !== model;
 
   if (!request.stream) {
     try {
@@ -82,7 +92,7 @@ ai.post('/chat', async (c) => {
       let reply = result?.choices?.[0]?.message?.content;
       if (response.ok && (typeof reply !== 'string' || !reply.trim()) && usedModel !== AUTO_MODEL) {
         usedModel = AUTO_MODEL;
-        response = await askModel(AUTO_MODEL, request, system, false, upstreamAbort.signal);
+        response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), false, upstreamAbort.signal);
         result = (response.ok ? await response.json().catch(() => null) : null) as Completion | null;
         reply = result?.choices?.[0]?.message?.content;
       }
@@ -93,10 +103,12 @@ ai.post('/chat', async (c) => {
       if (typeof reply !== 'string' || !reply.trim()) return c.json({ error: 'The free model did not return a text response. Please try again.' }, 502);
       const reported = result?.usage?.total_tokens;
       await addUsage(owner, typeof reported === 'number' ? reported : estimateTokens(request, system, reply));
+      // web search: the reply without its citation marks, then the pages it used
+      const sources = collectSources(result?.choices?.[0]?.message?.executed_tools ?? []);
       return c.json({
-        reply: reply.trim(),
+        reply: stripCitations(reply).trim() + sourcesFooter(sources),
         model: typeof result?.model === 'string' ? result.model : usedModel,
-        fellBack: usedModel !== model,
+        fellBack: fellBackFrom(usedModel),
       });
     } catch {
       return c.json({ error: 'Jarvis could not reach the AI service. Please try again.' }, 502);
@@ -140,6 +152,14 @@ ai.post('/chat', async (c) => {
         let reportedTokens = 0;
         let failed = false;
         let recorded = false;
+        // web search: what it browsed, and the reply with its citation marks taken out as it streams
+        const browsed: ExecutedTool[] = [];
+        const citations = createCitationFilter();
+        const sendAnswer = (text: string) => {
+          if (!text) return;
+          content += text;
+          send({ t: 'c', v: text });
+        };
         try {
           while (true) {
             const { done, value } = await reader.read();
@@ -170,18 +190,26 @@ ai.post('/chat', async (c) => {
               const delta = (chunk.choices as { delta?: Record<string, unknown> }[] | undefined)?.[0]?.delta;
               const thinking = delta?.reasoning ?? delta?.reasoning_content;
               if (typeof thinking === 'string' && thinking) send({ t: 'r', v: thinking });
-              if (typeof delta?.content === 'string' && delta.content) {
-                content += delta.content;
-                send({ t: 'c', v: delta.content });
+              const tools = delta?.executed_tools;
+              if (Array.isArray(tools)) {
+                for (const tool of tools as ExecutedTool[]) {
+                  browsed.push(tool);
+                  // shown in the thinking area while it searches
+                  const note = browsingNote(tool);
+                  if (note) send({ t: 'r', v: note });
+                }
               }
+              if (typeof delta?.content === 'string' && delta.content) sendAnswer(citations.push(delta.content));
             }
           }
+          sendAnswer(citations.flush());
+          if (!failed && content.trim()) sendAnswer(sourcesFooter(collectSources(browsed)));
           if (!failed) {
             if (!content.trim()) send({ t: 'error', message: 'The free model did not return a text response. Please try again.' });
             else {
               await addUsage(owner, reportedTokens || estimateTokens(request, system, content));
               recorded = true;
-              send({ t: 'done', model: answeredBy ?? usedModel, fellBack: usedModel !== model });
+              send({ t: 'done', model: answeredBy ?? usedModel, fellBack: fellBackFrom(usedModel) });
             }
           }
         } catch {
