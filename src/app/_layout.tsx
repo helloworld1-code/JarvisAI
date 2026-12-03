@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Stack, router, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -93,35 +93,46 @@ export default function RootLayout() {
   };
 
   // signed out: only the sign-in screens (and the Terms and Privacy pages); signed in: not the sign-in screens
+  const route = String(segments[0] ?? "");
+  // the Terms of Use and Privacy Policy are open to everyone, signed in or not
+  const openToAll = route === "terms" || route === "privacy";
+  const inAuthRoute = AUTH_ROUTES.includes(route);
+  const redirectTo =
+    !sessionReady || openToAll
+      ? null
+      : !signedIn && !inAuthRoute
+        ? "/login"
+        : // a password-reset link works even while signed in
+          signedIn && inAuthRoute && route !== "reset-password"
+          ? "/"
+          : null;
   useEffect(() => {
-    if (!sessionReady) return;
-    const route = String(segments[0] ?? "");
-    // the Terms of Use and Privacy Policy are open to everyone, signed in or not
-    if (route === "terms" || route === "privacy") return;
-    const inAuthRoute = AUTH_ROUTES.includes(route);
-    if (!signedIn && !inAuthRoute) {
-      router.replace("/login");
-      return;
-    }
-    // a password-reset link works even while signed in
-    if (signedIn && inAuthRoute && route !== "reset-password") router.replace("/");
-  }, [sessionReady, signedIn, segments]);
+    if (redirectTo) router.replace(redirectTo);
+  }, [redirectTo]);
+
+  // the plain page with a spinner, shown while loading and over a screen you're about to be sent away from
+  // (so a signed-out visitor never glimpses the home screen before the sign-in page)
+  const cover = (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
+        },
+      ]}
+    >
+      <ActivityIndicator color={PALETTE[scheme === "dark" ? "dark" : "light"].ink} />
+    </View>
+  );
 
   return (
     <AppearancePreferencesProvider>
       <GlassEffectProvider>
         <SavedRepliesProvider>
           {!sessionReady || !fontsReady ? (
-            <View
-              style={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
-              }}
-            >
-              <ActivityIndicator color={PALETTE[scheme === "dark" ? "dark" : "light"].ink} />
-            </View>
+            cover
           ) : (
             <>
               <StatusBar style={scheme === "dark" ? "light" : "dark"} />
@@ -155,6 +166,7 @@ export default function RootLayout() {
               />
               {/* Jarvis's own alerts and confirmations, above every screen */}
               <AppDialogHost />
+              {redirectTo ? cover : null}
             </>
           )}
         </SavedRepliesProvider>

@@ -68,7 +68,8 @@ export default function ForgotPasswordScreen() {
         </AuthMessage>
         {error ? <AuthMessage error>{error}</AuthMessage> : null}
         <PrimaryButton
-          title={wait > 0 ? `Resend in ${wait}s` : 'Resend link'}
+          title={wait > 0 ? 'Resend in' : 'Resend link'}
+          countdown={wait}
           onPress={() => void send()}
           loading={loading}
           loadingLabel="Sending"

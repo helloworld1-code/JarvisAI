@@ -26,8 +26,10 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
   FadeIn,
   FadeInDown,
+  Keyframe,
   LayoutAnimationConfig,
   useAnimatedStyle,
   useSharedValue,
@@ -365,16 +367,25 @@ type ButtonProps = {
   done?: string;
   loadingLabel?: string;
   disabled?: boolean;
+  /** seconds left before the button can be used; while above 0 the title stays put and only the number ticks */
+  countdown?: number;
 };
 
+// one countdown tick: the new number drops a few points into place; short, so a 1s tick never feels busy
+const TICK = new Keyframe({
+  0: { opacity: 0, transform: [{ translateY: -5 }] },
+  100: { opacity: 1, transform: [{ translateY: 0 }], easing: Easing.out(Easing.cubic) },
+}).duration(180);
+
 /** The black pill: its title, "Checking" with a spinner while loading, or the done label */
-export function PrimaryButton({ title, onPress, loading = false, done, loadingLabel = 'Checking', disabled = false }: ButtonProps) {
+export function PrimaryButton({ title, onPress, loading = false, done, loadingLabel = 'Checking', disabled = false, countdown }: ButtonProps) {
   const c = useColors();
   const label = done ?? (loading ? loadingLabel : title);
+  const counting = !done && !loading && countdown !== undefined && countdown > 0;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={counting ? `${label} ${countdown} seconds` : label}
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       onPress={onPress}
       disabled={disabled || loading || Boolean(done)}
@@ -387,6 +398,16 @@ export function PrimaryButton({ title, onPress, loading = false, done, loadingLa
         <Animated.View key={label} entering={FadeInDown.duration(220)} style={styles.buttonLabel}>
           {loading && !done ? <ActivityIndicator size="small" color={c.buttonText} /> : null}
           <Text style={[styles.buttonText, { color: c.buttonText }]}>{label}</Text>
+          {counting ? (
+            <View style={styles.countdown}>
+              <LayoutAnimationConfig skipEntering>
+                <Animated.Text key={countdown} entering={TICK} style={[styles.buttonText, styles.countdownDigits, { color: c.buttonText }]}>
+                  {countdown}
+                </Animated.Text>
+              </LayoutAnimationConfig>
+              <Text style={[styles.buttonText, { color: c.buttonText }]}>s</Text>
+            </View>
+          ) : null}
         </Animated.View>
       </LayoutAnimationConfig>
     </Pressable>
@@ -456,6 +477,9 @@ const styles = StyleSheet.create({
   button: { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginTop: 6, overflow: 'hidden' },
   buttonLabel: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   buttonText: { fontFamily: FONT.medium, fontSize: 17 },
+  countdown: { flexDirection: 'row', marginLeft: -5 },
+  // equal-width digits, so 10 → 9 doesn't shift the text
+  countdownDigits: { fontVariant: ['tabular-nums'] },
   link: { fontFamily: FONT.medium, fontSize: 14 },
   message: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
 });
