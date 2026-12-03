@@ -37,7 +37,13 @@ async function sendWithBrevo(message: { to: string; subject: string; text: strin
     }),
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Brevo answered ${response.status}`);
+  if (!response.ok) {
+    // Brevo's reason (e.g. "Key not found", "unrecognised IP address"); it never repeats the key
+    const reason = await (response.json() as Promise<{ code?: string; message?: string }>)
+      .then((body) => [body.code, body.message].filter(Boolean).join(': '))
+      .catch(() => '');
+    throw new Error(`Brevo answered ${response.status}${reason ? ` (${reason.slice(0, 200)})` : ''}`);
+  }
 }
 
 /** Checks the email settings once at startup and says where email goes (never prints the password) */
