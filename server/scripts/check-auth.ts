@@ -156,6 +156,13 @@ async function run() {
     body: JSON.stringify({ email, redirectTo: `${ORIGIN}/reset-password` }),
   });
   check('A request without passing the CAPTCHA is refused', noCaptcha.status === 400, `status ${noCaptcha.status}`);
+  // a script can't mail confirmation links over and over without passing the CAPTCHA either
+  const resendNoCaptcha = await fetch(`${API}/api/auth/send-verification-email`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ email }),
+  });
+  check('Resending a confirmation email without the CAPTCHA is refused', resendNoCaptcha.status === 400, `status ${resendNoCaptcha.status}`);
   const requestReset = await post('/api/auth/request-password-reset', { email, redirectTo: `${ORIGIN}/reset-password` });
   check('Password reset can be requested', requestReset.status === 200, `status ${requestReset.status}`);
   const resetLink = await linkFromEmail('reset-password');

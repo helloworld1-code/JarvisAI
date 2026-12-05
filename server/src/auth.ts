@@ -103,8 +103,18 @@ export const auth = betterAuth({
   plugins: [
     // phone app support: sessions in secure storage and links back into the app
     expo(),
-    // Cloudflare Turnstile on sign up, sign in and password reset requests (token in the x-captcha-response header)
-    ...(env.TURNSTILE_SECRET_KEY ? [captcha({ provider: 'cloudflare-turnstile', secretKey: env.TURNSTILE_SECRET_KEY })] : []),
+    // Cloudflare Turnstile on sign up, sign in, password reset and confirmation-email requests (token in the
+    // x-captcha-response header). The app never calls /send-verification-email itself (signing in resends the link),
+    // so the check there only stops scripts from mailing people over and over.
+    ...(env.TURNSTILE_SECRET_KEY
+      ? [
+          captcha({
+            provider: 'cloudflare-turnstile',
+            secretKey: env.TURNSTILE_SECRET_KEY,
+            endpoints: ['/sign-up/email', '/sign-in/email', '/request-password-reset', '/send-verification-email'],
+          }),
+        ]
+      : []),
   ],
 
   // the password rule, and agreeing to the Terms for email sign-up, checked on the server whatever the app sends
