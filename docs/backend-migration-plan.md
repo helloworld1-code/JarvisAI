@@ -1,6 +1,12 @@
 # JarvisAI backend: Supabase → Prisma + Docker
 
-Status (2026-11-29): **phases 1–5 done; phase 6 (the app on this server) mostly done.** The app no longer uses Supabase at all: sign-in, chats, projects, Library, profile, photos, chat, voice, usage and delete account all go to `server/`. Tested in the browser: create account → confirmation email → signed in → log out, on desktop and phone sizes. Still to check in the app: a real chat reply (needs your OpenRouter and Groq keys in `server/.env`), photo upload, and a phone in Expo Go. The live web site (jarvisai.expo.app) is **offline** on purpose: development first, then launch. No more Supabase work: the app still has its Supabase code until phase 6 replaces it.
+Status (2026-12-05): **live at https://jarvisai.expo.app.** The app no longer uses Supabase at all: sign-in, chats, projects, Library, profile, photos, chat, voice, usage and delete account all go to `server/`. Both halves were checked on 2026-12-05 and run the latest commit (`c0f2f81`, 2026-12-03):
+
+- **Server:** the Render web service `jarvisai-api`, which deploys on its own on every push to `main`. It is on Render's free plan, so it sleeps when idle and the first request after a quiet spell can take up to about a minute.
+- **Website:** EAS Hosting at jarvisai.expo.app. It forwards `/api/*` and `/health` to the server (`src/lib/server/forward-to-api.ts`), so sign-in cookies stay on the site; with `PROXY_SECRET` set, the server only answers requests the website forwards. The website does **not** deploy on push: it is redeployed by hand after each change.
+- **Email:** Brevo's web API, since Render's free plan blocks SMTP.
+
+Still to check on the live site: web search in a real chat (added 2026-12-03), photo upload, and the app on a phone.
 
 Progress:
 - [x] Phase 1: `docker-compose.yml` (Postgres, RustFS for photos, Mailpit, API), `server/` (Hono, Prisma 7.10.1, Better Auth 1.7.29), Dockerfile with a package cache, settings checked at startup, security headers, strict CORS, request size limit, `/health`. MinIO was replaced by **RustFS** because MinIO stopped publishing free Docker images; the S3 code is the same.
@@ -73,7 +79,7 @@ New code lives in a `server/` folder in this repo (outside `src/app`). One `dock
 6. **App switch.** Replace `src/lib/supabase.ts` with an API client and update the ~20 files that use it. The screens stay the same.
 7. **Security pass.** Rate limits on sign-in and AI routes, request size limits, CORS limited to the app's addresses, secure cookies, Turnstile, secrets only in server env, and a dependency audit.
 8. **Test end to end** on web and in a development build: sign up → confirm email in Mailpit → chat → voice → photos → usage cap → reset password → delete account. Typecheck and lint.
-9. **Launch** (separate step, after you approve): pick an always-on host, a production database, R2 or S3 for photos and a real email sender, deploy the containers, point the app at them, then retire Supabase.
+9. **Launch** (done 2026-12-03 on Render and EAS Hosting; see the status at the top): pick an always-on host, a production database, R2 or S3 for photos and a real email sender, deploy the containers, point the app at them, then retire Supabase.
 
 ## Security requirements (from the outside security report and your "no leaks" rule)
 
@@ -102,7 +108,7 @@ Built into the new server:
 ## Decisions already made
 
 - **Sign-in:** Better Auth, with email and password plus Google and GitHub (Apple at App Store time: it needs the $99/year developer account and a real https address). **Data:** start fresh, since the app isn't launched (old Supabase accounts and chats are not copied). **CAPTCHA:** Cloudflare Turnstile.
-- **Development:** Docker Desktop on your Mac. **Launch host:** decided in phase 9.
+- **Development:** Docker Desktop on your Mac. **Launch host:** Render for the server, EAS Hosting for the website.
 
 ## Risks
 
