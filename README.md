@@ -8,7 +8,7 @@
 
 <p>
 <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-2EA043?style=for-the-badge"></a>
-<a href="https://github.com/helloworld1-code/JarvisAI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/helloworld1-code/JarvisAI?style=for-the-badge&label=release&color=8957E5"></a>
+<a href="https://github.com/helloworld1-code/JarvisAI/releases"><img alt="Beta release" src="https://img.shields.io/github/v/release/helloworld1-code/JarvisAI?include_prereleases&style=for-the-badge&label=beta&color=8957E5"></a>
 <a href="https://jarvisai.expo.app"><img alt="web live" src="https://img.shields.io/badge/web-live-0A84FF?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
 </p>
 <p>
@@ -34,6 +34,8 @@ Chat with an AI assistant, organise conversations into projects, save replies yo
 with voice mode. Jarvis the robot reads along as you type (and never peeks at your password).
 
 ## Download
+
+> **JarvisAI is in beta.** Things may change or break; please report problems in [Issues](https://github.com/helloworld1-code/JarvisAI/issues/new/choose).
 
 Click to download, or see all versions on **[Releases](https://github.com/helloworld1-code/JarvisAI/releases)**:
 

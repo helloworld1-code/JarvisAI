@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Only the latest version gets security fixes: the website at https://jarvisai.expo.app and the newest downloads on
-[Releases](https://github.com/helloworld1-code/JarvisAI/releases/latest). The website updates for everyone at once;
+JarvisAI is in beta. Only the latest version gets security fixes: the website at https://jarvisai.expo.app and the
+newest downloads on [Releases](https://github.com/helloworld1-code/JarvisAI/releases). The website updates for everyone at once;
 the Android, Mac and Windows apps should be updated to the latest release.
 
 ## Reporting a vulnerability
