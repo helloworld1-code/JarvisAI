@@ -5,7 +5,7 @@ import { env } from '../env.js';
 import { AUTO_MODEL, askModel, chatRequest, estimateTokens, failureMessage, resolveModel, systemPrompt } from '../lib/ai.js';
 import { createConcurrencyLimit, createLimiter } from '../lib/limiter.js';
 import { userId, type SignedIn } from '../lib/session.js';
-import { addUsage, readUsage } from '../lib/usage.js';
+import { addUsage, countExtraAiRequest, dailyLimitMessage, readUsage, takeAiRequest } from '../lib/usage.js';
 import { readJson } from '../lib/validate.js';
 import { browsingNote, collectSources, createCitationFilter, sourcesFooter, stripCitations, type ExecutedTool } from '../lib/web-search.js';
 
@@ -48,8 +48,12 @@ type Completion = {
 
 async function overBudget(c: Context<SignedIn>, owner: string) {
   const usage = await readUsage(owner);
-  if (usage.used < usage.cap) return null;
-  return c.json({ error: 'You’ve used your Jarvis limit for these 5 hours.', limit: true, resetsAt: usage.resetsAt }, 429);
+  if (usage.used >= usage.cap) {
+    return c.json({ error: 'You’ve used your Jarvis limit for these 5 hours.', limit: true, resetsAt: usage.resetsAt }, 429);
+  }
+  // the daily limits: checked last, so a refused request isn't counted
+  const daily = await takeAiRequest(owner);
+  return daily ? c.json({ error: dailyLimitMessage(daily), daily }, 429) : null;
 }
 
 ai.get('/usage', async (c) => c.json(await readUsage(userId(c))));
@@ -78,6 +82,7 @@ ai.post('/chat', async (c) => {
     if (!response.ok && model !== AUTO_MODEL) {
       await logFailure(model, response);
       usedModel = AUTO_MODEL;
+      await countExtraAiRequest(owner);
       response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), stream, upstreamAbort.signal);
     }
     return { response, usedModel };
@@ -92,6 +97,7 @@ ai.post('/chat', async (c) => {
       let reply = result?.choices?.[0]?.message?.content;
       if (response.ok && (typeof reply !== 'string' || !reply.trim()) && usedModel !== AUTO_MODEL) {
         usedModel = AUTO_MODEL;
+        await countExtraAiRequest(owner);
         response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), false, upstreamAbort.signal);
         result = (response.ok ? await response.json().catch(() => null) : null) as Completion | null;
         reply = result?.choices?.[0]?.message?.content;

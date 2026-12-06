@@ -67,6 +67,11 @@ const schema = z.object({
   GROQ_BASE_URL: z.url().default('https://api.groq.com/openai/v1'),
   // tokens each user may use per 5 hours
   USAGE_CAP: z.coerce.number().int().positive().default(200_000),
+  // AI requests per day (UTC) for everyone together, so the free plans' daily allowance isn't used up by one person
+  // (OpenRouter's free models allow 50 a day, or 1,000 once the account has bought $10 of credits)
+  AI_DAILY_LIMIT: z.coerce.number().int().positive().default(1_000),
+  // AI requests per day (UTC) for one person
+  AI_USER_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
   // the current Terms of Use and Privacy Policy version (AGREEMENT_VERSION in the app's agreement-sheet.tsx)
   AGREEMENT_VERSION: z.coerce.number().int().positive().default(2),
 

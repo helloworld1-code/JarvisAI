@@ -35,6 +35,7 @@ model User {
   messages      ChatMessage[]
   savedReplies  SavedReply[]
   usage         UsageWindow?
+  aiRequests    AiDailyRequests[]
 
   @@map("user")
 }
@@ -173,4 +174,17 @@ model UsageWindow {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("usage_windows")
+}
+
+/// How many AI requests each user made on each day (UTC). Summed per day for the limit shared by everyone, so one
+/// person can't use up the free AI plans' daily allowance for all.
+model AiDailyRequests {
+  day      DateTime @db.Date
+  userId   String   @map("user_id")
+  requests Int      @default(0)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([day, userId])
+  @@index([day])
+  @@map("ai_daily_requests")
 }
