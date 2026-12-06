@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/logo.png" alt="JarvisAI" width="112">
+<img src="docs/images/logo.png" alt="JarvisAI" width="128">
 
 # JarvisAI
 
