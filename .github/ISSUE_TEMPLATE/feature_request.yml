@@ -1,0 +1,21 @@
+name: Feature request
+description: An idea to make JarvisAI better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The problem or wish behind the idea.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could JarvisAI help?
+      description: Your idea for how it could work.
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else?
+      description: Other apps that do it well, sketches, screenshots.

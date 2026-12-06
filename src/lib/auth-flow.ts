@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
 import type { SocialProvider } from '@/components/auth/social-buttons';
 import { apiJson } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
+import { isDesktopApp } from '@/lib/desktop-signin';
 
 /**
  * A link back into the app, for emails (confirm, reset password) and Google sign-in: the web page's own
@@ -93,10 +95,15 @@ export async function recordAgreement(version: number) {
 
 /**
  * Continue with Google or GitHub. The web page goes to the provider and comes back signed in; phones open it in a
- * secure in-app browser and return to the app. Resolves with an error message, or null when it went ahead.
+ * secure in-app browser and return to the app; the desktop apps send Google sign-in to your browser. Resolves with an error message, or null when it went ahead.
  */
 export async function startSocialSignIn(provider: SocialProvider, available: SocialProvider[]): Promise<string | null> {
   if (!available.includes(provider)) return `${PROVIDER_NAME[provider]} sign-in isn’t switched on for Jarvis yet.`;
+  // Google won't sign in inside the Mac and Windows apps' web view: finish in the browser instead
+  if (provider === 'google' && isDesktopApp()) {
+    router.push({ pathname: '/desktop-signin', params: { provider } });
+    return null;
+  }
   const { error } = await authClient.signIn.social({
     provider,
     callbackURL: appLink('/'),

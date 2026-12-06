@@ -6,6 +6,7 @@ import { captcha } from 'better-auth/plugins';
 
 import { env, isProduction } from './env.js';
 import { CLIENT_IP_HEADER } from './lib/client-ip.js';
+import { desktopSignIn } from './lib/desktop-signin.js';
 import { sendLinkEmail } from './lib/mailer.js';
 import { prisma } from './lib/prisma.js';
 
@@ -103,6 +104,8 @@ export const auth = betterAuth({
   plugins: [
     // phone app support: sessions in secure storage and links back into the app
     expo(),
+    // the Mac and Windows apps sign in through your normal browser (Google won't sign in inside an app's web view)
+    desktopSignIn(),
     // Cloudflare Turnstile on sign up, sign in, password reset and confirmation-email requests (token in the
     // x-captcha-response header). The app never calls /send-verification-email itself (signing in resends the link),
     // so the check there only stops scripts from mailing people over and over.

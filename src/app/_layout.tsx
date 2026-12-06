@@ -18,7 +18,8 @@ import { authClient } from "@/lib/auth-client";
 import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
 
 // screens you can use while signed out
-const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password"];
+// (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
+const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password", "desktop-signin"];
 
 export default function RootLayout() {
   const scheme = useStableColorScheme();
@@ -96,8 +97,8 @@ export default function RootLayout() {
   // signed out: only the sign-in screens (and the Terms and Privacy pages); signed in: not the sign-in screens
   const route = String(segments[0] ?? "");
   // the Terms of Use and Privacy Policy are open to everyone, signed in or not, and so is the page the email
-  // confirmation link lands on (it decides itself where to go)
-  const openToAll = route === "terms" || route === "privacy" || route === "verified";
+  // confirmation link lands on (it decides itself where to go), and the browser page that connects the desktop app
+  const openToAll = route === "terms" || route === "privacy" || route === "verified" || route === "connect-desktop";
   const inAuthRoute = AUTH_ROUTES.includes(route);
   const redirectTo =
     !sessionReady || openToAll
@@ -162,6 +163,8 @@ export default function RootLayout() {
                 <Stack.Screen name="terms" />
                 <Stack.Screen name="privacy" />
                 <Stack.Screen name="verified" />
+                <Stack.Screen name="desktop-signin" />
+                <Stack.Screen name="connect-desktop" />
               </Stack>
               <AgreementSheet
                 visible={needsAgreement && checkedRemembered && !readingDocument}

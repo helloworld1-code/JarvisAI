@@ -51,10 +51,15 @@ Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack r
 - **macOS and Windows:** run the `desktop` workflow in the Actions tab (or push a `desktop-v*` tag); the installers
   are saved on the run.
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). Accessibility commitments are in [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## Security
 
-Found a security problem? Please don't open a public issue: email the contact address in the app's
-[Privacy Policy](https://jarvisai.expo.app/privacy) instead.
+Found a security problem? Please don't open a public issue: report it privately as described in
+[SECURITY.md](SECURITY.md).
 
 ## License
 

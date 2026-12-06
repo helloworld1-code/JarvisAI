@@ -1,25 +1,14 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "JarvisAI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.dwenrojas1.jarvisai",
   "build": {
     "frontendDist": "https://jarvisai.expo.app",
     "devUrl": "https://jarvisai.expo.app"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "JarvisAI",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 420,
-        "minHeight": 600,
-        "center": true,
-        "resizable": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
@@ -40,7 +29,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "JarvisAI, your AI assistant",
-    "copyright": "\u00a9 2026 JarvisAI",
+    "copyright": "© 2026 JarvisAI",
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"
