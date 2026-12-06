@@ -1,56 +1,59 @@
-# Welcome to your Expo app 👋
+# JarvisAI
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An AI assistant with a little robot friend. Chat, organise conversations into projects, save replies you want to keep,
+and talk hands-free with voice mode. Pip the robot reads along as you type (and never peeks at your password).
 
-## Get started
+**Use it:** https://jarvisai.expo.app
 
-1. Install dependencies
+## Download
 
-   ```bash
-   npm install
-   ```
+Get the latest version from **[Releases](https://github.com/helloworld1-code/JarvisAI/releases/latest)**:
 
-2. Start the app
+| Platform | File | First launch |
+|---|---|---|
+| Android | `JarvisAI-<version>.apk` | Open it on your phone; allow your browser to install unknown apps if asked. |
+| macOS (Apple Silicon and Intel) | `JarvisAI_<version>_universal.dmg` | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| Windows | `JarvisAI_<version>_x64-setup.exe` | If SmartScreen appears: **More info → Run anyway**. |
+| iPhone and iPad | — | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
 
-   ```bash
-   npx expo start
-   ```
+All of them use the same account, chats and projects.
 
-In the output, you'll find options to open the app in a
+## What's inside
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+| Folder | What it is |
+|---|---|
+| `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
+| `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
+| `desktop/` | The macOS and Windows app: a small Tauri window onto the website. |
+| `docs/` | Design notes, including the backend plan and security checklist. |
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+Features: email, Google and GitHub sign-in with email confirmation; Cloudflare Turnstile on sign-in; streamed replies
+with web search for current facts; voice input and hands-free voice mode; projects and a Library of saved replies;
+a 5-hour usage cap per account; delete account from Settings.
 
-## Get a fresh project
+## Run it yourself
 
-When you're ready, run:
+You need Node.js and Docker Desktop.
 
-```bash
-npm run reset-project
-```
+1. **Server:** follow [server/README.md](server/README.md) (copy `server/.env.example` to `server/.env`, fill it in,
+   then `docker compose up -d --build` from the repo root).
+2. **App:** `npm install`, copy `.env.example` to `.env`, then `npx expo start` and press `w` for the web,
+   or open it in a development build on a phone.
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack running `npm run check:auth`,
+`npm run check:data` and `npm run check:ai`.
 
-### Other setup steps
+## Building the downloads
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+- **Android:** `npx eas-cli build -p android --profile apk`
+- **macOS and Windows:** run the `desktop` workflow in the Actions tab (or push a `desktop-v*` tag); the installers
+  are saved on the run.
 
-## Learn more
+## Security
 
-To learn more about developing your project with Expo, look at the following resources:
+Found a security problem? Please don't open a public issue: email the contact address in the app's
+[Privacy Policy](https://jarvisai.expo.app/privacy) instead.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## License
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+[MIT](LICENSE) © 2026 Dwen Lystee Ramos Rojas
