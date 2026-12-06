@@ -28,8 +28,6 @@
 
 [Use it](https://jarvisai.expo.app) · [Download](#download) · [Features](#whats-inside) · [Run it yourself](#run-it-yourself) · [Contributing](#contributing) · [Security](#security)
 
-<img src="docs/images/signin.png" alt="The JarvisAI sign-in screen with Jarvis the robot peeking over the card" width="800">
-
 </div>
 
 Chat with an AI assistant, organise conversations into projects, save replies you want to keep, and talk hands-free
