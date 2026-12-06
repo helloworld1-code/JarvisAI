@@ -115,8 +115,9 @@ export function useCaptcha(): { captcha: ReactNode; getToken: () => Promise<stri
           execution: 'execute',
           callback: (token) => finish({ token }),
           'before-interactive-callback': () => setInteractive(true),
-          'error-callback': () => {
-            finish({ error: new Error('The security check didn’t work. Please try again.') });
+          // Cloudflare's code (e.g. 110200, 600010) says why, so it's shown for reporting problems
+          'error-callback': (code) => {
+            finish({ error: new Error(`The security check didn’t work. Please try again. (code ${code})`) });
             return true;
           },
           'expired-callback': () => finish({ error: new Error('The security check expired. Please try again.') }),

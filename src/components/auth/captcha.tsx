@@ -103,7 +103,9 @@ export function useCaptcha(): { captcha: ReactNode; getToken: () => Promise<stri
       if (message.type === 'token' && message.token) finish({ token: message.token });
       else if (message.type === 'interactive') setInteractive(true);
       else if (message.type === 'expired') finish({ error: new Error('The security check expired. Please try again.') });
-      else if (message.type === 'error') finish({ error: new Error('The security check didn’t work. Please try again.') });
+      else if (message.type === 'error')
+        // Cloudflare's code says why, so it's shown for reporting problems
+        finish({ error: new Error(`The security check didn’t work. Please try again.${message.code ? ` (code ${message.code})` : ''}`) });
     },
     [finish],
   );

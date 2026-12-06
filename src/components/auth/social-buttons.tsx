@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { useCompact } from '@/components/auth/auth-ui';
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -37,6 +38,7 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
   const c = usePipColors();
   const glass = useGlassMode();
   const dark = useIsDark();
+  const compact = useCompact();
   return (
     <Pressable
       accessibilityRole="button"
@@ -46,6 +48,7 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        compact && { height: 46 },
         { backgroundColor: c.card, borderColor: c.rim },
         glassSurface(glass, c.card, dark),
         pressed && (glass === 'none' ? { opacity: 0.75 } : glassPressed),

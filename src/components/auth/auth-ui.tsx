@@ -60,6 +60,13 @@ const canDrawPip = Platform.OS !== 'web' || typeof window !== 'undefined';
 const PipContext = createContext<PipController | null>(null);
 /** Scrolls a focused field into view above the keyboard (provided by AuthShell) */
 const RevealContext = createContext<((field: ComponentRef<typeof View> | null) => void) | null>(null);
+
+/**
+ * True on the web when the window is short (a laptop screen, a shrunk browser or desktop app window): the sign-in
+ * card tightens its spacing, fields and buttons so it fits instead of making you scroll. Phones keep the roomy layout.
+ */
+export const CompactContext = createContext(false);
+export const useCompact = () => useContext(CompactContext);
 /** The Pip of the surrounding AuthShell, for fields and screens that want him to react */
 export const usePipContext = () => useContext(PipContext);
 
@@ -82,9 +89,10 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
   const own = usePip();
   const controller = pip ?? own;
   const c = useColors();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   // desktop: a welcome panel beside the card
   const desktop = width >= 960;
+  const compact = Platform.OS === 'web' && height < 900;
   const cardWidth = desktop ? 480 : Math.min(width - 32, 520);
   const wide = cardWidth > 440;
 
@@ -95,6 +103,7 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
   return (
     <PipContext.Provider value={controller}>
       <RevealContext.Provider value={reveal}>
+      <CompactContext.Provider value={compact}>
       <Head>
         <title>{`${title} · JarvisAI`}</title>
       </Head>
@@ -105,7 +114,7 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
         <DotGrid />
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, compact && { paddingVertical: 12 }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
           <View ref={contentRef} collapsable={false} style={desktop ? styles.desktopRow : undefined}>
@@ -128,19 +137,20 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
               ))}
             </View>
           ) : null}
-          <PipPeekCard pip={controller} width={cardWidth} cardStyle={{ padding: wide ? 44 : 26 }}>
+          <PipPeekCard pip={controller} width={cardWidth} compact={compact} cardStyle={{ padding: compact ? 28 : wide ? 44 : 26 }}>
             <Text style={[styles.caption, { color: c.muted }]}>{caption}</Text>
             <Text
               accessibilityRole="header"
-              style={[styles.title, { color: c.ink, fontSize: wide ? 40 : 34, letterSpacing: wide ? -1.2 : -1 }]}>
+              style={[styles.title, { color: c.ink, fontSize: compact ? 32 : wide ? 40 : 34, letterSpacing: wide ? -1.2 : -1 }, compact && { marginTop: 8 }]}>
               {title}
             </Text>
             {subtitle ? <Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text> : null}
-            <View style={styles.content}>{children}</View>
+            <View style={[styles.content, compact && { gap: 10, marginTop: 18 }]}>{children}</View>
           </PipPeekCard>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      </CompactContext.Provider>
       </RevealContext.Provider>
     </PipContext.Provider>
   );
@@ -156,9 +166,12 @@ export function PipPeekCard({
   children,
   cardStyle,
   bubble,
+  compact = false,
 }: {
   pip: PipController;
   width: number;
+  /** a smaller Pip and less room above the card, for short windows */
+  compact?: boolean;
   children: ReactNode;
   cardStyle?: StyleProp<ViewStyle>;
   /** something floating beside Pip's head, like a thought bubble (e.g. the offline reload bubble) */
@@ -169,7 +182,7 @@ export function PipPeekCard({
   const glass = useGlassMode();
   const dark = useIsDark();
   // Pip is drawn in his design's units; on a phone he is a little larger relative to the card than in the design
-  const scale = Math.min(0.9, Math.max(0.55, (width / 680) * 1.3));
+  const scale = Math.min(compact ? 0.68 : 0.9, Math.max(0.55, (width / 680) * 1.3));
   const headroom = 190 * scale;
   const pipLeft = width * 0.74 - (100 - BOX.x) * scale;
   const pipTop = headroom + (BOX.y - CARD_EDGE) * scale;
@@ -334,6 +347,7 @@ function FieldShell({
       withTiming(0, { duration: 50 }),
     ));
   }, [error, shake]);
+  const compact = useCompact();
   const rim = error ? c.errorRim : focused ? c.ink : c.fieldRim;
   const fill = error ? c.errorFill : focused ? c.fieldFocus : c.field;
   return (
@@ -342,7 +356,7 @@ function FieldShell({
       <Text style={[styles.label, { color: focused ? c.ink : c.muted }]} numberOfLines={1}>
         {label}
       </Text>
-      <Animated.View style={[styles.field, { backgroundColor: fill, borderColor: rim }, shaking]}>
+      <Animated.View style={[styles.field, compact && styles.compactControl, { backgroundColor: fill, borderColor: rim }, shaking]}>
         <View style={styles.valueSlot}>{children(setFocused)}</View>
         {trailing}
       </Animated.View>
@@ -380,6 +394,7 @@ const TICK = new Keyframe({
 /** The black pill: its title, "Checking" with a spinner while loading, or the done label */
 export function PrimaryButton({ title, onPress, loading = false, done, loadingLabel = 'Checking', disabled = false, countdown }: ButtonProps) {
   const c = useColors();
+  const compact = useCompact();
   const label = done ?? (loading ? loadingLabel : title);
   const counting = !done && !loading && countdown !== undefined && countdown > 0;
   return (
@@ -391,6 +406,7 @@ export function PrimaryButton({ title, onPress, loading = false, done, loadingLa
       disabled={disabled || loading || Boolean(done)}
       style={({ pressed }) => [
         styles.button,
+        compact && styles.compactControl,
         { backgroundColor: pressed ? c.buttonPressed : c.button, opacity: disabled ? 0.55 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] },
       ]}>
       {/* the label only animates when it changes (Sign in → Checking → done), not when the screen opens */}
@@ -484,6 +500,8 @@ const styles = StyleSheet.create({
   toggle: { fontFamily: FONT.medium, fontSize: 13 },
   eye: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
   hint: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, marginTop: 6, marginLeft: 20 },
+  // fields and buttons in short windows (see CompactContext)
+  compactControl: { height: 48 },
   button: { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginTop: 6, overflow: 'hidden' },
   buttonLabel: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   buttonText: { fontFamily: FONT.medium, fontSize: 17 },
