@@ -46,6 +46,8 @@ Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack r
 ## Building the downloads
 
 - **Android:** `npx eas-cli build -p android --profile apk`
+- **Server image:** published to [GitHub Packages](https://github.com/helloworld1-code/JarvisAI/pkgs/container/jarvisai-server)
+  on every server change: `docker pull ghcr.io/helloworld1-code/jarvisai-server:latest`
 - **macOS and Windows:** run the `desktop` workflow in the Actions tab (or push a `desktop-v*` tag); the installers
   are saved on the run.
 
