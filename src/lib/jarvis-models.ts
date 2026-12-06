@@ -20,9 +20,9 @@ export type JarvisModel = {
 
 export const FREE_MODELS: JarvisModel[] = [
   // popular open models on Groq's free plan (rate limited); the chat function sends "groq:" ids to Groq
-  { id: 'groq:openai/gpt-oss-120b', name: 'GPT-OSS 120B', maker: 'OpenAI', detail: 'OpenAI\u2019s open model, fast on Groq', images: false },
-  { id: 'groq:qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', maker: 'Alibaba', detail: 'Popular all-rounder, fast on Groq', images: false },
-  { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', detail: 'Smaller and very fast, on Groq', images: false },
+  { id: 'groq:openai/gpt-oss-120b', name: 'GPT-OSS 120B', maker: 'OpenAI', detail: 'By OpenAI. Fast, and searches the web', images: false },
+  { id: 'groq:qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', maker: 'Alibaba', detail: 'By Alibaba. Popular all-rounder', images: false },
+  { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', detail: 'By OpenAI. Smaller, very fast, searches the web', images: false },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B', maker: 'Google', detail: 'Strong all-rounder that also reads images', images: true },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', maker: 'NVIDIA', detail: 'Largest model here, for hard questions', images: false },
   { id: 'baidu/ernie-5.5-flash-preview:free', name: 'ERNIE 5.5 Flash', maker: 'Baidu', detail: 'Fast, good at research and writing', images: false },
@@ -34,6 +34,11 @@ export const FREE_MODELS: JarvisModel[] = [
   { id: 'recursive/flint-v1.0:free', name: 'Flint', maker: 'Recursive', detail: 'Made for coding', images: false },
   { id: 'liquid/lfm-3-1.7b:free', name: 'LFM3 1.7B', maker: 'LiquidAI', detail: 'Tiny and quick, for simple tasks', images: false },
 ];
+
+/** Where a model runs: the Groq ones are grouped together in the picker */
+export function modelGroup(model: JarvisModel) {
+  return model.id.startsWith('groq:') ? 'Groq' : model.maker;
+}
 
 export function modelById(id: string | null | undefined) {
   return FREE_MODELS.find((model) => model.id === id);

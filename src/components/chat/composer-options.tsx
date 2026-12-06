@@ -4,7 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
-import { FREE_MODELS, modelById, setModelChoice, useModelChoice } from '@/lib/jarvis-models';
+import { FREE_MODELS, modelById, modelGroup, setModelChoice, useModelChoice } from '@/lib/jarvis-models';
 import { FONT, usePipColors } from '@/theme/pip';
 
 /**
@@ -25,9 +25,11 @@ const ICONS: Record<string, { ios: SFSymbol; android: AndroidSymbol; web: Androi
 
 // the models grouped by the company that made them, in list order (all the NVIDIA models together, and so on)
 const MODEL_GROUPS = FREE_MODELS.reduce<{ maker: string; models: typeof FREE_MODELS }[]>((groups, model) => {
-  const group = groups.find((item) => item.maker === model.maker);
+  // the Groq models in one group (fast, free); the rest by who made them
+  const name = modelGroup(model);
+  const group = groups.find((item) => item.maker === name);
   if (group) group.models.push(model);
-  else groups.push({ maker: model.maker, models: [model] });
+  else groups.push({ maker: name, models: [model] });
   return groups;
 }, []);
 
