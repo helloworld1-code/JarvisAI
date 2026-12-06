@@ -1,9 +1,39 @@
+<div align="center">
+
+<img src="docs/images/logo.png" alt="JarvisAI" width="112">
+
 # JarvisAI
 
-An AI assistant with a little robot friend. Chat, organise conversations into projects, save replies you want to keep,
-and talk hands-free with voice mode. Pip the robot reads along as you type (and never peeks at your password).
+**Your AI assistant, with a little robot friend.**
 
-**Use it:** https://jarvisai.expo.app
+<p>
+<a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-2EA043?style=for-the-badge"></a>
+<a href="https://github.com/helloworld1-code/JarvisAI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/helloworld1-code/JarvisAI?style=for-the-badge&label=release&color=8957E5"></a>
+<a href="https://jarvisai.expo.app"><img alt="web live" src="https://img.shields.io/badge/web-live-0A84FF?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+</p>
+<p>
+<img alt="Expo SDK 58" src="https://img.shields.io/badge/Expo-SDK_58-000020?style=for-the-badge&logo=expo&logoColor=white">
+<img alt="React Native 0.88" src="https://img.shields.io/badge/React_Native-0.88-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
+<img alt="TypeScript 6.0" src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+<img alt="server Hono" src="https://img.shields.io/badge/server-Hono-E36002?style=for-the-badge&logo=hono&logoColor=white">
+<img alt="database Prisma" src="https://img.shields.io/badge/database-Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white">
+<img alt="desktop Tauri" src="https://img.shields.io/badge/desktop-Tauri-24C8D8?style=for-the-badge&logo=tauri&logoColor=white">
+</p>
+<p>
+<a href="#download"><img alt="Android APK" src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white"></a>
+<a href="#download"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-000000?style=for-the-badge&logo=apple&logoColor=white"></a>
+<a href="#download"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-0078D4?style=for-the-badge&logo=windows11&logoColor=white"></a>
+<a href="https://jarvisai.expo.app"><img alt="iPhone Home Screen" src="https://img.shields.io/badge/iPhone-Home_Screen-555555?style=for-the-badge&logo=safari&logoColor=white"></a>
+</p>
+
+[Use it](https://jarvisai.expo.app) · [Download](#download) · [Features](#whats-inside) · [Run it yourself](#run-it-yourself) · [Contributing](#contributing) · [Security](#security)
+
+<img src="docs/images/signin.png" alt="The JarvisAI sign-in screen with Jarvis the robot peeking over the card" width="800">
+
+</div>
+
+Chat with an AI assistant, organise conversations into projects, save replies you want to keep, and talk hands-free
+with voice mode. Jarvis the robot reads along as you type (and never peeks at your password).
 
 ## Download
 
