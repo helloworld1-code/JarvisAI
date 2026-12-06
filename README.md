@@ -7,14 +7,14 @@ and talk hands-free with voice mode. Pip the robot reads along as you type (and 
 
 ## Download
 
-Get the latest version from **[Releases](https://github.com/helloworld1-code/JarvisAI/releases/latest)**:
+Click to download, or see all versions on **[Releases](https://github.com/helloworld1-code/JarvisAI/releases)**:
 
-| Platform | File | First launch |
+| Platform | Download (v1.0.0) | First launch |
 |---|---|---|
-| Android | `JarvisAI-<version>.apk` | Open it on your phone; allow your browser to install unknown apps if asked. |
-| macOS (Apple Silicon and Intel) | `JarvisAI_<version>_universal.dmg` | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
-| Windows | `JarvisAI_<version>_x64-setup.exe` | If SmartScreen appears: **More info → Run anyway**. |
-| iPhone and iPad | — | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
+| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v1.0.0/JarvisAI-1.0.0.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
+| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v1.0.0/JarvisAI_1.0.0_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v1.0.0/JarvisAI_1.0.0_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
+| iPhone and iPad | **[Open JarvisAI](https://jarvisai.expo.app)** | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
 
 All of them use the same account, chats and projects.
 
