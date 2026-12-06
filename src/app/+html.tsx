@@ -93,6 +93,8 @@ export default function Root({ children }: PropsWithChildren) {
             <meta name="referrer" content="no-referrer" />
           </>
         ) : null}
+        {/* before the app's own scripts: reloads once if a page opened before an update can't find them */}
+        <script src="/reload-on-update.js" />
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: GLOBAL_CSS }} />
         {headNodes}
