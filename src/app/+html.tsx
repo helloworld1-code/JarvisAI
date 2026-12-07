@@ -57,7 +57,9 @@ function contentSecurityPolicy() {
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${media}`,
     "font-src 'self' data:",
-    `connect-src 'self' ${api} ${TURNSTILE}`,
+    // blob: lets the app read back a photo it just resized in the browser before uploading it; blob: links can only
+    // be made by this page's own scripts, so this doesn't open a way to any other server
+    `connect-src 'self' blob: ${api} ${TURNSTILE}`,
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
     `frame-src ${TURNSTILE}`,
