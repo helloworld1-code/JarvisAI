@@ -1,11 +1,12 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { env } from '../env.js';
 import { AUTO_MODEL, askModel, chatRequest, estimateTokens, failureMessage, resolveModel, systemPrompt } from '../lib/ai.js';
+import { overBudget } from '../lib/budget.js';
 import { createConcurrencyLimit, createLimiter } from '../lib/limiter.js';
 import { userId, type SignedIn } from '../lib/session.js';
-import { addUsage, countExtraAiRequest, dailyLimitMessage, readUsage, takeAiRequest } from '../lib/usage.js';
+import { addUsage, countExtraAiRequest, readUsage } from '../lib/usage.js';
 import { readJson } from '../lib/validate.js';
 import { browsingNote, collectSources, createCitationFilter, sourcesFooter, stripCitations, type ExecutedTool } from '../lib/web-search.js';
 
@@ -45,16 +46,6 @@ type Completion = {
   model?: unknown;
   usage?: { total_tokens?: unknown };
 };
-
-async function overBudget(c: Context<SignedIn>, owner: string) {
-  const usage = await readUsage(owner);
-  if (usage.used >= usage.cap) {
-    return c.json({ error: 'You’ve used your Jarvis limit for these 5 hours.', limit: true, resetsAt: usage.resetsAt }, 429);
-  }
-  // the daily limits: checked last, so a refused request isn't counted
-  const daily = await takeAiRequest(owner);
-  return daily ? c.json({ error: dailyLimitMessage(daily), daily }, 429) : null;
-}
 
 ai.get('/usage', async (c) => c.json(await readUsage(userId(c))));
 

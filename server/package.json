@@ -17,7 +17,8 @@
     "db:deploy": "prisma migrate deploy",
     "check:auth": "tsx scripts/check-auth.ts",
     "check:data": "tsx scripts/check-data.ts",
-    "check:ai": "tsx scripts/check-ai.ts"
+    "check:ai": "tsx scripts/check-ai.ts",
+    "check:code": "tsx scripts/check-code.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1179.0",

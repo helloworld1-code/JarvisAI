@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthEndpoint, sessionMiddleware } from 'better-auth/api';
-import { setSessionCookie } from 'better-auth/cookies';
+import { parseSetCookieHeader, setSessionCookie } from 'better-auth/cookies';
 import * as z from 'zod';
 
 /**
@@ -18,6 +18,10 @@ import * as z from 'zod';
  *
  * Someone who sees the browser address learns only the hash, which can't be turned back into the verifier, so they
  * can't collect the session. Both screens show the same short code so you can tell it's your own app you're connecting.
+ *
+ * The desktop app's Jarvis Code window and the Jarvis CLI can't use the website's cookies, so they ask for the session
+ * as a token instead (`token: true`). Only the holder of the verifier can collect it, exactly as above; requests then
+ * carry it as `Authorization: Bearer <token>` (see lib/app-token.ts).
  */
 
 const APPROVAL_MINUTES = 5;
@@ -49,7 +53,7 @@ export const desktopSignIn = () =>
       ),
       pollDesktopSignIn: createAuthEndpoint(
         '/desktop-signin/poll',
-        { method: 'POST', body: z.object({ verifier: KEY }) },
+        { method: 'POST', body: z.object({ verifier: KEY, token: z.boolean().optional() }) },
         async (ctx) => {
           // used up by reading it, so one approval signs in one app once
           const approval = await ctx.context.internalAdapter.consumeVerificationValue(identifier(hashOf(ctx.body.verifier)));
@@ -58,7 +62,11 @@ export const desktopSignIn = () =>
           if (!user) return ctx.json({ status: 'pending' as const });
           const session = await ctx.context.internalAdapter.createSession(user.id);
           await setSessionCookie(ctx, { session, user });
-          return ctx.json({ status: 'done' as const });
+          if (!ctx.body.token) return ctx.json({ status: 'done' as const });
+          // the same signed value the session cookie carries, for apps that send it as a bearer token
+          const cookie = parseSetCookieHeader(ctx.responseHeaders?.get('set-cookie') ?? '').get(ctx.context.authCookies.sessionToken.name);
+          if (!cookie?.value) throw ctx.error('INTERNAL_SERVER_ERROR', { message: 'The sign-in could not be finished. Try again.' });
+          return ctx.json({ status: 'done' as const, token: cookie.value });
         },
       ),
     },

@@ -2,14 +2,28 @@ import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
+import { auth } from '../auth.js';
 import { env } from '../env.js';
+import { withAppToken } from '../lib/app-token.js';
 import { prisma } from '../lib/prisma.js';
 import { userId, type SignedIn } from '../lib/session.js';
 import { s3 } from '../lib/storage.js';
 import { readJson } from '../lib/validate.js';
 
-/** Deleting your account for good (Settings → Delete account) */
+/** Deleting your account for good (Settings → Delete account), and the apps' "who am I" and sign-out */
 export const account = new Hono<SignedIn>();
+
+/** Who is signed in: the desktop Jarvis Code window and the CLI show this */
+account.get('/me', async (c) => {
+  const user = await prisma.user.findUnique({ where: { id: userId(c) }, select: { email: true, name: true } });
+  return user ? c.json(user) : c.json({ error: 'Sign in to continue.' }, 401);
+});
+
+/** Signs out the app that sent this request (its own session only; the website and other devices stay signed in) */
+account.post('/me/sign-out', async (c) => {
+  await auth.api.signOut({ headers: await withAppToken(c.req.raw.headers) });
+  return c.json({ signedOut: true });
+});
 
 /** Removes every stored file under a user's folder, a page at a time */
 async function deletePhotos(owner: string) {

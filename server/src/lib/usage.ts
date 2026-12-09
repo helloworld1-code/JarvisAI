@@ -68,6 +68,22 @@ export async function takeAiRequest(userId: string): Promise<DailyLimit | null> 
   return (mine[0]?.requests ?? 0) >= env.AI_USER_DAILY_LIMIT ? 'user' : 'everyone';
 }
 
+/**
+ * Whether a daily limit is already reached, without counting anything. Jarvis Code checks this before a step and
+ * counts the step (countExtraAiRequest) only once a model has answered, so waiting out the free plan's per-minute
+ * limit doesn't use up your daily requests.
+ */
+export async function dailyLimitReached(userId: string): Promise<DailyLimit | null> {
+  const [row] = await prisma.$queryRaw<{ everyone: number; mine: number }[]>`
+    select
+      coalesce(sum(requests), 0)::int as everyone,
+      coalesce(sum(requests) filter (where user_id = ${userId}), 0)::int as mine
+    from ai_daily_requests where day = (now() at time zone 'utc')::date`;
+  if ((row?.mine ?? 0) >= env.AI_USER_DAILY_LIMIT) return 'user';
+  if ((row?.everyone ?? 0) >= env.AI_DAILY_LIMIT) return 'everyone';
+  return null;
+}
+
 /** Counts an extra AI request (a fallback to another model) without blocking it: the reply is already under way */
 export async function countExtraAiRequest(userId: string) {
   await prisma.$executeRaw`

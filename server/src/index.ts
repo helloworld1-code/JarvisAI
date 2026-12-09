@@ -13,6 +13,7 @@ import { requireSession, type SignedIn } from './lib/session.js';
 import { account } from './routes/account.js';
 import { ai } from './routes/ai.js';
 import { chats } from './routes/chats.js';
+import { code } from './routes/code.js';
 import { library } from './routes/library.js';
 import { profile } from './routes/profile.js';
 import { prisma } from './lib/prisma.js';
@@ -79,6 +80,7 @@ data.route('/', chats);
 data.route('/', library);
 data.route('/', profile);
 data.route('/', ai);
+data.route('/', code);
 data.route('/', account);
 app.route('/api', data);
 
