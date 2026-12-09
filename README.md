@@ -45,6 +45,7 @@ Click to download, or see all versions on **[Releases](https://github.com/hellow
 | macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v1.0.1/JarvisAI_1.0.1_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
 | Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v1.0.1/JarvisAI_1.0.1_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
 | iPhone and iPad | **[Open JarvisAI](https://jarvisai.expo.app)** | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
+| Terminal (macOS, Windows, Linux) | `npm install -g jarvisai-cli` | Needs Node.js 18.17+. Run `jarvis login`, then `jarvis`. See [cli/README.md](cli/README.md). |
 
 All of them use the same account, chats and projects.
 
@@ -54,12 +55,18 @@ All of them use the same account, chats and projects.
 |---|---|
 | `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
 | `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
-| `desktop/` | The macOS and Windows app: a small Tauri window onto the website. |
+| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (`desktop/code-ui/`) that edits a project folder. |
+| `cli/` | Jarvis in the terminal: the `jarvisai-cli` package (`jarvis`). |
 | `docs/` | Design notes, including the backend plan and security checklist. |
 
 Features: email, Google and GitHub sign-in with email confirmation; Cloudflare Turnstile on sign-in; streamed replies
 with web search for current facts; voice input and hands-free voice mode; projects and a Library of saved replies;
-a 5-hour usage cap per account; delete account from Settings.
+a 5-hour usage cap and daily limits per account; delete account from Settings.
+
+**Jarvis Code** (the switch at the top of the screen) is Jarvis set up for programming, with its own chats. In the Mac
+and Windows apps it can also open a project folder and edit the files for you: it reads and searches on its own,
+shows every change, and asks first, depending on the mode you pick (Manual, Accept edits, Auto or Plan). It only
+works inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
 
 ## Run it yourself
 
@@ -71,7 +78,8 @@ You need Node.js and Docker Desktop.
    or open it in a development build on a phone.
 
 Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack running `npm run check:auth`,
-`npm run check:data` and `npm run check:ai`.
+`npm run check:data`, `npm run check:code` and `npm run check:ai`. The Jarvis Code window can be tried in a browser
+with a pretend folder: see `desktop/code-ui-dev/index.html`.
 
 ## Building the downloads
 
