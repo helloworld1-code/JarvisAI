@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Linking, StyleSheet, TextInput, View } from "react-native";
 
@@ -15,6 +15,7 @@ import { SocialButtons, type SocialProvider } from "@/components/auth/social-but
 import { usePip } from "@/components/pip/use-pip";
 import { authErrorMessage, captchaHeaders, fetchSocialProviders, startSocialSignIn, visibleSocialProviders } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
+import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -31,6 +32,14 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  // the app may move on by itself once you're signed in (to home, or back to the page that sent you here)
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   const [error, setError] = useState("");
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const ready = EMAIL_OK.test(email.trim()) && password.length > 0;
@@ -80,7 +89,13 @@ export default function LoginScreen() {
       // hearts for a moment; the root layout then opens the app
       setDone(true);
       pip.setStatus("success");
-      setTimeout(() => router.replace("/"), 700);
+      setTimeout(() => {
+        if (!mounted.current) return;
+        // back to the page that sent you here (the Jarvis CLI's connect page), or home
+        const back = peekReturnTo();
+        clearReturnTo();
+        router.replace((back ?? "/") as Href);
+      }, 700);
     } catch (e) {
       pip.setStatus("idle");
       if (!(e instanceof CaptchaCancelled)) pip.error();

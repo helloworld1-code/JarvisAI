@@ -1,0 +1,31 @@
+{
+  "name": "jarvisai-cli",
+  "version": "10.1.0",
+  "description": "Jarvis in your terminal: chat with Jarvis and Jarvis Code using your JarvisAI account",
+  "type": "module",
+  "bin": {
+    "jarvis": "bin/jarvis.js"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "jarvisai",
+    "jarvis",
+    "ai",
+    "chat",
+    "cli"
+  ],
+  "homepage": "https://github.com/helloworld1-code/JarvisAI/tree/main/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/helloworld1-code/JarvisAI.git",
+    "directory": "cli"
+  },
+  "bugs": "https://github.com/helloworld1-code/JarvisAI/issues",
+  "license": "MIT"
+}

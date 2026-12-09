@@ -9,6 +9,7 @@ import { apiJson } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
 import { authErrorMessage } from '@/lib/auth-flow';
 import { DESKTOP_KEY, pairingCode } from '@/lib/desktop-signin';
+import { rememberReturnTo } from '@/lib/return-to';
 import { FONT, usePipColors } from '@/theme/pip';
 
 /**
@@ -16,14 +17,17 @@ import { FONT, usePipColors } from '@/theme/pip';
  * be signed in), check the code matches the app's, and press Connect. The app then signs itself in.
  *
  * With in_app=1 it opens inside the desktop app's own window instead, for the Jarvis Code window: you're usually
- * signed in there already, so you only check the code and press Connect.
+ * signed in there already, so you only check the code and press Connect. With app=cli it's for the Jarvis CLI in your
+ * terminal: every way of signing in is offered, and signing in with email comes back here.
  */
 export default function ConnectDesktopScreen() {
   const pip = usePip();
   const c = usePipColors();
-  const params = useLocalSearchParams<{ challenge?: string; provider?: string; failed?: string; in_app?: string }>();
+  const params = useLocalSearchParams<{ challenge?: string; provider?: string; failed?: string; in_app?: string; app?: string }>();
   // the Jarvis Code window asking, inside the desktop app's main window
   const inApp = params.in_app === '1';
+  // the Jarvis CLI asking, from your terminal
+  const forCli = params.app === 'cli';
   const challenge = typeof params.challenge === 'string' && DESKTOP_KEY.test(params.challenge) ? params.challenge : null;
   const provider: SocialProvider = params.provider === 'github' ? 'github' : 'google';
   const { data: session, isPending } = authClient.useSession();
@@ -50,7 +54,7 @@ export default function ConnectDesktopScreen() {
 
   // signed out: go straight to the sign-in you chose in the app, once (if it fails, the button below tries again)
   useEffect(() => {
-    if (isPending || session || !challenge || params.failed || inApp) return;
+    if (isPending || session || !challenge || params.failed || inApp || forCli) return;
     const key = `jarvis.connectDesktop.${challenge}`;
     if (sessionStorage.getItem(key)) return;
     const timer = setTimeout(() => {
@@ -100,6 +104,47 @@ export default function ConnectDesktopScreen() {
       </Text>
     </View>
   );
+
+  if (connected && forCli) {
+    return (
+      <AuthShell title="You’re connected" pip={pip}>
+        <AuthMessage success>Go back to your terminal. Jarvis is signing you in there now. You can close this tab.</AuthMessage>
+      </AuthShell>
+    );
+  }
+
+  if (!session && forCli) {
+    const signInWithEmail = () => {
+      // come back to this page, with its code, once you've signed in
+      rememberReturnTo(`${window.location.pathname}${window.location.search}`);
+      router.push('/login');
+    };
+    return (
+      <AuthShell title="Connect the Jarvis CLI" pip={pip}>
+        <AuthText>Sign in to finish signing in to Jarvis in your terminal. It shows this code:</AuthText>
+        {code}
+        {error ? <AuthMessage error>{error}</AuthMessage> : null}
+        <PrimaryButton title="Sign in with email" onPress={signInWithEmail} />
+        <SocialButtons providers={['google', 'github']} onPress={(choice) => void signIn(choice)} busy={busy} />
+      </AuthShell>
+    );
+  }
+
+  if (session && forCli) {
+    return (
+      <AuthShell title="Connect the Jarvis CLI?" pip={pip}>
+        <AuthText>{`Signed in as ${session.user.email}. Press Connect to sign Jarvis in your terminal in to this account.`}</AuthText>
+        {code}
+        <AuthMessage>Only connect if your terminal is showing this same code right now. If someone sent you this link, don’t connect.</AuthMessage>
+        {error ? <AuthMessage error>{error}</AuthMessage> : null}
+        <PrimaryButton title="Connect" loadingLabel="Connecting" loading={connecting} onPress={() => void connect()} />
+        <View style={styles.links}>
+          {/* signs out here; the page then offers every way of signing in */}
+          <AuthLink onPress={() => void authClient.signOut()}>Use a different account</AuthLink>
+        </View>
+      </AuthShell>
+    );
+  }
 
   if (connected && inApp) {
     return (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { Stack, router, useSegments } from "expo-router";
+import { Stack, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { Geist_400Regular, Geist_400Regular_Italic, Geist_500Medium, Geist_600SemiBold } from "@expo-google-fonts/geist";
@@ -16,6 +16,7 @@ import { apiJson } from "@/lib/api";
 import { recordAgreement, takeRememberedAgreement } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
 import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
+import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 
 // screens you can use while signed out
 // (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
@@ -100,17 +101,25 @@ export default function RootLayout() {
   // confirmation link lands on (it decides itself where to go), and the browser page that connects the desktop app
   const openToAll = route === "terms" || route === "privacy" || route === "verified" || route === "connect-desktop";
   const inAuthRoute = AUTH_ROUTES.includes(route);
-  const redirectTo =
-    !sessionReady || openToAll
-      ? null
-      : !signedIn && !inAuthRoute
-        ? "/login"
-        : // a password-reset link works even while signed in
-          signedIn && inAuthRoute && route !== "reset-password"
-          ? "/"
-          : null;
+  // signed in while a page is waiting for you (the Jarvis CLI's connect page, when you went to sign in with email)
+  const returnTo = sessionReady && signedIn && route !== "connect-desktop" ? peekReturnTo() : null;
+  const redirectTo = !sessionReady
+    ? null
+    : returnTo
+      ? returnTo
+      : openToAll
+        ? null
+        : !signedIn && !inAuthRoute
+          ? "/login"
+          : // a password-reset link works even while signed in
+            signedIn && inAuthRoute && route !== "reset-password"
+            ? "/"
+            : null;
   useEffect(() => {
-    if (redirectTo) router.replace(redirectTo);
+    if (!redirectTo) return;
+    if (redirectTo === peekReturnTo()) clearReturnTo();
+    // the waiting page is always the connect page (lib/return-to.ts accepts nothing else)
+    router.replace(redirectTo as Href);
   }, [redirectTo]);
 
   // web: when you confirm your email in a new tab, the signed-out tab you left opens Jarvis
