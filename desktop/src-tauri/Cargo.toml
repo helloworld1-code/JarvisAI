@@ -15,6 +15,8 @@ tauri-build = { version = "2.8.0" }
 [dependencies]
 tauri = { version = "2.13.0" }
 tauri-plugin-opener = "2.7.3"
+# tauri::generate_context! writes the plugin settings from tauri.conf.json as JSON values
+serde_json = "1"
 # Jarvis Code window only (see capabilities/code.json): the folder picker, files inside the picked folder,
 # commands you allow, requests to Jarvis's own API, and the window's saved sign-in
 tauri-plugin-dialog = "2"
