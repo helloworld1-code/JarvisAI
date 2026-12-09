@@ -134,6 +134,17 @@ async function run() {
   const badId = await call(a, 'PUT', '/api/conversations/not-a-uuid', conversation('x', 1));
   check('A malformed chat id answers 404', badId.status === 404, `status ${badId.status}`);
 
+  // ---- Jarvis Code chats: each chat remembers its workspace; chats saved without one are normal chats
+  const codeId = randomUUID();
+  await call(a, 'PUT', `/api/conversations/${codeId}`, { ...conversation('A code chat', 2), mode: 'code' });
+  const modes = (await (await call(a, 'GET', '/api/conversations')).json()) as { id: string; mode?: string }[];
+  check('A Code chat reads back as a Code chat', modes.find((item) => item.id === codeId)?.mode === 'code');
+  check('A chat saved without a workspace is a normal chat', modes.find((item) => item.id === chatId)?.mode === 'chat');
+  const badMode = await call(a, 'PUT', `/api/conversations/${randomUUID()}`, { ...conversation('x', 1), mode: 'admin' });
+  check('An unknown workspace is refused (400)', badMode.status === 400, `status ${badMode.status}`);
+  const badChatMode = await call(a, 'POST', '/api/chat', { messages: [{ role: 'user', content: 'hi' }], mode: 'admin' });
+  check('Chat requests with an unknown workspace are refused (400)', badChatMode.status === 400, `status ${badChatMode.status}`);
+
   // ---- saved replies
   const replyId = randomUUID();
   const sourceKey = `${chatId}:1`;

@@ -29,12 +29,14 @@ type ChatFunctionResponse = {
 export type JarvisReply = { reply: string; model: string | null; fellBack: boolean; fallbackReason: string | null };
 
 /** What the chat endpoint receives: the messages (photos and text files included) and the chosen options */
-function chatBody(messages: ChatTurn[], options: { instructions?: string; model?: string }, stream: boolean) {
+function chatBody(messages: ChatTurn[], options: { instructions?: string; model?: string; mode?: 'chat' | 'code' }, stream: boolean) {
   const instructions = options.instructions?.trim();
   return {
     ...(stream ? { stream: true } : {}),
     ...(instructions ? { instructions } : {}),
     ...(options.model ? { model: options.model } : {}),
+    // Jarvis Code answers with programming instructions
+    ...(options.mode === 'code' ? { mode: 'code' } : {}),
     messages: messages.map((turn) => ({
       role: turn.role,
       content: turn.content,
@@ -53,7 +55,7 @@ function chatBody(messages: ChatTurn[], options: { instructions?: string; model?
 
 export async function requestJarvisReply(
   messages: ChatTurn[],
-  options: { instructions?: string; model?: string } = {},
+  options: { instructions?: string; model?: string; mode?: 'chat' | 'code' } = {},
 ): Promise<JarvisReply> {
   const data = await apiJson<ChatFunctionResponse>('/api/chat', { method: 'POST', json: chatBody(messages, options, false) });
   if (typeof data?.error === 'string') {
@@ -88,7 +90,7 @@ export class ReplyStoppedError extends Error {
  */
 export async function streamJarvisReply(
   messages: ChatTurn[],
-  options: { instructions?: string; model?: string; signal?: AbortSignal },
+  options: { instructions?: string; model?: string; mode?: 'chat' | 'code'; signal?: AbortSignal },
   onProgress: (progress: ReplyProgress) => void,
 ): Promise<JarvisReply & { thinking: string }> {
   let response: Awaited<ReturnType<typeof streamingFetch>>;

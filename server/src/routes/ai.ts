@@ -69,7 +69,7 @@ ai.post('/chat', async (c) => {
   // "Auto" (no model chosen) answers with a model that can search the web when it can; see resolveModel
   const chosen = request.model ?? AUTO_MODEL;
   const model = resolveModel(request.model, request);
-  const systemFor = (answering: string) => systemPrompt(request.instructions, answering);
+  const systemFor = (answering: string) => systemPrompt(request.instructions, answering, request.mode);
   const system = systemFor(model);
   // stop asking the provider as soon as the app goes away (e.g. the Stop button), so nothing more is spent
   const upstreamAbort = new AbortController();

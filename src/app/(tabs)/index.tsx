@@ -31,6 +31,7 @@ import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 
 import { AccountMenu } from '@/components/account-menu';
+import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
@@ -54,7 +55,7 @@ import { useChatProjects } from '@/hooks/use-chat-projects';
 import { useSavedReplies } from '@/context/saved-replies';
 import { subscribeToOpenChat } from '@/lib/open-chat-request';
 import { replySourceKey } from '@/lib/saved-replies';
-import { createConversationId } from '@/lib/chat-history';
+import { createConversationId, type Workspace } from '@/lib/chat-history';
 import { API_URL } from '@/lib/api-url';
 import { authClient } from '@/lib/auth-client';
 import { greeting, useDayPart } from '@/lib/greeting';
@@ -238,6 +239,8 @@ export default function HomeScreen() {
   const chatHistory = useChatHistory();
   const { saveConversation } = chatHistory;
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  // Jarvis Chat or Jarvis Code: each has its own chats, and Code answers with programming instructions
+  const [workspace, setWorkspace] = useState<Workspace>('chat');
   const [showAllChats, setShowAllChats] = useState(false);
   const projectStore = useChatProjects();
   const savedReplies = useSavedReplies();
@@ -294,12 +297,13 @@ export default function HomeScreen() {
   const conversationIdCounter = useRef(0);
   const drawerProgress = useMemo(() => new Animated.Value(0), []);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
-  // Inside a project the menu lists that project's chats; otherwise every saved chat.
+  // The menu lists this workspace's chats (Chat or Code); inside a project, only that project's.
+  const workspaceConversations = chatHistory.conversations.filter((conversation) => (conversation.mode ?? 'chat') === workspace);
   const visibleConversations: SavedConversation[] = incognitoMode
     ? temporaryConversations
     : activeProjectId
-      ? chatHistory.conversations.filter((conversation) => conversation.projectId === activeProjectId)
-      : chatHistory.conversations;
+      ? workspaceConversations.filter((conversation) => conversation.projectId === activeProjectId)
+      : workspaceConversations;
   const hasConversation = activeMessages.length > 0;
   const searchQuery = chatQuery.trim().toLowerCase();
   const searchedConversations = searchQuery
@@ -514,6 +518,14 @@ export default function HomeScreen() {
     setTemporaryConversations((current) => [conversation, ...current].slice(0, 8));
   };
 
+  // switching between Jarvis Chat and Jarvis Code starts a new chat in the other workspace
+  const changeWorkspace = (next: Workspace) => {
+    startNewChat();
+    setWorkspace(next);
+    setChatQuery('');
+    setShowAllChats(false);
+  };
+
   const startNewChat = () => {
     requestGeneration.current += 1;
     setMessage('');
@@ -610,7 +622,7 @@ export default function HomeScreen() {
       const branchId = createConversationId();
       setNormalMessages(branchMessages);
       setActiveConversationId(branchId);
-      saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages, activeProjectId);
+      saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages, activeProjectId, workspace);
     }
     setMessage('');
     setPendingAttachments([]);
@@ -710,6 +722,8 @@ export default function HomeScreen() {
     setNormalMessages([...conversation.messages]);
     setActiveConversationId(conversation.id);
     setActiveProjectId(conversation.projectId ?? null);
+    // a Code chat opens in Jarvis Code, a normal chat in Jarvis Chat
+    setWorkspace(conversation.mode ?? 'chat');
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
@@ -962,7 +976,7 @@ export default function HomeScreen() {
     const conversationId = mode ? null : (activeConversationId ?? createConversationId());
     if (conversationId) {
       if (!activeConversationId) setActiveConversationId(conversationId);
-      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId);
+      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId, workspace);
     }
     if (!fromVoice) {
       setMessage('');
@@ -992,6 +1006,7 @@ export default function HomeScreen() {
       const answer = await streamJarvisReply(messagesForRequest, {
         signal: controller.signal,
         model: chosenModel,
+        mode: workspace,
         instructions: [
           mode ? undefined : activeProject?.instructions,
           fromVoice && replyLanguage() ? `Reply only in ${replyLanguage()}, whatever language the user speaks.` : undefined,
@@ -1229,7 +1244,7 @@ export default function HomeScreen() {
     <>
             <View style={styles.drawerHeader}>
               <View style={styles.drawerBrand}>
-                <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>Jarvis</Text>
+                <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>{workspace === 'code' ? 'Jarvis Code' : 'Jarvis'}</Text>
               </View>
             </View>
 
@@ -1292,7 +1307,7 @@ export default function HomeScreen() {
                   <ScrollView style={styles.conversationScroll} contentContainerStyle={styles.recentConversationList}>
                     {projectStore.projects.map((project) => {
                       const isActive = project.id === activeProjectId;
-                      const chatCount = chatHistory.conversations.filter((conversation) => conversation.projectId === project.id).length;
+                      const chatCount = workspaceConversations.filter((conversation) => conversation.projectId === project.id).length;
                       return (
                         <View key={project.id} style={[styles.projectRow, isActive && { backgroundColor: colors.accentSoft }]}>
                           <Pressable
@@ -1414,7 +1429,7 @@ export default function HomeScreen() {
             </View>
             )}
 
-            {/* your photo and name; opens Settings, Jarvis Code, usage left and Log out */}
+            {/* your photo and name; opens Settings, usage left and Log out */}
             <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
               <AccountMenu onNavigate={() => setDrawerOpen(false)} />
             </View>
@@ -1515,7 +1530,9 @@ export default function HomeScreen() {
                               ? 'Offline — reconnect to send a message'
                               : incognitoMode
                                 ? 'Temporary chat'
-                                : 'Message Jarvis'
+                                : workspace === 'code'
+                                  ? 'Ask Jarvis Code'
+                                  : 'Message Jarvis'
                       }
                       placeholderTextColor={colors.tertiaryText}
                       multiline
@@ -1655,6 +1672,12 @@ export default function HomeScreen() {
               </Pressable>
             </Surface>
             )}
+            {wide ? <WorkspaceSwitch value={workspace} onChange={changeWorkspace} /> : null}
+            {!wide && !incognitoMode && !activeProject ? (
+              <View style={styles.headerSwitchCenter}>
+                <WorkspaceSwitch value={workspace} onChange={changeWorkspace} />
+              </View>
+            ) : (
             <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
               {wide
                 ? incognitoMode
@@ -1663,6 +1686,7 @@ export default function HomeScreen() {
                     (hasConversation ? 'Chat' : activeProject ? activeProject.name : 'New chat')
                 : incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
             </Text>
+            )}
             <View style={styles.headerActions}>
             <Surface
               dark={dark}
@@ -1930,10 +1954,16 @@ export default function HomeScreen() {
                   ) : null
                 }>
                 <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
-                  {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : 'Jarvis'}
+                  {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis'}
                 </Text>
                 <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.primaryText }]}>
-                  {incognitoMode ? 'Jarvis isn\u2019t looking' : !isOnline ? 'Jarvis is resting' : greeting(dayPart, firstName)}
+                  {incognitoMode
+                    ? 'Jarvis isn\u2019t looking'
+                    : !isOnline
+                      ? 'Jarvis is resting'
+                      : workspace === 'code'
+                        ? 'What are we building?'
+                        : greeting(dayPart, firstName)}
                 </Text>
                 {incognitoMode ? (
                   <Text style={[styles.heroText, { color: colors.secondaryText }]}>
@@ -1943,6 +1973,10 @@ export default function HomeScreen() {
                 ) : !isOnline ? (
                   <Text style={[styles.heroText, { color: colors.secondaryText }]}>
                     Reconnect to the internet to chat. Your saved chats are still in the menu.
+                  </Text>
+                ) : workspace === 'code' ? (
+                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
+                    Paste your code or error, or describe what to build.
                   </Text>
                 ) : null}
               </PipPeekCard>
@@ -2180,6 +2214,7 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
   headerTitleWide: { flex: 1, fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerSwitchCenter: { flex: 1, alignItems: 'center' },
   wideColumn: { maxWidth: 760 },
   assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
   hiddenActions: { opacity: 0 },

@@ -3,7 +3,6 @@ import { router, useFocusEffect } from 'expo-router';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type PressableStateCallbackType } from 'react-native';
-import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { appAlert } from '@/components/app-dialog';
@@ -14,7 +13,7 @@ import { FONT, usePipColors } from '@/theme/pip';
 
 /**
  * The account button at the foot of the sidebar (and the phone menu): your photo and name. It opens a menu above
- * it with your email, Settings, Jarvis Code, how much of your 5-hour usage is left, and Log out.
+ * it with your email, Settings, how much of your 5-hour usage is left, and Log out.
  */
 
 const SYMBOLS: Record<'settings' | 'logout' | 'usage', { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }> = {
@@ -24,19 +23,6 @@ const SYMBOLS: Record<'settings' | 'logout' | 'usage', { ios: SFSymbol; android:
 };
 
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
-
-/** Jarvis's head, small: the mark for Jarvis Code */
-function JarvisMark({ color, size = 18 }: { color: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Line x1={12} y1={3.5} x2={12} y2={6.5} stroke={color} strokeWidth={1.75} strokeLinecap="round" />
-      <Circle cx={12} cy={3} r={1.25} fill={color} />
-      <Rect x={4} y={6.5} width={16} height={13} rx={5} stroke={color} strokeWidth={1.75} fill="none" />
-      <Circle cx={9.25} cy={13} r={1.6} fill={color} />
-      <Circle cx={14.75} cy={13} r={1.6} fill={color} />
-    </Svg>
-  );
-}
 
 export function AccountMenu({ onNavigate }: { /** called before leaving the screen, e.g. to close the phone menu */ onNavigate?: () => void }) {
   const c = usePipColors();
@@ -176,10 +162,6 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
               {profile.email || 'Your Jarvis account'}
             </Text>
             {row('Settings', <SymbolView name={SYMBOLS.settings} tintColor={c.ink} size={18} />, goToSettings)}
-            {row('Jarvis Code', <JarvisMark color={c.ink} />, () => {
-              close();
-              appAlert('Jarvis Code is coming soon', 'Jarvis’s coding workspace isn’t ready yet.');
-            })}
             {row(
               'Usage',
               <SymbolView name={SYMBOLS.usage} tintColor={c.ink} size={18} />,

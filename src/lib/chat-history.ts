@@ -3,9 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ChatAttachment, ChatTurn } from '@/lib/jarvis-chat';
 import { apiFetch, apiJson } from '@/lib/api';
 
+/** "chat" for Jarvis, "code" for Jarvis Code */
+export type Workspace = 'chat' | 'code';
+
 export type StoredConversation = {
   id: string;
   title: string;
+  /** Which workspace the chat belongs to; chats saved before Jarvis Code have none and are normal chats. */
+  mode?: Workspace;
   messages: ChatTurn[];
   createdAt: string;
   updatedAt: string;
@@ -23,6 +28,7 @@ type RemoteConversation = {
   createdAt: string;
   updatedAt: string;
   projectId: string | null;
+  mode?: Workspace;
   messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[] }[];
 };
 
@@ -83,6 +89,7 @@ export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     projectId: row.projectId ?? null,
+    mode: row.mode === 'code' ? 'code' : 'chat',
     synced: true,
     messages: row.messages.map((message) =>
       message.attachments?.length
@@ -101,6 +108,7 @@ export async function pushConversation(conversation: StoredConversation) {
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
       projectId: conversation.projectId ?? null,
+      mode: conversation.mode ?? 'chat',
       messages: conversation.messages.map((turn) => ({
         role: turn.role,
         content: turn.content,

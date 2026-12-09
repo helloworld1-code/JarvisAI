@@ -123,6 +123,8 @@ model ChatConversation {
   id        String        @id @db.Uuid
   userId    String        @map("user_id")
   title     String        @default("New conversation")
+  /// "chat" (Jarvis) or "code" (Jarvis Code)
+  mode      String        @default("chat")
   projectId String?       @map("project_id") @db.Uuid
   createdAt DateTime      @default(now()) @map("created_at")
   updatedAt DateTime      @default(now()) @updatedAt @map("updated_at")

@@ -13,6 +13,7 @@ import {
   writeDeletedIds,
   writeLocalHistory,
   type StoredConversation,
+  type Workspace,
 } from '@/lib/chat-history';
 import type { ChatTurn } from '@/lib/jarvis-chat';
 import { authClient } from '@/lib/auth-client';
@@ -157,7 +158,7 @@ export function useChatHistory() {
 
   /** Saves a chat (new or updated) and moves it to the top of the history. */
   const saveConversation = useCallback(
-    (id: string, title: string, messages: ChatTurn[], projectId: string | null = null) => {
+    (id: string, title: string, messages: ChatTurn[], projectId: string | null = null, mode: Workspace = 'chat') => {
       if (!userIdRef.current || messages.length === 0) return;
       const now = new Date().toISOString();
       const existing = conversationsRef.current.find((conversation) => conversation.id === id);
@@ -169,6 +170,8 @@ export function useChatHistory() {
         updatedAt: now,
         // A chat stays in the project it was started in.
         projectId: existing ? (existing.projectId ?? null) : projectId,
+        // and in the workspace (Chat or Code) it was started in
+        mode: existing ? (existing.mode ?? 'chat') : mode,
         synced: false,
       };
       apply(sortConversations([updated, ...conversationsRef.current.filter((conversation) => conversation.id !== id)]));

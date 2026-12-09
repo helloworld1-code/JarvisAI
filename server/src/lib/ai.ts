@@ -13,6 +13,9 @@ const GROQ_MODELS = new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/
 
 const SYSTEM_PROMPT =
   'You are Jarvis, a helpful AI assistant in a mobile app. Be clear, friendly, and concise. Ask a follow-up question when the request is unclear. Do not claim that you performed actions outside this chat. If you are uncertain, say so.';
+/** Jarvis Code: the same assistant, set up for programming. In the app it can't see or change files. */
+const CODE_PROMPT =
+  'You are Jarvis Code, the programming mode of Jarvis. Help the user write, read, explain, review and fix code. Put code in fenced code blocks with the language named. Prefer the smallest change that solves the problem, and when changing existing code say which file and show the changed part with enough context to find it. Keep explanations short and after the code. If you need to see code, an error message or a file, ask for it. You cannot see or change the user\'s files or run commands here, so never claim to have done so, and say what you could not check.';
 const SEARCH_PROMPT =
   'You can search the web. Search when the question is about news, recent or current events, people, organisations, prices, laws, products, or any fact you are not sure is up to date, and base your answer on what you find. Do not search for casual conversation, writing, coding, or maths. Do not paste web addresses into the answer: the app lists your sources under it.';
 
@@ -65,6 +68,8 @@ export const chatRequest = z
   .object({
     messages: z.array(message).min(1).max(14),
     instructions: z.string().max(4_000).optional(),
+    /** "code" answers as Jarvis Code */
+    mode: z.enum(['chat', 'code']).optional(),
     model: z.string().max(120).refine(isAllowedModel, 'Jarvis can only use free models.').optional(),
     stream: z.boolean().optional(),
   })
@@ -85,10 +90,10 @@ export type ChatRequest = z.infer<typeof chatRequest>;
 type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 type ProviderMessage = { role: 'system' | 'user' | 'assistant'; content: string | Part[] };
 
-export function systemPrompt(instructions: string | undefined, model: string) {
+export function systemPrompt(instructions: string | undefined, model: string, mode: 'chat' | 'code' = 'chat') {
   // models don't know today's date on their own, so "latest" or "this year" would mean their training cut-off
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
-  const base = `${SYSTEM_PROMPT} Today is ${today} (UTC).${canSearch(model) ? ` ${SEARCH_PROMPT}` : ''}`;
+  const base = `${mode === 'code' ? CODE_PROMPT : SYSTEM_PROMPT} Today is ${today} (UTC).${canSearch(model) ? ` ${SEARCH_PROMPT}` : ''}`;
   const trimmed = instructions?.trim();
   return trimmed
     ? `${base}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${trimmed}`

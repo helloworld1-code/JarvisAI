@@ -27,6 +27,8 @@ const conversationBody = z.object({
   createdAt: isoDate,
   updatedAt: isoDate,
   projectId: id.nullable().optional(),
+  /** "code" for Jarvis Code chats; older apps don't send it, so it means a normal chat */
+  mode: z.enum(['chat', 'code']).default('chat'),
   messages: z.array(message).max(2_000),
 });
 const projectBody = z.object({
@@ -48,6 +50,7 @@ chats.get('/conversations', async (c) => {
     rows.map((row) => ({
       id: row.id,
       title: row.title,
+      mode: row.mode === 'code' ? 'code' : 'chat',
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       projectId: row.projectId,
@@ -80,6 +83,7 @@ chats.put('/conversations/:id', async (c) => {
     createdAt: new Date(body.createdAt),
     updatedAt: new Date(body.updatedAt),
     projectId: body.projectId ?? null,
+    mode: body.mode,
   };
   await prisma.$transaction([
     prisma.chatConversation.upsert({
