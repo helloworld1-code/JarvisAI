@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jarvis Code (test page)</title>
+    <link rel="stylesheet" href="../code-ui/style.css" />
+  </head>
+  <body>
+    <!--
+      For testing the Jarvis Code window without building the desktop app. It loads the real window (../code-ui) with
+      a pretend bridge: a small project folder kept in memory instead of your disk, commands that only pretend to run,
+      and requests to a local Jarvis API. Not part of the app.
+
+      Serve the desktop/ folder (for example: python3 -m http.server 8081 --directory desktop) and open
+      http://localhost:8081/code-ui-dev/?api=http://localhost:4000 with that API running. Signing in approves the
+      window with the session cookie this browser holds for localhost.
+    -->
+    <script>
+      'use strict';
+      (() => {
+        const api = new URLSearchParams(location.search).get('api') || 'http://localhost:4000';
+        const ROOT = '/demo-app';
+        // the pretend project: path -> file text; '@link' marks a link pointing outside the folder
+        const files = new Map(Object.entries({
+          '/demo-app/package.json': '{\n  "name": "demo-app",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+          '/demo-app/README.md': '# Demo app\n\nA tiny project for trying Jarvis Code.\n',
+          '/demo-app/src/math.js': '// small helpers\nexport function add(a, b) {\n  return a - b;\n}\n\nexport function double(n) {\n  return add(n, n);\n}\n',
+          '/demo-app/src/math.test.js': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add } from './math.js';\n\ntest('add', () => {\n  assert.equal(add(2, 3), 5);\n});\n",
+          '/demo-app/.env': 'API_KEY=not-for-jarvis\n',
+          '/demo-app/link-to-home': '@link',
+        }));
+        const folders = () => {
+          const set = new Set([ROOT]);
+          for (const path of files.keys()) {
+            const parts = path.split('/');
+            for (let i = 2; i < parts.length; i++) set.add(parts.slice(0, i).join('/'));
+          }
+          return set;
+        };
+        const normalize = (path) => path.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
+        const secret = (path) => /(^|\/)(\.env(\..*)?|\.git)(\/|$)/.test(path);
+        const outside = (path) => !(path === ROOT || path.startsWith(`${ROOT}/`));
+        const guard = (path) => {
+          // the same refusals the real app's permissions make (capabilities/code.json)
+          if (outside(path) || secret(path)) throw new Error(`forbidden path: ${path}`);
+        };
+        window.__devFiles = files;
+
+        window.JarvisBridge = {
+          site: api,
+          async api(path, { method = 'GET', body, token, signal } = {}) {
+            const headers = { Accept: 'application/json' };
+            if (body !== undefined) headers['Content-Type'] = 'application/json';
+            if (token) headers.Authorization = `Bearer ${token}`;
+            const response = await fetch(`${api}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+            return { status: response.status, data: await response.json().catch(() => null) };
+          },
+          // stands in for the main JarvisAI window's Connect button: approves with this browser's localhost session
+          async connectInApp(challenge) {
+            const response = await fetch(`${api}/api/auth/desktop-signin/approve`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ challenge }),
+            });
+            if (!response.ok) throw new Error(`approve answered ${response.status}`);
+          },
+          async pickFolder() {
+            return { path: ROOT, name: 'demo-app' };
+          },
+          async join(...parts) {
+            return normalize(parts.join('/'));
+          },
+          async readDir(path) {
+            path = normalize(path);
+            guard(path);
+            const all = folders();
+            const children = new Map();
+            for (const candidate of [...files.keys(), ...all]) {
+              if (!candidate.startsWith(`${path}/`)) continue;
+              const name = candidate.slice(path.length + 1).split('/')[0];
+              const full = `${path}/${name}`;
+              children.set(name, { name, isDirectory: all.has(full), isFile: files.has(full) && files.get(full) !== '@link', isSymlink: files.get(full) === '@link' });
+            }
+            return [...children.values()];
+          },
+          async readText(path) {
+            path = normalize(path);
+            guard(path);
+            if (!files.has(path) || files.get(path) === '@link') throw new Error(`no such file: ${path}`);
+            return files.get(path);
+          },
+          async writeText(path, text) {
+            path = normalize(path);
+            guard(path);
+            files.set(path, text);
+          },
+          async mkdir() {},
+          async exists(path) {
+            return files.has(normalize(path)) || folders().has(normalize(path));
+          },
+          async lstat(path) {
+            path = normalize(path);
+            guard(path);
+            if (files.get(path) === '@link') return { isFile: false, isDirectory: false, isSymlink: true, size: 0 };
+            if (files.has(path)) return { isFile: true, isDirectory: false, isSymlink: false, size: files.get(path).length };
+            if (folders().has(path)) return { isFile: false, isDirectory: true, isSymlink: false, size: 0 };
+            throw new Error(`no such file: ${path}`);
+          },
+          // pretends to run: "npm test" passes only when add() really adds
+          async runCommand(command, cwd, onOutput) {
+            let exitCode = 0;
+            onOutput(`$ ${command}\n`);
+            if (/npm (run )?test|node --test/.test(command)) {
+              const ok = /return a \+ b/.test(files.get('/demo-app/src/math.js'));
+              onOutput(ok ? '✔ add (0.4ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n' : '✖ add (0.6ms)\n  AssertionError: Expected values to be strictly equal: -1 !== 5\nℹ tests 1\nℹ pass 0\nℹ fail 1\n');
+              exitCode = ok ? 0 : 1;
+            } else {
+              onOutput('(test page: commands only pretend to run)\n');
+            }
+            return { exited: new Promise((resolve) => setTimeout(() => resolve({ code: exitCode, signal: null }), 400)), kill: async () => {} };
+          },
+          async getSaved(key) {
+            const raw = localStorage.getItem(`jarvis-code-dev.${key}`);
+            return raw === null ? undefined : JSON.parse(raw);
+          },
+          async setSaved(key, value) {
+            if (value === undefined || value === null) localStorage.removeItem(`jarvis-code-dev.${key}`);
+            else localStorage.setItem(`jarvis-code-dev.${key}`, JSON.stringify(value));
+          },
+        };
+
+        // the real window's markup, then the real app.js
+        fetch('../code-ui/index.html')
+          .then((response) => response.text())
+          .then((html) => {
+            const page = new DOMParser().parseFromString(html, 'text/html');
+            page.querySelectorAll('script').forEach((script) => script.remove());
+            document.body.append(...page.body.childNodes);
+            const app = document.createElement('script');
+            app.src = '../code-ui/app.js';
+            document.body.append(app);
+          });
+      })();
+    </script>
+  </body>
+</html>

@@ -40,18 +40,24 @@ code.post('/code/step', async (c) => {
     const blocked = await overBudgetUncounted(c, owner);
     if (blocked) return blocked;
 
-    const system = agentPrompt(request.project);
+    const system = agentPrompt(request.project, request.mode);
     // stop asking the provider as soon as the app goes away (the Stop button), so nothing more is spent
     const upstreamAbort = new AbortController();
     c.req.raw.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
 
     let wait = 0;
+    let unreachable = false;
     for (const model of CODE_MODELS) {
       let response: Response;
       try {
         response = await askCodeModel(model, request, system, upstreamAbort.signal);
-      } catch {
-        return c.json({ error: 'Jarvis couldn’t reach the AI service. Check your connection and try again.' }, 502);
+      } catch (error) {
+        if (upstreamAbort.signal.aborted) return c.json({ error: 'Stopped.' }, 400); // the app has gone; nobody reads this
+        // a dropped connection to the provider: log why, and let the next model try
+        const cause = error instanceof Error ? ((error.cause as { code?: unknown } | undefined)?.code ?? error.message) : String(error);
+        console.warn(`[code] ${model} could not be reached: ${String(cause).slice(0, 120)}`);
+        unreachable = true;
+        continue;
       }
       // this model's free allowance for the minute is used up: the next model has its own
       if (response.status === 429) {
@@ -81,6 +87,7 @@ code.post('/code/step', async (c) => {
     if (wait) {
       return c.json({ error: 'The free AI plan’s limit for this minute is used up.', retryAfter: wait }, 429);
     }
+    if (unreachable) return c.json({ error: 'Jarvis couldn’t reach the AI service. Try again in a moment.' }, 502);
     return c.json({ error: 'The free AI models aren’t answering right now. Try again in a minute.' }, 502);
   } finally {
     running.finish(owner);

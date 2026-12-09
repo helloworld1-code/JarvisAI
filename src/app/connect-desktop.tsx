@@ -14,11 +14,16 @@ import { FONT, usePipColors } from '@/theme/pip';
 /**
  * Opened in your browser by the JarvisAI Mac or Windows app: sign in here (with Google, where your browser may already
  * be signed in), check the code matches the app's, and press Connect. The app then signs itself in.
+ *
+ * With in_app=1 it opens inside the desktop app's own window instead, for the Jarvis Code window: you're usually
+ * signed in there already, so you only check the code and press Connect.
  */
 export default function ConnectDesktopScreen() {
   const pip = usePip();
   const c = usePipColors();
-  const params = useLocalSearchParams<{ challenge?: string; provider?: string; failed?: string }>();
+  const params = useLocalSearchParams<{ challenge?: string; provider?: string; failed?: string; in_app?: string }>();
+  // the Jarvis Code window asking, inside the desktop app's main window
+  const inApp = params.in_app === '1';
   const challenge = typeof params.challenge === 'string' && DESKTOP_KEY.test(params.challenge) ? params.challenge : null;
   const provider: SocialProvider = params.provider === 'github' ? 'github' : 'google';
   const { data: session, isPending } = authClient.useSession();
@@ -45,7 +50,7 @@ export default function ConnectDesktopScreen() {
 
   // signed out: go straight to the sign-in you chose in the app, once (if it fails, the button below tries again)
   useEffect(() => {
-    if (isPending || session || !challenge || params.failed) return;
+    if (isPending || session || !challenge || params.failed || inApp) return;
     const key = `jarvis.connectDesktop.${challenge}`;
     if (sessionStorage.getItem(key)) return;
     const timer = setTimeout(() => {
@@ -95,6 +100,43 @@ export default function ConnectDesktopScreen() {
       </Text>
     </View>
   );
+
+  if (connected && inApp) {
+    return (
+      <AuthShell title="Jarvis Code is connected" pip={pip}>
+        <AuthMessage success>Go back to the Jarvis Code window. It’s signing in now.</AuthMessage>
+        <View style={styles.links}>
+          <AuthLink onPress={() => router.replace('/')}>Back to Jarvis</AuthLink>
+        </View>
+      </AuthShell>
+    );
+  }
+
+  if (!session && inApp) {
+    return (
+      <AuthShell title="Connect Jarvis Code" pip={pip}>
+        <AuthText>Sign in to JarvisAI in this window first. Then press Sign in in the Jarvis Code window again.</AuthText>
+        <View style={styles.links}>
+          <AuthLink onPress={() => router.replace('/login')}>Sign in</AuthLink>
+        </View>
+      </AuthShell>
+    );
+  }
+
+  if (session && inApp) {
+    return (
+      <AuthShell title="Connect Jarvis Code?" pip={pip}>
+        <AuthText>{`Signed in as ${session.user.email}. Press Connect to sign the Jarvis Code window in to this account.`}</AuthText>
+        {code}
+        <AuthMessage>Only connect if the Jarvis Code window is showing this same code right now.</AuthMessage>
+        {error ? <AuthMessage error>{error}</AuthMessage> : null}
+        <PrimaryButton title="Connect" loadingLabel="Connecting" loading={connecting} onPress={() => void connect()} />
+        <View style={styles.links}>
+          <AuthLink onPress={() => router.replace('/')}>Cancel</AuthLink>
+        </View>
+      </AuthShell>
+    );
+  }
 
   if (connected) {
     return (

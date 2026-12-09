@@ -31,6 +31,7 @@ import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 
 import { AccountMenu } from '@/components/account-menu';
+import { CodeFolderNote } from '@/components/chat/code-folder-note';
 import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
@@ -1975,9 +1976,12 @@ export default function HomeScreen() {
                     Reconnect to the internet to chat. Your saved chats are still in the menu.
                   </Text>
                 ) : workspace === 'code' ? (
-                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                    Paste your code or error, or describe what to build.
-                  </Text>
+                  <>
+                    <Text style={[styles.heroText, { color: colors.secondaryText }]}>
+                      Paste your code or error, or describe what to build.
+                    </Text>
+                    <CodeFolderNote />
+                  </>
                 ) : null}
               </PipPeekCard>
               {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}

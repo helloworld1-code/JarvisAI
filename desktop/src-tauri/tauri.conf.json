@@ -4,14 +4,14 @@
   "version": "10.1.0",
   "identifier": "com.dwenrojas1.jarvisai",
   "build": {
-    "frontendDist": "https://jarvisai.expo.app",
-    "devUrl": "https://jarvisai.expo.app"
+    "frontendDist": "../code-ui"
   },
   "app": {
     "windows": [],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
@@ -29,10 +29,15 @@
     ],
     "category": "Productivity",
     "shortDescription": "JarvisAI, your AI assistant",
-    "copyright": "© 2026 JarvisAI",
+    "copyright": "\u00a9 2026 JarvisAI",
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"
+    }
+  },
+  "plugins": {
+    "fs": {
+      "requireLiteralLeadingDot": false
     }
   }
 }

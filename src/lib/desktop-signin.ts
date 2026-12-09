@@ -13,6 +13,16 @@ export function isDesktopApp() {
   return Platform.OS === 'web' && typeof window !== 'undefined' && (window as { __JARVIS_DESKTOP__?: unknown }).__JARVIS_DESKTOP__ === true;
 }
 
+/** True inside a desktop app new enough to open the Jarvis Code window (10.1 and later), which marks its window */
+export function canOpenCodeWindow() {
+  return isDesktopApp() && (window as { __JARVIS_DESKTOP_CODE__?: unknown }).__JARVIS_DESKTOP_CODE__ === true;
+}
+
+/** Opens the Jarvis Code window: the desktop app catches this address and opens its own window instead of a page */
+export function openCodeWindow() {
+  window.location.assign('/desktop-code');
+}
+
 /** The browser page that finishes the sign-in. The desktop app opens this one address in your browser. */
 export const CONNECT_PATH = '/connect-desktop';
 
