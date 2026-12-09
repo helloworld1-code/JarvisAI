@@ -1,6 +1,6 @@
 {
   "name": "jarvisai-desktop",
-  "version": "1.0.1",
+  "version": "10.1.0",
   "description": "JarvisAI desktop app for macOS and Windows: opens https://jarvisai.expo.app in its own window",
   "scripts": {
     "tauri": "tauri",

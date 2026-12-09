@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "JarvisAI",
-  "version": "1.0.1",
+  "version": "10.1.0",
   "identifier": "com.dwenrojas1.jarvisai",
   "build": {
     "frontendDist": "https://jarvisai.expo.app",

@@ -1,6 +1,6 @@
 [package]
 name = "jarvisai"
-version = "1.0.1"
+version = "10.1.0"
 description = "JarvisAI desktop app: opens https://jarvisai.expo.app in its own window"
 edition = "2024"
 rust-version = "1.92"
