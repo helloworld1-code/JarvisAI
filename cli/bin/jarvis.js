@@ -59,7 +59,7 @@ async function saveSession(session) {
 
 // ---- talking to Jarvis's server
 function api(path, { method = 'GET', body, token, signal } = {}) {
-  const headers = { Accept: 'application/json', 'User-Agent': `jarvisai-cli/${VERSION}` };
+  const headers = { Accept: 'application/json', 'User-Agent': `jarvisai-code/${VERSION}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   return fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
