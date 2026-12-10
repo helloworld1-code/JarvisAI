@@ -22,7 +22,7 @@ Jarvis Code in the Mac and Windows apps can read and change files on your comput
 - Jarvis's server only passes messages to the AI model. It never sees your folder and never runs anything; commands
   run on your computer, in the project folder, and stop after 2 minutes.
 
-The desktop Code window and the terminal app (`jarvis`) each sign in with their own session, kept in the app's or
+The desktop Code window and the terminal app (`jarvisai`) each sign in with their own session, kept in the app's or
 your user's settings folder. Signing them out ends that session on the server.
 
 ## Reporting a vulnerability
