@@ -1,0 +1,40 @@
+# Attaches a file to a GitHub release from a download link (for example an APK on expo.dev), so a large file doesn't
+# have to be uploaded from a slow home connection. Run it from the Actions tab ("Run workflow") with the release tag,
+# the link, the file name and the file's SHA-256; the file is attached only if its checksum matches.
+name: release-asset
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v10.1.0
+        required: true
+      url:
+        description: Download link of the file
+        required: true
+      name:
+        description: File name on the release, for example JarvisAI-10.1.0.apk
+        required: true
+      sha256:
+        description: SHA-256 of the file
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download, check and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          URL: ${{ inputs.url }}
+          NAME: ${{ inputs.name }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          case "$NAME" in */*|.*|'') echo "Bad file name"; exit 1;; esac
+          curl -fsSL --retry 3 -o "$NAME" "$URL"
+          echo "$SHA256  $NAME" | sha256sum -c -
+          gh release upload "$TAG" "$NAME" --repo "$GITHUB_REPOSITORY" --clobber
