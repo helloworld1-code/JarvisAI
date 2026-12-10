@@ -8,17 +8,20 @@ the Android, Mac and Windows apps should be updated to the latest release.
 
 ## Jarvis Code and your files
 
-Jarvis Code in the Mac and Windows apps can read and change files on your computer, so it has its own limits:
+Jarvis Code in the Mac and Windows apps, and in the terminal app (`jarvis`), can read and change files on your
+computer, so it has its own limits:
 
-- It works in a separate window that's part of the app. The main window, which shows the website, can't reach your
-  files at all.
-- It can only reach the folder you pick in the system's folder dialog. Paths outside it, and links inside it that
-  lead outside, are refused.
+- In the Mac and Windows apps it works in a separate window that's part of the app. The main window, which shows the
+  website, can't reach your files at all.
+- It can only reach one folder: the one you pick in the system's folder dialog (Mac and Windows apps), or the one you
+  start `jarvis` in, after you say yes the first time (terminal). Paths outside it, and links inside it that lead
+  outside, are refused.
 - Secret files are always off limits, in every mode: `.env` files, keys and certificates, `.ssh`, `.aws`, `.git`,
   `.npmrc` and similar.
 - You choose how much it asks first: **Manual** (the default) asks before every change and every command, **Accept
   edits** changes files without asking but asks before commands, **Auto** also runs simple checks (one test, build,
-  lint or read-only git command) without asking, and **Plan** changes nothing. Every change is shown either way.
+  lint or read-only git command) without asking, and **Plan** changes nothing. Every change is shown either way. In
+  the terminal, Shift+Tab or `/mode` switches between them.
 - Jarvis's server only passes messages to the AI model. It never sees your folder and never runs anything; commands
   run on your computer, in the project folder, and stop after 2 minutes.
 

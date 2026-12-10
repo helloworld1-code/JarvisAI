@@ -1,16 +1,20 @@
 #!/usr/bin/env node
-// Jarvis in your terminal: chat with Jarvis or Jarvis Code from the command line, with your JarvisAI account.
-// Signing in works like the desktop app: you press Connect in your browser, and this program gets its own session.
-// No dependencies: only Node.js 18.17 or newer.
+// Jarvis in your terminal. Jarvis Chat is a chat; Jarvis Code works on the folder you start it in, asking first as
+// your mode says (Shift+Tab). Signing in works like the desktop app: you press Connect in your browser, and this
+// program gets its own session. No dependencies: only Node.js 18.17 or newer.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
-import { join } from 'node:path';
-import { argv, env, exit, stderr, stdin, stdout } from 'node:process';
-import { createInterface } from 'node:readline';
+import { basename, join } from 'node:path';
+import { argv, cwd, env, exit, stderr, stdin, stdout } from 'node:process';
 
-const VERSION = '10.1.0';
+import { CodeSession, MODES, modeInfo } from '../lib/agent.js';
+import { MODELS, modelLabel } from '../lib/models.js';
+import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, red, shortPath, spinner, Terminal } from '../lib/tui.js';
+
+const VERSION = '10.1.1';
 // where the sign-in page and the API live (JARVIS_SITE and JARVIS_API point a test copy elsewhere)
 const SITE = (env.JARVIS_SITE || 'https://jarvisai.expo.app').replace(/\/+$/, '');
 const API = (env.JARVIS_API || SITE).replace(/\/+$/, '');
@@ -19,20 +23,13 @@ const CONFIG_DIR =
     ? join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'jarvisai')
     : join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'jarvisai');
 const SESSION_FILE = join(CONFIG_DIR, 'session.json');
+const SETTINGS_FILE = join(CONFIG_DIR, 'settings.json');
 
 // the server's limits for one chat request (server/src/lib/ai.ts)
 const MAX_TURNS = 14;
 const MAX_MESSAGE = 4_000;
 const MAX_TOTAL = 34_000;
 const MAX_PIPED = 20_000;
-
-// ---- output
-const useColor = stdout.isTTY && !env.NO_COLOR;
-const paint = (code) => (text) => (useColor ? `\u001b[${code}m${text}\u001b[0m` : String(text));
-const dim = paint('2');
-const bold = paint('1');
-const red = paint('31');
-const cyan = paint('36');
 
 class CliError extends Error {}
 
@@ -41,20 +38,34 @@ function fail(message) {
   exit(1);
 }
 
-// ---- the saved session (a file only you can read)
-async function loadSession() {
+// ---- files in your settings folder (only you can read them)
+async function readJson(file) {
   try {
-    const saved = JSON.parse(await readFile(SESSION_FILE, 'utf8'));
-    return typeof saved.token === 'string' ? saved : null;
+    return JSON.parse(await readFile(file, 'utf8'));
   } catch {
     return null;
   }
 }
 
-async function saveSession(session) {
+async function writeJson(file, value) {
   await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  await writeFile(SESSION_FILE, JSON.stringify(session, null, 2), { mode: 0o600 });
-  await chmod(SESSION_FILE, 0o600).catch(() => undefined);
+  await writeFile(file, JSON.stringify(value, null, 2), { mode: 0o600 });
+  await chmod(file, 0o600).catch(() => undefined);
+}
+
+async function loadSession() {
+  const saved = await readJson(SESSION_FILE);
+  return typeof saved?.token === 'string' ? saved : null;
+}
+
+/** Your mode, model and the folders you let Jarvis Code work in */
+async function loadSettings() {
+  const saved = (await readJson(SETTINGS_FILE)) ?? {};
+  return {
+    permission: MODES.some((mode) => mode.id === saved.permission) ? saved.permission : 'manual',
+    model: MODELS.some((model) => model.id && model.id === saved.model) ? saved.model : undefined,
+    trusted: Array.isArray(saved.trusted) ? saved.trusted.filter((path) => typeof path === 'string') : [],
+  };
 }
 
 // ---- talking to Jarvis's server
@@ -122,8 +133,8 @@ async function login() {
     if (response.ok && data?.status === 'done' && typeof data.token === 'string') {
       const me = await api('/api/me', { token: data.token });
       const user = me.ok ? await me.json() : {};
-      await saveSession({ token: data.token, email: user.email ?? '' });
-      stdout.write(`Signed in as ${bold(user.email ?? 'your account')}. Run ${cyan('jarvis')} to start chatting.\n`);
+      await writeJson(SESSION_FILE, { token: data.token, email: user.email ?? '' });
+      stdout.write(`Signed in as ${bold(user.email ?? 'your account')}. Run ${mint('jarvis')} to start.\n`);
       return;
     }
   }
@@ -149,12 +160,15 @@ async function whoami() {
   stdout.write(`Signed in as ${bold(user.email)}${user.name ? ` (${user.name})` : ''}.\n`);
 }
 
-async function usage() {
-  const session = await requireSession();
+async function readUsage(session) {
   const response = await api('/api/usage', { token: session.token });
   if (!response.ok) throw new CliError(await readError(response));
   const { used, cap, resetsAt } = await response.json();
-  const percent = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0;
+  return { percent: cap ? Math.min(100, Math.round((used / cap) * 100)) : 0, resetsAt };
+}
+
+async function usage() {
+  const { percent, resetsAt } = await readUsage(await requireSession());
   const reset = resetsAt ? ` It resets at ${new Date(resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
   stdout.write(`You’ve used ${percent}% of your 5-hour Jarvis limit.${reset}\n`);
 }
@@ -168,8 +182,8 @@ function fitHistory(turns) {
 }
 const size = (turns) => turns.reduce((sum, turn) => sum + turn.content.length + (turn.attachments ?? []).reduce((total, item) => total + item.text.length, 0), 0);
 
-/** Sends the chat and writes Jarvis's answer as it arrives; returns the whole answer */
-async function ask(session, turns, { mode, model, signal, onFirstText }) {
+/** Sends the chat; onText gets Jarvis's answer as it arrives. Resolves with the whole answer. */
+async function ask(session, turns, { mode, model, signal, onText }) {
   const response = await api('/api/chat', {
     method: 'POST',
     token: session.token,
@@ -197,21 +211,20 @@ async function ask(session, turns, { mode, model, signal, onFirstText }) {
         continue;
       }
       if (event.t === 'c' && typeof event.v === 'string') {
-        if (!answer) onFirstText?.();
         answer += event.v;
-        stdout.write(event.v);
+        onText(event.v);
       } else if (event.t === 'error') failure = typeof event.message === 'string' ? event.message : 'Jarvis couldn’t finish this reply.';
       else if (event.t === 'done') finished = true;
     }
   }
   if (failure) throw new CliError(failure);
   if (!finished || !answer.trim()) throw new CliError('Jarvis didn’t send an answer. Try again.');
-  if (!answer.endsWith('\n')) stdout.write('\n');
   return answer;
 }
 
 /** Saves the chat to your account, so it's also in the app's chat list (Chat or Code) */
 async function saveChat(session, chat) {
+  if (!chat.turns.length) return true;
   const first = chat.turns.find((turn) => turn.role === 'user')?.content.replace(/\s+/g, ' ').trim() ?? 'Terminal chat';
   const response = await api(`/api/conversations/${chat.id}`, {
     method: 'PUT',
@@ -234,21 +247,6 @@ async function saveChat(session, chat) {
 
 const newChat = (mode) => ({ id: randomUUID(), createdAt: new Date().toISOString(), mode, turns: [] });
 
-/** A small "thinking" line while waiting for the first words (only in a real terminal) */
-function thinking() {
-  if (!stderr.isTTY) return () => undefined;
-  const frames = ['·  ', '·· ', '···', ' ··', '  ·', '   '];
-  let index = 0;
-  const timer = setInterval(() => stderr.write(`\r${dim(`Jarvis is thinking ${frames[index++ % frames.length]}`)}`), 150);
-  let stopped = false;
-  return () => {
-    if (stopped) return;
-    stopped = true;
-    clearInterval(timer);
-    stderr.write('\r\u001b[2K');
-  };
-}
-
 async function readPiped() {
   if (stdin.isTTY) return '';
   let text = '';
@@ -256,8 +254,8 @@ async function readPiped() {
   return text;
 }
 
-/** One question, one answer, then exit (for scripts and pipes) */
-async function once(question, { mode, model }) {
+/** One question, one answer, then exit (for scripts and pipes). With --code, Jarvis answers as a coding helper. */
+async function once(question, { workspace, model }) {
   const session = await requireSession();
   const piped = await readPiped();
   if (!question.trim() && !piped.trim()) throw new CliError('Nothing to ask. Type a question, or run jarvis on its own to chat.');
@@ -268,7 +266,7 @@ async function once(question, { mode, model }) {
     content: question.trim() || 'Here is some text.',
     ...(piped.trim() ? { attachments: [{ kind: 'text', name: 'piped input', mimeType: 'text/plain', text: piped }] } : {}),
   };
-  const chat = newChat(mode);
+  const chat = newChat(workspace);
   chat.turns.push(turn);
   const controller = new AbortController();
   process.once('SIGINT', () => {
@@ -276,168 +274,260 @@ async function once(question, { mode, model }) {
     stderr.write('\nStopped.\n');
     exit(130);
   });
-  const stop = thinking();
-  try {
-    const answer = await ask(session, chat.turns, { mode, model, signal: controller.signal, onFirstText: stop });
-    chat.turns.push({ role: 'assistant', content: answer });
-    await saveChat(session, chat).catch(() => false);
-  } finally {
-    stop();
-  }
+  const answer = await ask(session, chat.turns, { mode: workspace, model, signal: controller.signal, onText: (text) => stdout.write(text) });
+  if (!answer.endsWith('\n')) stdout.write('\n');
+  chat.turns.push({ role: 'assistant', content: answer });
+  await saveChat(session, chat).catch(() => false);
 }
 
-const HELP_IN_CHAT = `
-  /code        switch to Jarvis Code (coding help; a new chat)
-  /chat        switch to Jarvis Chat (a new chat)
-  /new         start a new chat
-  /model <id>  use a model from the app's model picker, or /model auto
-  /usage       how much of your 5-hour limit is left
-  /exit        quit (or press Ctrl+D)
-  """          start or end a message of several lines (for pasting code)
-  Ctrl+C stops a reply.
-`;
+// ---- the interactive terminal
+const HELP_TEXT = () =>
+  [
+    bold('Commands'),
+    ...COMMANDS.map(([name, description]) => `  ${mint(name.padEnd(10))}${description}`),
+    '',
+    bold('Keys'),
+    `  ${mint('Shift+Tab'.padEnd(12))}switch modes: Manual, Accept edits, Auto, Plan (in Jarvis Chat: start Jarvis Code)`,
+    `  ${mint('Ctrl+C'.padEnd(12))}stop a reply; on an empty box, quit`,
+    `  ${mint('Esc'.padEnd(12))}stop a reply, or clear what you typed`,
+    `  ${mint('↑ ↓'.padEnd(12))}messages you sent before, or choose in a menu`,
+    `  ${mint('\\ + Enter'.padEnd(12))}a new line in your message (pasting several lines works too)`,
+    `  ${mint('Tab'.padEnd(12))}finish a / command`,
+    '',
+  ].join('\n');
 
-/** The chat in your terminal */
-async function interactive({ mode: startMode, model: startModel }) {
-  let session = await requireSession();
-  let model = startModel;
-  let chat = newChat(startMode);
-  let busy = null; // the AbortController of the reply being written
-  let multiline = null;
-  let saveWarned = false;
+async function interactive(start) {
+  if (!stdout.isTTY) throw new CliError('Run jarvis in a terminal window, or ask one question: jarvis "your question"');
+  const session = await requireSession();
+  const settings = await loadSettings();
+  const root = realpathSync.native(cwd()); // the same spelling the file checks get, letter case included
+  const state = {
+    workspace: 'chat',
+    permission: settings.permission,
+    model: start.model ?? settings.model,
+    chat: newChat('chat'),
+    codeChat: newChat('code'),
+    usage: '',
+  };
+  const saveSettings = () => writeJson(SETTINGS_FILE, { permission: state.permission, model: state.model, trusted: settings.trusted }).catch(() => undefined);
 
-  const rl = createInterface({ input: stdin, output: stdout, terminal: true, historySize: 200 });
-  let closed = false;
-  rl.on('close', () => {
-    closed = true;
+  const ui = new Terminal();
+  const code = new CodeSession({
+    root,
+    api: async (path, options) => {
+      const response = await api(path, { ...options, token: session.token });
+      return { status: response.status, data: await response.json().catch(() => null) };
+    },
+    ui,
+    getMode: () => state.permission,
+    setMode: (mode) => {
+      state.permission = mode;
+      void saveSettings();
+    },
   });
-  const label = () => (chat.mode === 'code' ? 'Jarvis Code' : 'Jarvis');
-  const setPrompt = () => rl.setPrompt(multiline ? dim('… ') : `${cyan(chat.mode === 'code' ? 'code' : 'you')} ${dim('›')} `);
 
-  stdout.write(`\n${bold(label())} ${dim(`· signed in as ${session.email || 'your account'} · /help for commands`)}\n\n`);
-  setPrompt();
-  rl.prompt();
+  const refreshUsage = () =>
+    readUsage(session)
+      .then(({ percent }) => {
+        state.usage = `${percent}% of 5h used`;
+      })
+      .catch(() => undefined);
 
-  rl.on('SIGINT', () => {
-    if (busy) {
-      busy.abort();
-      return;
+  const headerLine = () =>
+    state.workspace === 'code'
+      ? `Jarvis Code · ${modeInfo(state.permission).label} mode · ${session.email || 'signed in'}`
+      : `Jarvis Chat · ${modelLabel(state.model)} · ${session.email || 'signed in'}`;
+  const printHeader = () => stdout.write(header({ version: VERSION, line2: headerLine(), cwd: root }));
+
+  /** Jarvis Code works on this folder: the first time, you say whether it may */
+  const enterCode = async () => {
+    if (!settings.trusted.includes(root)) {
+      const home = root === homedir() ? ' This is your whole home folder; a project folder is safer.' : '';
+      const choice = await ui.choose({
+        title: `Jarvis Code will read the files in ${shortPath(root)} and can change them as your mode allows.${home} Work here?`,
+        options: [{ label: 'Yes, work in this folder' }, { label: 'No, stay in Jarvis Chat' }],
+        accent: amber,
+      });
+      if (choice !== 0) return false;
+      settings.trusted.push(root);
+      await saveSettings();
     }
-    if (rl.line) {
-      // clear what you were typing
-      rl.write(null, { ctrl: true, name: 'u' });
-      stdout.write('\n');
-      rl.prompt();
-      return;
-    }
-    rl.close();
-  });
+    if (!code.files) await code.prepare();
+    state.workspace = 'code';
+    return true;
+  };
 
-  const send = async (text) => {
+  const status = () =>
+    state.workspace === 'code'
+      ? { left: `${amber(`▸▸ ${modeInfo(state.permission).label.toLowerCase()} mode`)} ${dim('(shift+tab to cycle)')}`, right: [`Jarvis Code in ${basename(root)}`, state.usage].filter(Boolean).join(' · ') }
+      : { left: `${mint('▸▸ Jarvis Chat')} ${dim('(shift+tab: work on this folder)')}`, right: [modelLabel(state.model), state.usage].filter(Boolean).join(' · ') };
+
+  const onModeKey = () => {
+    if (state.workspace === 'chat') {
+      if (!settings.trusted.includes(root)) return { switchToCode: true }; // asks first, below
+      state.workspace = 'code';
+      if (!code.files) void code.prepare();
+      return 'code';
+    }
+    const index = MODES.findIndex((mode) => mode.id === state.permission);
+    state.permission = MODES[(index + 1) % MODES.length].id;
+    void saveSettings();
+    return 'code';
+  };
+
+  const sendChat = async (text) => {
     if (text.length > MAX_MESSAGE) {
-      stdout.write(red(`That message is over ${MAX_MESSAGE.toLocaleString()} characters. Make it shorter.\n`));
+      stdout.write(red(`That message is over ${MAX_MESSAGE.toLocaleString()} characters. Make it shorter.\n\n`));
       return;
     }
-    chat.turns.push({ role: 'user', content: text });
-    busy = new AbortController();
-    rl.pause();
-    stdout.write(`\n${bold(label())}\n`);
-    const stop = thinking();
+    state.chat.turns.push({ role: 'user', content: text });
+    const controller = new AbortController();
+    ui.whileBusy(() => controller.abort());
+    const thinking = spinner('chat');
+    const writer = new AnswerWriter('chat');
     try {
-      const answer = await ask(session, chat.turns, { mode: chat.mode, model, signal: busy.signal, onFirstText: stop });
-      chat.turns.push({ role: 'assistant', content: answer });
-      const saved = await saveChat(session, chat).catch(() => false);
-      if (!saved && !saveWarned) {
-        saveWarned = true;
-        stdout.write(dim('(This chat couldn’t be saved to your account; it continues here.)\n'));
-      }
+      const answer = await ask(session, state.chat.turns, {
+        mode: 'chat',
+        model: state.model,
+        signal: controller.signal,
+        onText: (chunk) => {
+          thinking.stop();
+          writer.write(chunk);
+        },
+      });
+      writer.end();
+      state.chat.turns.push({ role: 'assistant', content: answer });
+      void saveChat(session, state.chat).catch(() => false);
     } catch (error) {
-      stop();
-      chat.turns.pop(); // your message wasn't answered; it's left out of the history
-      if (busy.signal.aborted) stdout.write(dim('\n(stopped)\n'));
+      thinking.stop();
+      writer.end();
+      state.chat.turns.pop(); // your message wasn't answered; it's left out of the history
+      if (controller.signal.aborted) stdout.write(dim('(stopped)\n'));
       else stdout.write(red(`${error instanceof CliError ? error.message : 'Jarvis couldn’t be reached. Check your connection and try again.'}\n`));
-    } finally {
-      stop();
-      busy = null;
-      stdout.write('\n');
-      rl.resume();
+    }
+    stdout.write('\n');
+  };
+
+  const sendCode = async (text) => {
+    const { finalWords, planned } = await code.send(text);
+    state.codeChat.turns.push({ role: 'user', content: text });
+    if (finalWords.trim()) state.codeChat.turns.push({ role: 'assistant', content: finalWords });
+    void saveChat(session, state.codeChat).catch(() => false);
+    if (planned) {
+      const choice = await ui.choose({
+        title: 'Carry out this plan?',
+        options: [
+          { label: 'Yes, ask me first', detail: 'Manual mode' },
+          { label: 'Yes, accept edits', detail: 'Accept edits mode' },
+          { label: 'Keep planning', detail: 'tell Jarvis what to change' },
+        ],
+        accent: amber,
+      });
+      if (choice === 0 || choice === 1) {
+        state.permission = choice === 0 ? 'manual' : 'acceptEdits';
+        void saveSettings();
+        await sendCode('Go ahead with the plan.');
+      }
     }
   };
 
+  /** Runs a / command; false to quit */
   const command = async (line) => {
-    const [name, ...rest] = line.slice(1).split(/\s+/);
-    switch (name) {
-      case 'help':
-        stdout.write(HELP_IN_CHAT);
-        break;
-      case 'code':
-      case 'chat':
-        chat = newChat(name);
-        stdout.write(dim(`Switched to ${label()}. New chat.\n`));
-        break;
-      case 'new':
-        chat = newChat(chat.mode);
-        stdout.write(dim('New chat.\n'));
-        break;
-      case 'model':
-        if (!rest[0]) stdout.write(dim(`Model: ${model ?? 'auto (any free model)'}\n`));
-        else {
-          model = rest[0] === 'auto' ? undefined : rest[0];
-          stdout.write(dim(`Model: ${model ?? 'auto (any free model)'}\n`));
-        }
-        break;
-      case 'usage':
-        await usage().catch((error) => stdout.write(red(`${error.message}\n`)));
-        break;
-      case 'exit':
-      case 'quit':
-        rl.close();
-        return;
-      default:
-        stdout.write(dim(`No command called /${name}. Type /help.\n`));
-    }
+    const name = line.split(/\s+/)[0];
+    if (name === '/help') stdout.write(`${HELP_TEXT()}\n`);
+    else if (name === '/model') {
+      const choice = await ui.choose({
+        title: `Choose the AI model for Jarvis Chat${state.workspace === 'code' ? ' (Jarvis Code always uses the Groq models, which can use its tools)' : ''}`,
+        options: MODELS.map((model) => ({ label: model.name, detail: model.detail })),
+        initial: Math.max(0, MODELS.findIndex((model) => model.id === state.model)),
+      });
+      if (choice !== null) {
+        state.model = MODELS[choice].id;
+        void saveSettings();
+      }
+      stdout.write('\n');
+    } else if (name === '/mode') {
+      const choice = await ui.choose({
+        title: 'How much should Jarvis Code ask first?',
+        options: MODES.map((mode) => ({ label: mode.label, detail: mode.detail })),
+        initial: MODES.findIndex((mode) => mode.id === state.permission),
+        accent: amber,
+      });
+      if (choice !== null) {
+        state.permission = MODES[choice].id;
+        void saveSettings();
+        if (state.workspace === 'chat') await enterCode();
+      }
+      stdout.write('\n');
+    } else if (name === '/code') {
+      if (await enterCode()) stdout.write(dim(`Jarvis Code is working in ${shortPath(root)} · ${modeInfo(state.permission).label} mode\n\n`));
+      else stdout.write('\n');
+    } else if (name === '/chat') {
+      state.workspace = 'chat';
+      stdout.write(dim('Jarvis Chat: just chatting, no file access.\n\n'));
+    } else if (name === '/new') {
+      state.chat = newChat('chat');
+      state.codeChat = newChat('code');
+      code.reset();
+      stdout.write(dim('New conversation.\n\n'));
+    } else if (name === '/usage') {
+      await usage().catch((error) => stdout.write(red(`${error.message}\n`)));
+      stdout.write('\n');
+    } else if (name === '/clear') {
+      stdout.write('\x1b[2J\x1b[3J\x1b[H');
+      printHeader();
+    } else if (name === '/logout') {
+      await logout();
+      return false;
+    } else if (name === '/exit' || name === '/quit') return false;
+    else stdout.write(dim(`No command called ${name}. Type / to see them.\n\n`));
+    return true;
   };
 
-  rl.on('line', async (raw) => {
-    if (busy) return;
-    const line = raw.replace(/\s+$/, '');
-    if (multiline) {
-      if (line.trim() === '"""') {
-        const text = multiline.join('\n').trim();
-        multiline = null;
-        setPrompt();
-        if (text) await send(text);
-      } else multiline.push(raw);
-      setPrompt();
-      rl.prompt();
-      return;
+  printHeader();
+  if (start.workspace === 'code' && !(await enterCode())) state.workspace = 'chat';
+  void refreshUsage().then(() => ui.redraw?.());
+  let draft = '';
+  try {
+    for (;;) {
+      const input = await ui.read({ workspace: state.workspace, status, onModeKey, draft });
+      draft = '';
+      if (input.exit) break;
+      if (input.clear) {
+        stdout.write('\x1b[2J\x1b[3J\x1b[H');
+        printHeader();
+        continue;
+      }
+      if (input.switchToCode) {
+        if (await enterCode()) stdout.write(dim(`Jarvis Code is working in ${shortPath(root)} · ${modeInfo(state.permission).label} mode\n\n`));
+        draft = input.draft ?? '';
+        continue;
+      }
+      if (input.text.startsWith('/')) {
+        if (!(await command(input.text))) break;
+        continue;
+      }
+      try {
+        if (state.workspace === 'code') await sendCode(input.text);
+        else await sendChat(input.text);
+      } catch (error) {
+        // something unexpected: say so and keep the conversation going
+        stdout.write(red(`Something went wrong: ${error instanceof Error ? error.message : String(error)}\n\n`));
+      }
+      void refreshUsage().then(() => ui.redraw?.());
     }
-    if (line.trim() === '"""') {
-      multiline = [];
-      setPrompt();
-      rl.prompt();
-      return;
-    }
-    if (!line.trim()) {
-      rl.prompt();
-      return;
-    }
-    if (line.startsWith('/')) await command(line.trim());
-    else await send(line.trim());
-    session = (await loadSession()) ?? session;
-    setPrompt();
-    if (!closed) rl.prompt();
-  });
-
-  await new Promise((resolve) => (closed ? resolve() : rl.on('close', resolve)));
-  stdout.write(dim('\nBye.\n'));
+  } finally {
+    ui.close();
+  }
+  stdout.write(dim('Bye.\n'));
+  exit(0);
 }
 
 // ---- the command line
 const HELP = `${bold('Jarvis in your terminal')} ${dim(`(JarvisAI CLI ${VERSION})`)}
 
-  jarvis                     chat with Jarvis
-  jarvis --code              chat with Jarvis Code (coding help)
+  jarvis                     chat with Jarvis (Shift+Tab or /code to work on this folder)
+  jarvis --code              start in Jarvis Code, working on the files in this folder
   jarvis "question"          ask once and print the answer
   cat file | jarvis --code "review this"
                              ask about piped text (up to 20,000 characters)
@@ -452,17 +542,17 @@ Options:
   -h, --help                 show this help
   -v, --version              show the version
 
-Chats are saved to your account, so they also appear in the JarvisAI app.
+In a chat, type / for the commands. Chats are saved to your account, so they also appear in the JarvisAI app.
 `;
 
 async function main() {
   const args = argv.slice(2);
-  let mode = 'chat';
+  let workspace = 'chat';
   let model;
   const words = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === '--code') mode = 'code';
+    if (arg === '--code') workspace = 'code';
     else if (arg === '--model') {
       model = args[++index];
       if (!model) throw new CliError('--model needs a model id, for example: --model groq:openai/gpt-oss-120b');
@@ -482,8 +572,8 @@ async function main() {
     else await { login, logout, whoami, usage }[first]();
     return;
   }
-  if (words.length || !stdin.isTTY) await once(words.join(' '), { mode, model });
-  else await interactive({ mode, model });
+  if (words.length || !stdin.isTTY) await once(words.join(' '), { workspace, model });
+  else await interactive({ workspace, model });
 }
 
 main().catch((error) => {

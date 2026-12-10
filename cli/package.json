@@ -1,13 +1,14 @@
 {
   "name": "jarvisai-code",
-  "version": "10.1.0",
-  "description": "Jarvis in your terminal: chat with Jarvis and Jarvis Code using your JarvisAI account",
+  "version": "10.1.1",
+  "description": "Jarvis in your terminal: chat with Jarvis, or let Jarvis Code work on the files in your project folder, with your JarvisAI account",
   "type": "module",
   "bin": {
     "jarvis": "bin/jarvis.js"
   },
   "files": [
     "bin",
+    "lib",
     "README.md"
   ],
   "engines": {
@@ -18,7 +19,8 @@
     "jarvis",
     "ai",
     "chat",
-    "cli"
+    "cli",
+    "code"
   ],
   "homepage": "https://github.com/helloworld1-code/JarvisAI/tree/main/cli#readme",
   "repository": {

@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { env } from '../env.js';
 
 /**
- * Jarvis Code in the desktop app: the model works on a project folder on the user's computer through a fixed set of
- * tools. This server only passes messages to the model and back. It never sees the folder, never runs anything, and
- * the tools are defined here, so the app can't hand the model other powers. The desktop app carries out each tool
- * call inside the folder the user picked, and asks before every edit and command.
+ * Jarvis Code in the desktop app and the terminal app (cli/): the model works on a project folder on the user's
+ * computer through a fixed set of tools. This server only passes messages to the model and back. It never sees the
+ * folder, never runs anything, and the tools are defined here, so an app can't hand the model other powers. The app
+ * carries out each tool call inside the user's folder, and asks before edits and commands as the user's mode says.
  *
  * Free Groq models only, tried in this order. Each has its own allowance of 8,000 tokens a minute on the free plan,
  * so when one is busy the next one answers.
@@ -77,7 +77,7 @@ export const CODE_TOOLS = [
 ];
 
 const AGENT_PROMPT = [
-  'You are Jarvis Code, a coding assistant in the JarvisAI desktop app. You work on a project folder on the user\'s computer through your tools: list_files, read_file, search, edit_file, write_file and run_command. All paths are relative to the project folder; you cannot reach anything outside it.',
+  'You are Jarvis Code, a coding assistant in the JarvisAI desktop app and the Jarvis terminal app. You work on a project folder on the user\'s computer through your tools: list_files, read_file, search, edit_file, write_file and run_command. All paths are relative to the project folder; you cannot reach anything outside it.',
   'Work in small steps and look before you change anything: list or search to find the right files, then read only the parts you need. The free AI plan allows little text per step, so never read more than you need.',
   'Make the smallest change that does the job and keep the project\'s existing style. Prefer edit_file; old_text must be copied exactly from what you read.',
   'Secret files (.env files, keys, certificates, credentials) are blocked; never ask for them or try to get around that.',

@@ -1,7 +1,7 @@
 # Jarvis in your terminal
 
-Chat with Jarvis, or with Jarvis Code for coding help, from the command line, using your JarvisAI account. Your
-terminal chats are saved to your account, so they also show up in the JarvisAI app.
+Chat with Jarvis from the command line, or let Jarvis Code work on the files in your project folder, using your
+JarvisAI account. Your terminal chats are saved to your account, so they also show up in the JarvisAI app.
 
 Needs [Node.js](https://nodejs.org) 18.17 or newer.
 
@@ -33,16 +33,41 @@ terminal out and leaves the app and your other devices signed in.
 ## Use it
 
 ```bash
-jarvis                                    # chat with Jarvis
-jarvis --code                             # chat with Jarvis Code
+cd my-project
+jarvis                                    # start Jarvis here (Shift+Tab or /code for Jarvis Code)
+jarvis --code                             # start in Jarvis Code, working on this folder
 jarvis "what's the difference between let and const?"
-cat app.js | jarvis --code "find the bug"  # ask about a file (up to 20,000 characters)
+cat app.js | jarvis --code "find the bug"  # ask about piped text (up to 20,000 characters)
 jarvis usage                              # how much of your 5-hour limit is left
 ```
 
-In a chat, type `/help` for commands: `/code` and `/chat` switch between Jarvis Code and Jarvis, `/new` starts a new
-chat, and `"""` on its own line starts and ends a message of several lines (for pasting code). Ctrl+C stops a reply,
-and Ctrl+D quits.
+Type `/` to see the commands: `/model` picks the AI model, `/mode` picks how much Jarvis Code asks first, `/code` and
+`/chat` switch between Jarvis Code and Jarvis Chat, `/new` starts a new conversation, and `/help` lists the keys.
 
-The same free AI models and limits apply as in the app. Jarvis in the terminal can't read or change your files; for
-that, use Jarvis Code in the JarvisAI app for Mac or Windows.
+| Key | What it does |
+|---|---|
+| Shift+Tab | Switch modes: Manual, Accept edits, Auto, Plan (in Jarvis Chat, it starts Jarvis Code) |
+| Ctrl+C | Stop a reply; on an empty box, quit |
+| Esc | Stop a reply, or clear what you typed |
+| ↑ ↓ | Messages you sent before, or move in a menu |
+| `\` then Enter | A new line in your message (pasting several lines works too) |
+
+## Jarvis Code and your files
+
+Jarvis Code works on the folder you started `jarvis` in. The first time, it asks whether it may work there. It can
+list, read and search the files in that folder and the folders inside it, change files, and run commands, as your
+mode allows:
+
+| Mode | What Jarvis Code does |
+|---|---|
+| Manual | Asks before every change and every command |
+| Accept edits | Changes files without asking; asks before commands |
+| Auto | Also runs simple checks (tests, builds, lint, `git status`) without asking; asks before other commands |
+| Plan | Only looks around and shows a plan; changes nothing until you say go |
+
+Every change is shown as a diff before it's made. It never opens files outside the folder (links that lead outside
+are refused too) or secret files such as `.env` files, keys and the `.git` folder. A command stops after 2 minutes,
+and Ctrl+C or Esc stops it sooner. Commands run with your own permissions, so read them before you say yes.
+
+The same free AI models and limits apply as in the app. The folders you let Jarvis Code work in, your mode and your
+model are kept in `~/.config/jarvisai/settings.json`.
