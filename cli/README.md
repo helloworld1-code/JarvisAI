@@ -6,7 +6,7 @@ terminal chats are saved to your account, so they also show up in the JarvisAI a
 Needs [Node.js](https://nodejs.org) 18.17 or newer.
 
 ```bash
-npm install -g jarvisai-cli
+npm install -g @dwenrojas1/jarvisai-cli
 ```
 
 ## Sign in
