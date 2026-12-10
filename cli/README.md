@@ -9,6 +9,16 @@ Needs [Node.js](https://nodejs.org) 18.17 or newer.
 npm install -g jarvisai-code
 ```
 
+If that fails with `EACCES: permission denied` (common on Macs where Node was installed from the official
+installer), either run it without installing, with `npx jarvisai-code` in place of `jarvis`, or let npm install into
+your home folder (npm's recommended fix; no `sudo` needed):
+
+```bash
+mkdir -p ~/.npm-global && npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+npm install -g jarvisai-code
+```
+
 ## Sign in
 
 ```bash
