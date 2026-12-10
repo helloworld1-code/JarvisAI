@@ -20,8 +20,14 @@ export const visibleLength = (text) => text.replace(ANSI, '').length;
 export const columns = () => Math.max(30, stdout.columns || 80);
 const fit = (text, width) => (visibleLength(text) <= width ? text : `${text.replace(ANSI, '').slice(0, width - 1)}…`);
 
-// ---- Jarvis: a small, friendly robot face in line-drawing characters (they join cleanly in every terminal)
-const robotRows = () => [mint('╭──┴──╮'), `${mint('│')} ${bold('•‿•')} ${mint('│')}`, mint('╰─────╯')];
+// ---- Jarvis: a little robot with an antenna and a </> code sign for a face, in line-drawing characters (they join
+// cleanly in every terminal). Every row is 7 columns wide, so the text beside it lines up.
+const robotRows = () => [
+  `   ${amber('●')}   `,
+  mint('╭──┴──╮'),
+  `${mint('│')} ${bold(mint('</>'))} ${mint('│')}`,
+  mint('╰─────╯'),
+];
 
 export const shortPath = (path) => (path.startsWith(homedir()) ? `~${path.slice(homedir().length)}` : path);
 
@@ -31,10 +37,12 @@ export const shortPath = (path) => (path.startsWith(homedir()) ? `~${path.slice(
  */
 export function header({ version, line2, cwd }) {
   const text = [`${bold('JarvisAI')} ${dim(`v${version}`)}`, dim(line2), dim(shortPath(cwd))];
+  // the text sits beside the robot's head, one row below the antenna
   const art = COLOR ? robotRows() : [];
-  const lines = text.map((line, index) => (art[index] ? `${art[index]}  ${line}` : line)).join('\n');
+  const rows = art.length ? art.map((row, index) => (text[index - 1] ? `${row}  ${text[index - 1]}` : row)) : text;
+  const lines = rows.join('\n');
   if (!stdout.isTTY) return `\n${lines}\n\n`;
-  const room = Math.max(1, (stdout.rows || 24) - text.length - 5); // 5: the box and its status line, and a spare row
+  const room = Math.max(1, (stdout.rows || 24) - rows.length - 5); // 5: the box and its status line, and a spare row
   return `\x1b[2J\x1b[H${lines}\n${'\n'.repeat(room)}`;
 }
 
