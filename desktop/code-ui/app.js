@@ -10,6 +10,7 @@
   // ---- limits (the free AI plan allows little text per step; see MAX_STEP_CHARS on the server)
   const STEP_BUDGET = 15_000; // characters sent with each step (the server accepts up to 18,000)
   const MAX_STEPS = 40; // steps per task, so a confused model can't run forever
+  const MAX_MESSAGES = 70; // messages sent with each step (the server accepts up to 80)
   const READ_LINES = 200;
   const RESULT_CHARS = 6_000; // the most text one tool result sends back
   const COMMAND_TIMEOUT_MS = 120_000;
@@ -592,9 +593,20 @@
     messages.reduce((sum, turn) => sum + (turn.content?.length ?? 0) + (turn.tool_calls ?? []).reduce((total, call) => total + call.arguments.length, 0), 0) +
     (state.folder?.files?.length ?? 0) + (state.folder?.name.length ?? 0);
 
+  /**
+   * At most MAX_MESSAGES (the server accepts 80): the task's first message, then the latest ones. The kept part never
+   * starts with a tool result, whose request would then be missing.
+   */
+  function trimCount(messages) {
+    if (messages.length <= MAX_MESSAGES) return messages;
+    let start = messages.length - (MAX_MESSAGES - 1);
+    while (start < messages.length && messages[start].role === 'tool') start++;
+    return [messages[0], ...messages.slice(start)];
+  }
+
   /** The task's messages, with older tool results and replies cut down until the step fits */
   function fitToBudget(messages) {
-    const fitted = messages.map((turn) => ({ ...turn }));
+    const fitted = trimCount(messages).map((turn) => ({ ...turn }));
     const removed = '[Removed to save space. Use the tool again if you need this.]';
     const toolIndexes = fitted.map((turn, index) => (turn.role === 'tool' ? index : -1)).filter((index) => index >= 0);
     // oldest tool results first, keeping the latest two whole
