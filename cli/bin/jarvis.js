@@ -14,7 +14,7 @@ import { CodeSession, MODES, modeInfo } from '../lib/agent.js';
 import { MODELS, modelLabel } from '../lib/models.js';
 import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, red, shortPath, spinner, Terminal } from '../lib/tui.js';
 
-const VERSION = '10.1.1';
+const VERSION = '10.1.2';
 // where the sign-in page and the API live (JARVIS_SITE and JARVIS_API point a test copy elsewhere)
 const SITE = (env.JARVIS_SITE || 'https://jarvisai.expo.app').replace(/\/+$/, '');
 const API = (env.JARVIS_API || SITE).replace(/\/+$/, '');
@@ -335,8 +335,8 @@ async function interactive(start) {
 
   const headerLine = () =>
     state.workspace === 'code'
-      ? `Jarvis Code · ${modeInfo(state.permission).label} mode · ${session.email || 'signed in'}`
-      : `Jarvis Chat · ${modelLabel(state.model)} · ${session.email || 'signed in'}`;
+      ? `Jarvis Code · ${modeInfo(state.permission).label} mode`
+      : `Jarvis Chat · ${modelLabel(state.model)}`;
   const printHeader = () => stdout.write(header({ version: VERSION, line2: headerLine(), cwd: root }));
 
   /** Jarvis Code works on this folder: the first time, you say whether it may */
@@ -474,7 +474,6 @@ async function interactive(start) {
       await usage().catch((error) => stdout.write(red(`${error.message}\n`)));
       stdout.write('\n');
     } else if (name === '/clear') {
-      stdout.write('\x1b[2J\x1b[3J\x1b[H');
       printHeader();
     } else if (name === '/logout') {
       await logout();
@@ -494,7 +493,6 @@ async function interactive(start) {
       draft = '';
       if (input.exit) break;
       if (input.clear) {
-        stdout.write('\x1b[2J\x1b[3J\x1b[H');
         printHeader();
         continue;
       }

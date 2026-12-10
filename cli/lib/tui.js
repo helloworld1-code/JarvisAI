@@ -20,36 +20,22 @@ export const visibleLength = (text) => text.replace(ANSI, '').length;
 export const columns = () => Math.max(30, stdout.columns || 80);
 const fit = (text, width) => (visibleLength(text) <= width ? text : `${text.replace(ANSI, '').slice(0, width - 1)}…`);
 
-// ---- Jarvis, in pixels: two pixels per character cell, using half blocks (▀ ▄ █)
-// A antenna light, W white shell, V dark visor, E eyes
-const ROBOT = ['....AA....', '.WWWWWWWW.', 'WWVEVVEVWW', 'WWVEVVEVWW', '.WVVVVVVW.', '..WWWWWW..'];
-const PIXEL = { A: 79, W: 255, V: 235, E: 231 };
-
-function robotRows() {
-  const rows = [];
-  for (let row = 0; row < ROBOT.length; row += 2) {
-    let line = '';
-    for (let col = 0; col < ROBOT[row].length; col++) {
-      const top = PIXEL[ROBOT[row][col]];
-      const bottom = PIXEL[ROBOT[row + 1][col]];
-      if (top === undefined && bottom === undefined) line += ' ';
-      else if (top === undefined) line += `\x1b[38;5;${bottom}m▄\x1b[39m`;
-      else if (bottom === undefined) line += `\x1b[38;5;${top}m▀\x1b[39m`;
-      else if (top === bottom) line += `\x1b[38;5;${top}m█\x1b[39m`;
-      else line += `\x1b[38;5;${top};48;5;${bottom}m▀\x1b[39;49m`;
-    }
-    rows.push(line);
-  }
-  return rows;
-}
+// ---- Jarvis: a small, friendly robot face in line-drawing characters (they join cleanly in every terminal)
+const robotRows = () => [mint('╭──┴──╮'), `${mint('│')} ${bold('•‿•')} ${mint('│')}`, mint('╰─────╯')];
 
 export const shortPath = (path) => (path.startsWith(homedir()) ? `~${path.slice(homedir().length)}` : path);
 
-/** The lines printed when Jarvis starts: Jarvis himself, the version, what mode you're in, and the folder */
+/**
+ * The start screen: a clear screen with Jarvis, the version, the mode and the folder at the top, and room below so the
+ * message box starts at the bottom of the window.
+ */
 export function header({ version, line2, cwd }) {
   const text = [`${bold('JarvisAI')} ${dim(`v${version}`)}`, dim(line2), dim(shortPath(cwd))];
   const art = COLOR ? robotRows() : [];
-  return `\n${text.map((line, index) => (art[index] ? ` ${art[index]}   ${line}` : ` ${line}`)).join('\n')}\n\n`;
+  const lines = text.map((line, index) => (art[index] ? `${art[index]}  ${line}` : line)).join('\n');
+  if (!stdout.isTTY) return `\n${lines}\n\n`;
+  const room = Math.max(1, (stdout.rows || 24) - text.length - 5); // 5: the box and its status line, and a spare row
+  return `\x1b[2J\x1b[H${lines}\n${'\n'.repeat(room)}`;
 }
 
 // ---- commands you can type after /

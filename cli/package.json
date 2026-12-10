@@ -1,6 +1,6 @@
 {
   "name": "jarvisai-code",
-  "version": "10.1.1",
+  "version": "10.1.2",
   "description": "Jarvis in your terminal: chat with Jarvis, or let Jarvis Code work on the files in your project folder, with your JarvisAI account",
   "type": "module",
   "bin": {
