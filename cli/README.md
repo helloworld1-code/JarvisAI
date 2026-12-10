@@ -12,22 +12,22 @@ npm install -g @dwenrojas1/jarvisai-cli
 ## Sign in
 
 ```bash
-jarvisai login
+jarvis login
 ```
 
 Your browser opens a JarvisAI page. Check that it shows the same code as your terminal, sign in if you need to, and
 press **Connect**. The terminal then has its own sign-in, kept in a file only your user account can read
-(`~/.config/jarvisai/session.json`, or `%APPDATA%\jarvisai\session.json` on Windows). `jarvisai logout` signs this
+(`~/.config/jarvisai/session.json`, or `%APPDATA%\jarvisai\session.json` on Windows). `jarvis logout` signs this
 terminal out and leaves the app and your other devices signed in.
 
 ## Use it
 
 ```bash
-jarvisai                                    # chat with Jarvis
-jarvisai --code                             # chat with Jarvis Code
-jarvisai "what's the difference between let and const?"
-cat app.js | jarvisai --code "find the bug"  # ask about a file (up to 20,000 characters)
-jarvisai usage                              # how much of your 5-hour limit is left
+jarvis                                    # chat with Jarvis
+jarvis --code                             # chat with Jarvis Code
+jarvis "what's the difference between let and const?"
+cat app.js | jarvis --code "find the bug"  # ask about a file (up to 20,000 characters)
+jarvis usage                              # how much of your 5-hour limit is left
 ```
 
 In a chat, type `/help` for commands: `/code` and `/chat` switch between Jarvis Code and Jarvis, `/new` starts a new

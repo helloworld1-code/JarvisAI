@@ -67,14 +67,14 @@ function api(path, { method = 'GET', body, token, signal } = {}) {
 
 async function readError(response) {
   const data = await response.json().catch(() => null);
-  if (response.status === 401) return 'You’re not signed in. Run: jarvisai login';
+  if (response.status === 401) return 'You’re not signed in. Run: jarvis login';
   if (typeof data?.error === 'string') return data.error;
   return `Jarvis’s server answered ${response.status}. Try again in a moment.`;
 }
 
 async function requireSession() {
   const session = await loadSession();
-  if (!session) throw new CliError('You’re not signed in. Run: jarvisai login');
+  if (!session) throw new CliError('You’re not signed in. Run: jarvis login');
   return session;
 }
 
@@ -123,11 +123,11 @@ async function login() {
       const me = await api('/api/me', { token: data.token });
       const user = me.ok ? await me.json() : {};
       await saveSession({ token: data.token, email: user.email ?? '' });
-      stdout.write(`Signed in as ${bold(user.email ?? 'your account')}. Run ${cyan('jarvisai')} to start chatting.\n`);
+      stdout.write(`Signed in as ${bold(user.email ?? 'your account')}. Run ${cyan('jarvis')} to start chatting.\n`);
       return;
     }
   }
-  throw new CliError('That took too long, so it was stopped. Run jarvisai login to try again.');
+  throw new CliError('That took too long, so it was stopped. Run jarvis login to try again.');
 }
 
 async function logout() {
@@ -260,7 +260,7 @@ async function readPiped() {
 async function once(question, { mode, model }) {
   const session = await requireSession();
   const piped = await readPiped();
-  if (!question.trim() && !piped.trim()) throw new CliError('Nothing to ask. Type a question, or run jarvisai on its own to chat.');
+  if (!question.trim() && !piped.trim()) throw new CliError('Nothing to ask. Type a question, or run jarvis on its own to chat.');
   if (question.length > MAX_MESSAGE) throw new CliError(`Your question is over ${MAX_MESSAGE.toLocaleString()} characters.`);
   if (piped.length > MAX_PIPED) throw new CliError(`The piped text is over ${MAX_PIPED.toLocaleString()} characters. Send a smaller part.`);
   const turn = {
@@ -436,21 +436,21 @@ async function interactive({ mode: startMode, model: startModel }) {
 // ---- the command line
 const HELP = `${bold('Jarvis in your terminal')} ${dim(`(JarvisAI CLI ${VERSION})`)}
 
-  jarvisai                      chat with Jarvis
-  jarvisai --code               chat with Jarvis Code (coding help)
-  jarvisai "question"           ask once and print the answer
-  cat file | jarvisai --code "review this"
-                                ask about piped text (up to 20,000 characters)
-  jarvisai login                sign in with your JarvisAI account (in your browser)
-  jarvisai logout               sign out of Jarvis in this terminal
-  jarvisai whoami               show who's signed in
-  jarvisai usage                show how much of your 5-hour limit is left
+  jarvis                     chat with Jarvis
+  jarvis --code              chat with Jarvis Code (coding help)
+  jarvis "question"          ask once and print the answer
+  cat file | jarvis --code "review this"
+                             ask about piped text (up to 20,000 characters)
+  jarvis login               sign in with your JarvisAI account (in your browser)
+  jarvis logout              sign out of Jarvis in this terminal
+  jarvis whoami              show who's signed in
+  jarvis usage               show how much of your 5-hour limit is left
 
 Options:
-  --code                        use Jarvis Code
-  --model <id>                  use a model from the app's model picker (default: auto)
-  -h, --help                    show this help
-  -v, --version                 show the version
+  --code                     use Jarvis Code
+  --model <id>               use a model from the app's model picker (default: auto)
+  -h, --help                 show this help
+  -v, --version              show the version
 
 Chats are saved to your account, so they also appear in the JarvisAI app.
 `;
@@ -472,7 +472,7 @@ async function main() {
     } else if (arg === '-v' || arg === '--version') {
       stdout.write(`${VERSION}\n`);
       return;
-    } else if (arg.startsWith('-') && arg !== '-') throw new CliError(`Unknown option ${arg}. See jarvisai --help.`);
+    } else if (arg.startsWith('-') && arg !== '-') throw new CliError(`Unknown option ${arg}. See jarvis --help.`);
     else words.push(arg);
   }
 

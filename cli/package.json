@@ -4,7 +4,7 @@
   "description": "Jarvis in your terminal: chat with Jarvis and Jarvis Code using your JarvisAI account",
   "type": "module",
   "bin": {
-    "jarvisai": "bin/jarvisai.js"
+    "jarvis": "bin/jarvis.js"
   },
   "files": [
     "bin",
