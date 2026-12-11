@@ -13,7 +13,7 @@ read and change files on your computer, so it has its own limits:
 
 - In the Mac and Windows apps it works in a separate window that's part of the app. The main window, which shows the
   website, can't reach your files at all.
-- On the website it works in its own tab (`/code/index.html`), which reaches a folder only after you pick it and your
+- On the website it works in its own tab (`/code`), which reaches a folder only after you pick it and your
   browser asks you to allow editing. That tab runs only its own files, refuses to work inside another site's frame,
   and can't run commands. Reloading it closes the folder.
 - It can only reach one folder: the one you pick in the system's folder dialog (Mac and Windows apps) or in your

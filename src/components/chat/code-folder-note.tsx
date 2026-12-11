@@ -3,8 +3,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { canOpenCodeWindow, isDesktopApp, openCodeWindow } from '@/lib/desktop-signin';
 import { FONT, useHydrated, usePipColors } from '@/theme/pip';
 
-/** The website's Jarvis Code page (public/code/index.html), which edits a folder you pick in the browser */
-const CODE_PAGE = '/code/index.html';
+/** The website's Jarvis Code page (src/app/code+api.ts), which edits a folder you pick in the browser */
+const CODE_PAGE = '/code';
 
 /** True in a browser that can let a page edit a folder you pick: Chrome and Edge on a computer */
 function browserCanOpenFolder() {

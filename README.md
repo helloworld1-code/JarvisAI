@@ -54,7 +54,7 @@ All of them use the same account, chats and projects.
 | Folder | What it is |
 |---|---|
 | `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
-| `public/` | Files the website serves as they are. `public/code/` is the Jarvis Code page that edits a project folder: `index.html` on the website, `desktop.html` in the Mac and Windows app. |
+| `public/` | Files the website serves as they are. `public/code/` holds the Jarvis Code page that edits a project folder: its scripts and styles, and `desktop.html` for the Mac and Windows app (the website sends its page from `src/app/code+api.ts`, with security headers). |
 | `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
 | `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (its page is in `public/code/`) that edits a project folder. |
 | `cli/` | Jarvis in the terminal: the `jarvisai-code` package (`jarvis`), with Jarvis Code for the folder you're in. |
