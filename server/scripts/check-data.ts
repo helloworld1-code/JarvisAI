@@ -7,6 +7,7 @@
  * accounts and their photos at the end. Exits with code 1 if any check fails.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 
@@ -144,6 +145,39 @@ async function run() {
   check('An unknown workspace is refused (400)', badMode.status === 400, `status ${badMode.status}`);
   const badChatMode = await call(a, 'POST', '/api/chat', { messages: [{ role: 'user', content: 'hi' }], mode: 'admin' });
   check('Chat requests with an unknown workspace are refused (400)', badChatMode.status === 400, `status ${badChatMode.status}`);
+
+  // a Code reply keeps the work shown with it (what Jarvis read and changed, and your answers); bad work is refused
+  const work = {
+    folder: 'demo-shop',
+    mode: 'manual',
+    status: 'done',
+    items: [
+      { id: 'w1', kind: 'activity', text: 'Read src/app.js', tool: 'read', target: 'src/app.js' },
+      {
+        id: 'w2',
+        kind: 'change',
+        path: 'src/app.js',
+        title: 'Edit src/app.js',
+        lines: [
+          { kind: 'removed', text: 'return 1;' },
+          { kind: 'added', text: 'return 2;' },
+        ],
+        added: 1,
+        removed: 1,
+        created: false,
+        state: 'undone',
+        note: 'Keep it short',
+      },
+    ],
+  };
+  const workId = randomUUID();
+  const withWork = (messages: unknown[]) => ({ ...conversation('A code task', 0), mode: 'code', messages });
+  const workSaved = await call(a, 'PUT', `/api/conversations/${workId}`, withWork([{ role: 'user', content: 'Change the total' }, { role: 'assistant', content: 'Done.', work }]));
+  check('A Code reply saves with its work', workSaved.status === 200, `status ${workSaved.status}`);
+  const workChats = (await (await call(a, 'GET', '/api/conversations')).json()) as { id: string; messages: { work?: unknown }[] }[];
+  check('The work reads back as it was saved', isDeepStrictEqual(workChats.find((item) => item.id === workId)?.messages[1]?.work, work));
+  const badWork = await call(a, 'PUT', `/api/conversations/${randomUUID()}`, withWork([{ role: 'assistant', content: 'Done.', work: { ...work, items: [{ ...work.items[1], state: 'hacked' }] } }]));
+  check('Work with an unknown change state is refused (400)', badWork.status === 400, `status ${badWork.status}`);
 
   // ---- saved replies
   const replyId = randomUUID();

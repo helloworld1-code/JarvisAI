@@ -34,6 +34,10 @@ export const PALETTE = {
     buttonText: '#FFFFFF',
     success: '#1E6B4A',
     green: '#3FBF86',
+    // needs you: a change waiting for Allow (text on card is 5:1)
+    warning: '#8A5A00',
+    warningFill: 'rgba(214,150,20,0.14)',
+    successFill: 'rgba(30,107,74,0.10)',
     scrim: 'rgba(30,28,25,0.32)',
     shadow: '#3A3426',
   },
@@ -59,13 +63,19 @@ export const PALETTE = {
     buttonText: '#1F1E1C',
     success: '#7ADBB0',
     green: '#8FF0C2',
+    warning: '#F2C46B',
+    warningFill: 'rgba(242,196,107,0.14)',
+    successFill: 'rgba(143,240,194,0.10)',
     scrim: 'rgba(0,0,0,0.55)',
     shadow: '#000000',
   },
 };
 export type PipPalette = typeof PALETTE.light;
 
-/** Geist and Geist Mono, every weight loaded in the root layout (none is synthesised) */
+/**
+ * Geist and Geist Mono, every weight loaded in the root layout (none is synthesised). All of the app's text is Geist,
+ * a sans-serif; Geist Mono is only for code itself: code blocks, file paths, commands and a diff's line counts.
+ */
 export const FONT = {
   regular: 'Geist_400Regular',
   italic: 'Geist_400Regular_Italic',

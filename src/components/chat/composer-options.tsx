@@ -4,6 +4,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
+import type { OpenFolder } from '@/lib/code/folder';
+import { CODE_MODES, codeModeInfo, type CodeMode } from '@/lib/code/task';
 import { FREE_MODELS, modelById, modelGroup, setModelChoice, useModelChoice } from '@/lib/jarvis-models';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -13,7 +15,17 @@ import { FONT, usePipColors } from '@/theme/pip';
  */
 
 type Project = { id: string; name: string };
-type Sheet = 'project' | 'model' | 'mode' | null;
+type Sheet = 'project' | 'model' | 'mode' | 'folder' | 'permission' | null;
+
+/** Jarvis Code's folder and permission mode, where a project folder can be opened (Chrome and Edge on a computer) */
+export type CodeOptions = {
+  folder: OpenFolder | null;
+  mode: CodeMode;
+  busy: boolean;
+  onPickFolder: () => void;
+  onCloseFolder: () => void;
+  onMode: (mode: CodeMode) => void;
+};
 
 const ICONS: Record<string, { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }> = {
   folder: { ios: 'folder', android: 'folder', web: 'folder' },
@@ -41,7 +53,9 @@ export function ComposerOptions({
   showProject,
   onPickProject,
   onNewProject,
+  code,
 }: {
+  code?: CodeOptions;
   projects: Project[];
   projectId: string | null;
   /** projects are chosen for a new chat; a chat keeps the project it started in */
@@ -106,7 +120,22 @@ export function ComposerOptions({
           {showProject
             ? pill('project', project?.name ?? 'No project', `Project: ${project?.name ?? 'none'}. Change project`, icon('folder', c.muted, 14))
             : null}
+          {code
+            ? pill(
+                'folder',
+                code.folder ? code.folder.name : 'Open folder',
+                code.folder ? `Project folder: ${code.folder.name}. Change or close it` : 'Open a project folder for Jarvis to work in',
+                icon('folder', c.muted, 14),
+                !code.folder,
+              )
+            : null}
         </View>
+        {code?.folder ? (
+          // a task in a project folder uses Jarvis Code's own models: what matters here is how much it asks first
+          <View style={styles.side}>
+            {pill('permission', codeModeInfo(code.mode).label, `Permission mode: ${codeModeInfo(code.mode).label}. ${codeModeInfo(code.mode).detail} Change mode`)}
+          </View>
+        ) : (
         <View style={styles.side}>
           {pill(
             'model',
@@ -117,10 +146,44 @@ export function ComposerOptions({
           )}
           {pill('mode', choice.mode === 'auto' ? 'Auto' : 'Manual', `Mode: ${choice.mode === 'auto' ? 'Auto' : 'Manual'}. Change mode`)}
         </View>
+        )}
       </View>
 
-      <OptionSheet visible={sheet !== null} title={sheet === 'project' ? 'Project' : sheet === 'model' ? 'Model' : 'Mode'} onClose={close}>
-        {sheet === 'project' ? (
+      <OptionSheet
+        visible={sheet !== null}
+        title={sheet === 'project' ? 'Project' : sheet === 'model' ? 'Model' : sheet === 'folder' ? 'Project folder' : sheet === 'permission' ? 'Permission mode' : 'Mode'}
+        onClose={close}>
+        {sheet === 'folder' && code ? (
+          <>
+            <Text style={[styles.note, { color: c.muted }]}>
+              {code.folder
+                ? `Jarvis reads and edits files only inside ${code.folder.name}, and never opens secret files such as .env. Reloading the page closes the folder.`
+                : 'Pick a folder and Jarvis reads and edits the files in it for you. Your browser asks you to allow editing first.'}
+            </Text>
+            {row('pick', code.folder ? 'Change folder' : 'Open a project folder', null, false, () => {
+              close();
+              code.onPickFolder();
+            })}
+            {code.folder && !code.busy
+              ? row('close', 'Close folder', 'Jarvis Code goes back to being a chat', false, () => {
+                  close();
+                  code.onCloseFolder();
+                })
+              : null}
+          </>
+        ) : sheet === 'permission' && code ? (
+          <>
+            {CODE_MODES.map((option) =>
+              row(option.id, option.label, option.detail, option.id === code.mode, () => {
+                code.onMode(option.id);
+                close();
+              }),
+            )}
+            <Text style={[styles.note, { color: c.muted }]}>
+              Every mode stays inside your folder and never opens secret files. Shift+Tab in the message box switches mode.
+            </Text>
+          </>
+        ) : sheet === 'project' ? (
           <>
             {row('none', 'No project', 'A regular chat', projectId === null, () => {
               onPickProject(null);

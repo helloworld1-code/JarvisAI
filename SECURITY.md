@@ -13,9 +13,9 @@ read and change files on your computer, so it has its own limits:
 
 - In the Mac and Windows apps it works in a separate window that's part of the app. The main window, which shows the
   website, can't reach your files at all.
-- On the website it works in its own tab (`/code`), which reaches a folder only after you pick it and your
-  browser asks you to allow editing. That tab runs only its own files, refuses to work inside another site's frame,
-  and can't run commands. Reloading it closes the folder.
+- On the website (Chrome or Edge on a computer) it works in the Code side of the chat, and reaches a folder only
+  after you pick it and your browser asks you to allow editing. It can't run commands there. Reloading the page
+  closes the folder.
 - It can only reach one folder: the one you pick in the system's folder dialog (Mac and Windows apps) or in your
   browser (website), or the one you start `jarvis` in, after you say yes the first time (terminal). Paths outside it
   are refused. In the apps and the terminal, links inside it that lead outside are refused too; on the website, the
@@ -30,7 +30,7 @@ read and change files on your computer, so it has its own limits:
   run on your computer, in the project folder, and stop after 2 minutes.
 
 The desktop Code window and the terminal app (`jarvis`) each sign in with their own session, kept in the app's or
-your user's settings folder. Signing them out ends that session on the server. The website's Jarvis Code tab uses your
+your user's settings folder. Signing them out ends that session on the server. On the website, Jarvis Code uses your
 normal sign-in on the site.
 
 ## Reporting a vulnerability

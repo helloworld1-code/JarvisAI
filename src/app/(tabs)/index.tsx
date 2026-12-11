@@ -31,6 +31,23 @@ import Head from 'expo-router/head';
 
 import { AccountMenu } from '@/components/account-menu';
 import { CodeFolderNote } from '@/components/chat/code-folder-note';
+import { CodePanel, SessionInfoSheet, type SideTab } from '@/components/chat/code-panel';
+import { CodeStatusPill, CodeWorkSummary, CodeWorkView, type CodeStatus } from '@/components/chat/code-work';
+import { canOpenFolder, closeFolder, openFolder, pickFolder, subscribeToFolder } from '@/lib/code/folder';
+import {
+  CODE_MODES,
+  answerChange,
+  codeModeInfo,
+  keepChanges,
+  runCodeTask,
+  saveCodeMode,
+  savedCodeMode,
+  undoChanges,
+  undoable,
+  type CodeMode,
+  type CodeWork,
+} from '@/lib/code/task';
+import { isDesktopApp } from '@/lib/desktop-signin';
 import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
@@ -50,7 +67,7 @@ import { GlassBackdrop, glassSurface, useGlassMode } from '@/components/glass';
 import { Surface } from '@/components/pip-surface';
 import { ThoughtBubble } from '@/components/thought-bubble';
 import { DotWave } from '@/components/voice/dot-wave';
-import { FONT, PALETTE } from '@/theme/pip';
+import { FONT, PALETTE, useHydrated } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
 import { VoiceModeOverlay, type VoiceTurnResult } from '@/components/voice-mode-overlay';
 import { useChatHistory } from '@/hooks/use-chat-history';
@@ -173,7 +190,9 @@ type IconName =
   | 'bookmark'
   | 'bookmark.fill'
   | 'magnifyingglass'
-  | 'trash';
+  | 'trash'
+  | 'sidebar.right'
+  | 'info.circle';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -208,6 +227,8 @@ const androidSymbolNames = {
   'mic.slash': 'mic_off',
   bookmark: 'bookmark_border',
   'bookmark.fill': 'bookmark',
+  'sidebar.right': 'view_sidebar',
+  'info.circle': 'info',
   magnifyingglass: 'search',
   trash: 'delete',
 } satisfies Record<IconName, AndroidSymbol>;
@@ -257,6 +278,23 @@ export default function HomeScreen() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   // Jarvis Chat or Jarvis Code: each has its own chats, and Code answers with programming instructions
   const [workspace, setWorkspace] = useState<Workspace>('chat');
+  // Jarvis Code's project folder (Chrome and Edge on a computer), its permission mode, and the task running now
+  const codeFolder = useSyncExternalStore(subscribeToFolder, openFolder, () => null);
+  // the mode you picked last in this browser (only drawn once a folder is open, so the server's page needn't know it)
+  const [codeMode, setCodeModeState] = useState<CodeMode>(savedCodeMode);
+  const codeModeRef = useRef<CodeMode>(codeMode);
+  const [codeLive, setCodeLive] = useState<{ work: CodeWork; reply: string } | null>(null);
+  // the session panel: docked beside the chat on very wide screens (you can hide it), sliding over the chat on
+  // smaller wide screens, and a sheet from the bottom on narrow ones; with the file open in its editor
+  const [panelShown, setPanelShown] = useState(true);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideTab, setSideTab] = useState<SideTab>('files');
+  const [codeEditing, setCodeEditing] = useState<string | null>(null);
+  // Keep makes a reply's changes final, which the chat doesn't store: this redraws it
+  const [, setKeptCount] = useState(0);
+  // the server-rendered page can't know the browser, so this waits until the page is running
+  const hydrated = useHydrated();
+  const folderSupported = hydrated && canOpenFolder() && !isDesktopApp();
   const [showAllChats, setShowAllChats] = useState(false);
   const projectStore = useChatProjects();
   const savedReplies = useSavedReplies();
@@ -985,6 +1023,155 @@ export default function HomeScreen() {
   // `spokenText` comes from voice mode: it sends that text instead of the
   // composer's draft and attachments, and leaves the draft untouched.
   // `retry` asks again for the reply to your last message, after it failed
+  // ---- Jarvis Code with a project folder open: tasks run here in the chat (src/lib/code/task.ts)
+  const codeActive = workspace === 'code' && folderSupported;
+  const setCodeMode = (next: CodeMode) => {
+    codeModeRef.current = next;
+    setCodeModeState(next);
+    saveCodeMode(next);
+  };
+  const pickCodeFolder = async () => {
+    setChatError(null);
+    try {
+      await pickFolder();
+    } catch (error) {
+      setChatError(`The folder couldn’t be opened: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  /** Sends your message as a task in the open folder: Jarvis reads, searches and edits files there, step by step */
+  const sendCodeTask = async (
+    content: string,
+    attachments: ChatAttachment[],
+    unanswered: ChatTurn | undefined,
+    currentMessages: ChatTurn[],
+    temporary: boolean,
+    /** typed in the message box (not spoken, nor sent by a button such as the plan card's), so the box is emptied */
+    typed: boolean,
+  ): Promise<VoiceTurnResult> => {
+    const folder = openFolder();
+    if (!folder) return { ok: false, error: 'Open a project folder first.' };
+    if (attachments.some((item) => item.kind === 'image')) {
+      const error = 'With a project folder open, Jarvis Code reads text only. Remove the image, or close the folder to ask about it.';
+      setChatError(error);
+      return { ok: false, error };
+    }
+    // attached text files go along with your message
+    const attachedText = attachments
+      .map((item) => (item.kind === 'text' && item.text ? `\n\nAttached file ${item.name}:\n${item.text}` : ''))
+      .join('');
+    const taskText = `${content}${attachedText}`.slice(0, 4_000);
+    const nextMessages: ChatTurn[] = unanswered
+      ? currentMessages
+      : [...currentMessages, { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) }];
+    const requestId = ++requestGeneration.current;
+    const conversationId = temporary ? null : (activeConversationId ?? createConversationId());
+    if (conversationId) {
+      if (!activeConversationId) setActiveConversationId(conversationId);
+      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId, workspace);
+    }
+    if (!unanswered && typed) {
+      setMessage('');
+      setPendingAttachments([]);
+    }
+    setAttachmentMenuOpen(false);
+    setChatError(null);
+    setReplyError(null);
+    setModelNotice(null);
+    setLiveReply(null);
+    setIsSending(true);
+    setPinned({ index: nextMessages.length - 1, content: nextMessages[nextMessages.length - 1]?.content ?? '' });
+    setPinnedHeights({ user: 0, reply: 0, live: 0 });
+    scrollAfterSend.current = true;
+    pip.setStatus('loading');
+    Keyboard.dismiss();
+    if (temporary) setIncognitoMessages(nextMessages);
+    else setNormalMessages(nextMessages);
+
+    const controller = new AbortController();
+    replyAbortRef.current = controller;
+    try {
+      const { work, reply } = await runCodeTask({
+        chatId: conversationId,
+        earlier: nextMessages.slice(0, -1),
+        text: taskText,
+        folder,
+        mode: () => codeModeRef.current,
+        signal: controller.signal,
+        onUpdate: (liveWork, liveText) => {
+          if (requestGeneration.current === requestId) setCodeLive({ work: liveWork, reply: liveText });
+        },
+      });
+      const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply, work }];
+      if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
+      pip.setStatus(work.status === 'failed' ? 'idle' : 'success');
+      setTimeout(() => pip.setStatus('idle'), 1400);
+      if (requestGeneration.current !== requestId) return { ok: false, error: 'This conversation changed.' };
+      if (temporary) setIncognitoMessages(withReply);
+      else setNormalMessages(withReply);
+      return reply ? { ok: true, reply } : { ok: false, error: work.status === 'stopped' ? 'Stopped.' : 'Jarvis didn’t finish this task.' };
+    } finally {
+      if (requestGeneration.current === requestId) {
+        setIsSending(false);
+        setCodeLive(null);
+      }
+      replyAbortRef.current = null;
+      replyEndedAt.current = Date.now();
+    }
+  };
+
+  /** The plan card's answer: carry the plan out in that mode, or keep planning */
+  /** Opens the session panel (or sheet) on a tab, with a file in its editor if one is given */
+  const showSide = (tab: SideTab, file: string | null = null) => {
+    setSideTab(tab);
+    setCodeEditing(file);
+    if (width >= 1440) setPanelShown(true);
+    else setSideOpen(true);
+  };
+  const toggleSide = () => (width >= 1440 ? setPanelShown((shown) => !shown) : setSideOpen((open) => !open));
+
+  /** Always allow on a change card: allows it and switches to Accept edits, so Jarvis stops asking */
+  const alwaysAllow = (itemId: string, note?: string) => {
+    setCodeMode('acceptEdits');
+    setModelNotice('Accept edits is on: Jarvis now changes files without asking. Switch back with the mode button or Shift+Tab.');
+    answerChange(itemId, true, note);
+  };
+
+  /** The ids of a reply's changes that were made (and not undone) */
+  const madeChanges = (work: CodeWork) =>
+    work.items.filter((item) => item.kind === 'change' && (item.state === 'allowed' || item.state === 'auto')).map((item) => item.id);
+
+  /** Undo under a reply: puts its files back, marks its changes undone and saves the chat */
+  const undoReply = async (index: number) => {
+    const turn = activeMessages[index];
+    if (!turn?.work) return;
+    const { undone, leftAlone } = await undoChanges(madeChanges(turn.work));
+    if (undone.length) {
+      const work: CodeWork = {
+        ...turn.work,
+        items: turn.work.items.map((item) => (item.kind === 'change' && undone.includes(item.id) ? { ...item, state: 'undone' as const } : item)),
+      };
+      const updated = activeMessages.map((item, position) => (position === index ? { ...item, work } : item));
+      if (incognitoMode) setIncognitoMessages(updated);
+      else {
+        setNormalMessages(updated);
+        if (activeConversationId) saveConversation(activeConversationId, conversationTitle(updated), updated);
+      }
+    }
+    // what was undone shows under the reply; this says only what wasn't
+    if (leftAlone.length) setModelNotice(`Left alone because they changed since: ${[...new Set(leftAlone)].join(', ')}.`);
+    else if (!undone.length) setModelNotice('There was nothing left to undo.');
+  };
+
+  const carryOutPlan = (mode: CodeMode | null) => {
+    if (!mode) {
+      inputRef.current?.focus();
+      return;
+    }
+    setCodeMode(mode);
+    void sendMessage('Go ahead with the plan.');
+  };
+
   const sendMessage = async (spokenText?: string, retry = false): Promise<VoiceTurnResult> => {
     const fromVoice = spokenText !== undefined;
     const mode = incognitoMode;
@@ -997,6 +1184,8 @@ export default function HomeScreen() {
     if ((!content && attachments.length === 0) || isSending) {
       return { ok: false, error: 'Jarvis is still answering. Try again in a moment.' };
     }
+    // a project folder is open in Jarvis Code: the message is a task in that folder
+    if (codeActive && codeFolder && content) return sendCodeTask(content, attachments, unanswered, currentMessages, mode, !fromVoice);
 
     const nextMessages: ChatTurn[] = unanswered
       ? currentMessages
@@ -1648,7 +1837,11 @@ export default function HomeScreen() {
                               : incognitoMode
                                 ? 'Temporary chat'
                                 : workspace === 'code'
-                                  ? 'Ask Jarvis Code'
+                                  ? codeActive && codeFolder
+                                    ? codeMode === 'plan'
+                                      ? `Ask Jarvis to plan a change in ${codeFolder.name}`
+                                      : `Describe what to change in ${codeFolder.name}`
+                                    : 'Ask Jarvis Code'
                                   : 'Message Jarvis'
                       }
                       placeholderTextColor={colors.tertiaryText}
@@ -1661,6 +1854,15 @@ export default function HomeScreen() {
                       onSubmitEditing={() => void sendMessage()}
                     onKeyPress={(event) => {
                       const key = event.nativeEvent as { key: string; shiftKey?: boolean };
+                      // Shift+Tab switches Jarvis Code's permission mode while a folder is open
+                      if (Platform.OS === 'web' && key.key === 'Tab' && key.shiftKey && codeActive && codeFolder) {
+                        event.preventDefault();
+                        const index = CODE_MODES.findIndex((option) => option.id === codeModeRef.current);
+                        const next = CODE_MODES[(index + 1) % CODE_MODES.length]!.id;
+                        setCodeMode(next);
+                        setModelNotice(`${codeModeInfo(next).label}: ${codeModeInfo(next).detail}`);
+                        return;
+                      }
                       if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey) {
                         event.preventDefault();
                         void sendMessage();
@@ -1723,9 +1925,48 @@ export default function HomeScreen() {
               // a new chat can change project without losing what you've typed
               onPickProject={setActiveProjectId}
               onNewProject={() => openProjectEditor()}
+              code={
+                codeActive
+                  ? {
+                      folder: codeFolder,
+                      mode: codeMode,
+                      busy: isSending,
+                      onPickFolder: () => void pickCodeFolder(),
+                      onCloseFolder: closeFolder,
+                      onMode: setCodeMode,
+                    }
+                  : undefined
+              }
             />
           </View>
   );
+
+  // ---- Jarvis Code's session panel and status
+  // the sheet shows on phones too (no folder there), for the changes saved with a Code chat
+  const codeSideAvailable = workspace === 'code' && (codeActive || activeMessages.some((turn) => turn.work));
+  const codeSideProps = {
+    folder: codeActive ? codeFolder : null,
+    canOpen: codeActive,
+    works: activeMessages.map((turn) => turn.work).concat(codeLive ? [codeLive.work] : []),
+    busy: isSending,
+    editing: codeEditing,
+    onEdit: setCodeEditing,
+    onPickFolder: () => void pickCodeFolder(),
+    onCloseFolder: closeFolder,
+  };
+  const lastCodeWork = activeMessages.findLast((turn) => turn.role === 'assistant')?.work;
+  const codeStatus: CodeStatus | null =
+    workspace !== 'code'
+      ? null
+      : isSending && codeLive
+        ? codeLive.work.items.some((item) => item.kind === 'change' && item.state === 'asking')
+          ? 'needs'
+          : 'running'
+        : lastCodeWork?.status === 'failed'
+          ? 'error'
+          : lastCodeWork || (codeActive && codeFolder)
+            ? 'idle'
+            : null;
 
   return (
     <View
@@ -1804,7 +2045,25 @@ export default function HomeScreen() {
                 : incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
             </Text>
             )}
+            {wide && codeStatus ? <CodeStatusPill status={codeStatus} /> : null}
             <View style={styles.headerActions}>
+            {codeSideAvailable ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={wide ? 'Session panel' : 'Session info'}
+                accessibilityHint={wide ? 'Shows or hides the folder, its files and the changes' : 'Shows the folder, its files and the changes'}
+                accessibilityState={{ expanded: width >= 1440 ? panelShown : sideOpen }}
+                hitSlop={8}
+                onPress={wide ? toggleSide : () => showSide(sideTab)}
+                style={(state) => [
+                  styles.headerButton,
+                  isHovered(state) && { backgroundColor: colors.accentSoft },
+                  width >= 1440 && panelShown && { backgroundColor: colors.accentSoft },
+                  state.pressed && styles.pressed,
+                ]}>
+                {wide ? icon('sidebar.right', '▥', colors.icon, 19) : icon('info.circle', 'ⓘ', colors.icon, 20)}
+              </Pressable>
+            ) : null}
             <Surface
               dark={dark}
               accent={colors.accent}
@@ -1898,12 +2157,21 @@ export default function HomeScreen() {
             ListFooterComponent={
               <>
                 <View onLayout={(event) => pinnedIndex !== null && measurePinned('live', event.nativeEvent.layout.height)}>
-                {isSending && liveReply?.run ? (
+                {isSending && codeLive ? (
+                  // a Jarvis Code task working in your folder: each step as it happens, then Jarvis's reply
+                  <View style={wide && styles.wideColumn}>
+                    <CodeWorkView work={codeLive.work} dark={dark} live onAnswer={answerChange} onAlwaysAllow={alwaysAllow} />
+                    {codeLive.reply ? (
+                      <AssistantMarkdown content={codeLive.reply} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
+                    ) : null}
+                  </View>
+                ) : null}
+                {isSending && !codeLive && liveReply?.run ? (
                   <View style={wide && styles.wideColumn}>
                     <PlanCard run={liveReply.run} sources={liveReply.sources} dark={dark} reduceMotion={reduceMotion} />
                   </View>
                 ) : null}
-                {isSending && liveReply?.answer ? (
+                {codeLive ? null : isSending && liveReply?.answer ? (
                   // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
                   <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'), wide && styles.assistantReplyPlain]}>
                     {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
@@ -1968,6 +2236,15 @@ export default function HomeScreen() {
                           </Text>
                         ) : null}
                         {turn.run ? <PlanCard run={turn.run} sources={turn.sources} dark={dark} reduceMotion={reduceMotion} /> : null}
+                        {turn.work ? (
+                          <CodeWorkView
+                            work={turn.work}
+                            dark={dark}
+                            live={false}
+                            onAnswer={answerChange}
+                            onAlwaysAllow={alwaysAllow}
+                          />
+                        ) : null}
                         {turn.content ? (
                         <View
                           style={[
@@ -2013,6 +2290,22 @@ export default function HomeScreen() {
                               <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Stop</Text>
                             </Pressable>
                           </View>
+                        ) : null}
+                        {turn.work ? (
+                          <CodeWorkSummary
+                            work={turn.work}
+                            compact={!wide}
+                            canUndo={undoable(madeChanges(turn.work)).length > 0}
+                            onUndo={() => undoReply(index)}
+                            onKeep={() => {
+                              keepChanges(madeChanges(turn.work!));
+                              setKeptCount((count) => count + 1);
+                            }}
+                            onOpenFile={codeActive && codeFolder ? (path) => showSide('files', path) : undefined}
+                            onViewChanges={() => showSide('changes')}
+                            // a plan can be carried out from the latest reply, while its folder is open
+                            onPlanChoice={index === activeMessages.length - 1 && !isSending && codeActive && codeFolder ? carryOutPlan : undefined}
+                          />
                         ) : null}
                         {turn.content && turn.sources?.length ? <SourcesButton sources={turn.sources} onPress={() => setSourcesShown(turn.sources ?? null)} /> : null}
                         {turn.content ? (
@@ -2147,7 +2440,7 @@ export default function HomeScreen() {
                     <Text style={[styles.heroText, { color: colors.secondaryText }]}>
                       Paste your code or error, or describe what to build.
                     </Text>
-                    <CodeFolderNote />
+                    <CodeFolderNote folderName={codeActive ? (codeFolder?.name ?? null) : undefined} onPickFolder={() => void pickCodeFolder()} />
                   </>
                 ) : null}
               </PipPeekCard>
@@ -2171,6 +2464,19 @@ export default function HomeScreen() {
           </Text>
         </View>
       </KeyboardAvoidingView>
+      {codeSideAvailable && width >= 1440 && panelShown ? (
+        // Jarvis Code's session panel, beside the chat: the folder, its files to edit yourself, and what changed
+        <CodePanel {...codeSideProps} />
+      ) : null}
+      {codeSideAvailable && wide && width < 1440 && sideOpen ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close the session panel" onPress={() => setSideOpen(false)} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} />
+          <CodePanel {...codeSideProps} overlay onClose={() => setSideOpen(false)} />
+        </View>
+      ) : null}
+      {codeSideAvailable && !wide ? (
+        <SessionInfoSheet {...codeSideProps} visible={sideOpen} tab={sideTab} onTab={setSideTab} onClose={() => setSideOpen(false)} />
+      ) : null}
 
       {attachmentMenuOpen ? (
         <View style={[StyleSheet.absoluteFill, styles.attachmentOverlay]} pointerEvents="box-none">
@@ -2358,7 +2664,7 @@ const styles = StyleSheet.create({
   drawerHeader: { width: '100%', minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, paddingHorizontal: 8 },
   drawerBrand: { flexDirection: 'row', alignItems: 'center' },
   drawerWordmark: { fontFamily: FONT.medium, fontSize: 26, lineHeight: 32, letterSpacing: -0.8 },
-  drawerSectionLabel: { fontFamily: FONT.mono, fontSize: 11, lineHeight: 14, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10, marginLeft: 12 },
+  drawerSectionLabel: { fontFamily: FONT.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 10, marginLeft: 12 },
   primaryNavigation: { width: '100%', gap: 4 },
   navigationItem: { minHeight: 48, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 24 },
   navigationIcon: { width: 28, alignItems: 'center', justifyContent: 'center' },
@@ -2392,7 +2698,7 @@ const styles = StyleSheet.create({
   wideScreen: { flexDirection: 'row' },
   sidebar: { width: 300, borderRightWidth: 1, paddingHorizontal: 14 },
   recordingWave: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
-  recordingTime: { fontFamily: FONT.mono, fontSize: 13 },
+  recordingTime: { fontFamily: FONT.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
   headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
   headerTitleWide: { flex: 1, fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -2414,7 +2720,7 @@ const styles = StyleSheet.create({
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
   heroCard: { padding: 26 },
   reloadHint: { fontFamily: FONT.medium, fontSize: 9.5, marginTop: 2 },
-  heroCaption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  heroCaption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
   heroTitle: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
   heroText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },
 });

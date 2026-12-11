@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
   doneLabel: { fontFamily: FONT.medium, fontSize: 14 },
   list: { paddingHorizontal: 10, paddingBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, borderRadius: 16, borderCurve: 'continuous', paddingHorizontal: 12, paddingVertical: 9 },
-  number: { fontFamily: FONT.mono, fontSize: 12, minWidth: 16, textAlign: 'right' },
+  number: { fontFamily: FONT.medium, fontSize: 12, minWidth: 16, textAlign: 'right', fontVariant: ['tabular-nums'] },
   rowText: { flex: 1, gap: 2 },
   rowTitle: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
   rowWhere: { fontFamily: FONT.regular, fontSize: 12.5 },

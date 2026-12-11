@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
   doneButton: { height: 38, borderRadius: 19, paddingHorizontal: 18, justifyContent: 'center' },
   doneLabel: { fontFamily: FONT.medium, fontSize: 14 },
   body: { paddingHorizontal: 22, paddingBottom: 8, gap: 10 },
-  caption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase', marginTop: 10 },
+  caption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 10 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 40, borderRadius: 20, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8, justifyContent: 'center' },
   chipLabel: { fontFamily: FONT.medium, fontSize: 14 },

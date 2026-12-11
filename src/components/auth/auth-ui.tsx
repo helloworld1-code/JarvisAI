@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 24 },
   pip: { position: 'absolute' },
   card: { borderWidth: 1, borderRadius: 32, borderCurve: 'continuous' },
-  caption: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  caption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
   title: { fontFamily: FONT.medium, marginTop: 12 },
   subtitle: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 21, marginTop: 8 },
   content: { gap: 14, marginTop: 26 },

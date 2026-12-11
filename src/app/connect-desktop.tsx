@@ -220,6 +220,6 @@ export default function ConnectDesktopScreen() {
 
 const styles = StyleSheet.create({
   codeBox: { alignSelf: 'center', borderWidth: 1, borderRadius: 16, paddingHorizontal: 22, paddingVertical: 12 },
-  code: { fontFamily: FONT.mono, fontSize: 28, letterSpacing: 3 },
+  code: { fontFamily: FONT.semibold, fontSize: 28, letterSpacing: 2, fontVariant: ['tabular-nums'] },
   links: { alignItems: 'center' },
 });

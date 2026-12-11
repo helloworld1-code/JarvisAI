@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   card: { padding: 0 },
   cardInner: { padding: 26, gap: 12, minHeight: 230 },
-  status: { fontFamily: FONT.mono, fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
+  status: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
   caption: { fontFamily: FONT.medium, fontSize: 22, lineHeight: 29, letterSpacing: -0.4 },
   wave: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingTop: 12 },
   controls: { alignItems: 'center', paddingHorizontal: 24, gap: 16 },

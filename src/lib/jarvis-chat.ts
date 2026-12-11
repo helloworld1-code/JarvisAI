@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { apiJson, errorMessage, sessionHeaders } from '@/lib/api';
 import { API_URL } from '@/lib/api-url';
+import type { CodeWork } from '@/lib/code/task';
 import { applyRunEvent, mergeSources, readRunEvent } from '@/lib/research-run';
 
 /** A web page an answer cites, numbered as in its text ([1], [2]…). The server checked each citation against the page. */
@@ -31,6 +32,8 @@ export type ChatTurn = {
   sources?: CitedSource[];
   /** the research run behind the reply, if it was one */
   run?: ResearchRun;
+  /** what Jarvis Code did in your project folder for this reply: files it read, changes it made or asked about */
+  work?: CodeWork;
 };
 
 export type ChatAttachment =

@@ -41,9 +41,9 @@ Click to download, or see all versions on **[Releases](https://github.com/hellow
 
 | Platform | Download | First launch |
 |---|---|---|
-| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI-11.0.0.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
-| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI_11.0.0_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
-| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI_11.0.0_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
+| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI-11.0.1.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
+| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI_11.0.1_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI_11.0.1_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
 | iPhone and iPad | **[Open JarvisAI](https://jarvisai.expo.app)** | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
 | Terminal (macOS, Windows, Linux) | `npm install -g jarvisai-code` | Needs Node.js 18.17+. Run `jarvis login`, then `jarvis` in a project folder; Shift+Tab lets Jarvis Code work on its files. See [cli/README.md](cli/README.md). |
 
@@ -54,9 +54,9 @@ All of them use the same account, chats and projects.
 | Folder | What it is |
 |---|---|
 | `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
-| `public/` | Files the website serves as they are. `public/code/` holds the Jarvis Code page that edits a project folder: its scripts and styles, and `desktop.html` for the Mac and Windows app (the website sends its page from `src/app/code+api.ts`, with security headers). |
+| `public/` | Files the website serves as they are (icons, the web app manifest). |
 | `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
-| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (its page is in `public/code/`) that edits a project folder. |
+| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (its page is in `desktop/code-window/`) that edits a project folder. |
 | `cli/` | Jarvis in the terminal: the `jarvisai-code` package (`jarvis`), with Jarvis Code for the folder you're in. |
 | `docs/` | Design notes, including the backend plan and security checklist. |
 
@@ -67,7 +67,9 @@ a 5-hour usage cap and daily limits per account; delete account from Settings.
 **Jarvis Code** (the switch at the top of the screen) is Jarvis set up for programming, with its own chats. In the Mac
 and Windows apps, and on the website in Chrome or Edge on a computer, it can also open a project folder and edit the
 files for you: it reads and searches on its own, shows every change, and asks first, depending on the mode you pick
-(Manual, Accept edits, Auto or Plan). A side panel shows the folder, the mode and the files changed so far. The
+(Manual, Accept edits, Auto or Plan). On the website this all happens in the Code chat itself: a session panel beside
+it (a Session info sheet on narrow screens) shows the folder and its git branch, the folder's files, which you can
+open and edit yourself, and every change in the chat; Undo puts a reply's changes back while the page is open. The
 website can't run commands such as tests, so there Jarvis tells you what to run, and Auto isn't offered. It only works
 inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
 

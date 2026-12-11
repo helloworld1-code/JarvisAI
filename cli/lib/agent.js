@@ -1,7 +1,7 @@
 // Jarvis Code in the terminal: works on the folder you started Jarvis in, a step at a time. Each step goes to Jarvis's
 // server, which asks a free AI model what to do next (server/src/lib/code-agent.ts); this file carries out the step
 // here: reading, listing and searching straight away, and edits and commands as your mode allows. The same rules as
-// the desktop Jarvis Code window (public/code/app.js): only inside this folder, never secret files.
+// the desktop Jarvis Code window (desktop/code-window/app.js): only inside this folder, never secret files.
 import { spawn } from 'node:child_process';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';

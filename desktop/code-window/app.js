@@ -3,9 +3,8 @@
 // Reading, listing and searching happen straight away; every edit and every command waits for you to press Allow.
 // Everything shown on screen is built from text nodes, never from HTML, so nothing a model writes can become code.
 //
-// Two pages run this file. desktop.html is the Mac and Windows app's own window: bridge.js reaches the folder, runs
-// commands and calls the API through Tauri. src/app/code+api.ts sends the website's version for Chrome and Edge on a computer:
-// bridge-web.js reaches a folder the browser lets this page edit, uses the site's own sign-in, and can't run commands.
+// desktop.html, the Mac and Windows app's own window, runs this file: bridge.js reaches the folder, runs commands and
+// calls the API through Tauri. (On the website, Jarvis Code works on a folder right in the chat: src/lib/code/.)
 'use strict';
 
 (() => {

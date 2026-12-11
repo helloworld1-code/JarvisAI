@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import type { CodeItem, CodeWork } from '@/lib/code/task';
+import type { DiffLine } from '@/lib/code/folder';
 import type { ChatAttachment, ChatTurn, CitedSource, ResearchRun } from '@/lib/jarvis-chat';
 import { apiFetch, apiJson } from '@/lib/api';
 import { mergeSources } from '@/lib/research-run';
@@ -30,7 +32,7 @@ type RemoteConversation = {
   updatedAt: string;
   projectId: string | null;
   mode?: Workspace;
-  messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[]; sources?: unknown; run?: unknown }[];
+  messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[]; sources?: unknown; run?: unknown; work?: unknown }[];
 };
 
 const storageKey = (userId: string) => `jarvis.chatHistory.v1.${userId}`;
@@ -57,6 +59,7 @@ export function toStorableMessages(messages: ChatTurn[]): ChatTurn[] {
     // an answer keeps the pages it cites and its research checklist, so reopening it needs no new search
     ...(turn.sources?.length ? { sources: turn.sources } : {}),
     ...(turn.run ? { run: turn.run } : {}),
+    ...(turn.work ? { work: turn.work } : {}),
   }));
 }
 
@@ -86,11 +89,62 @@ function readRun(value: unknown): ResearchRun | undefined {
   };
 }
 
-/** What an answer keeps with it: its sources and research run, as the server accepts them */
-function extras(sources: unknown, run: unknown): { sources?: CitedSource[]; run?: ResearchRun } {
+const WORK_STATUSES = new Set(['working', 'done', 'stopped', 'failed']);
+const CHANGE_STATES = new Set(['asking', 'allowed', 'auto', 'declined', 'skipped', 'undone']);
+const ACTIVITY_TOOLS = new Set(['read', 'list', 'search', 'command']);
+const DIFF_KINDS = new Set(['same', 'added', 'removed']);
+
+/** A Jarvis Code task's work as saved, or undefined if it isn't one (the server checks the same limits) */
+function readWork(value: unknown): CodeWork | undefined {
+  const work = value as Partial<Record<keyof CodeWork, unknown>> | null;
+  if (!work || typeof work !== 'object' || typeof work.status !== 'string' || !WORK_STATUSES.has(work.status) || !Array.isArray(work.items)) return undefined;
+  const items = work.items.slice(0, 80).flatMap((value: unknown): CodeItem[] => {
+    const item = value as Record<string, unknown> | null;
+    if (!item || typeof item.id !== 'string') return [];
+    const id = clip(item.id, 40);
+    if (item.kind === 'reply') return [{ id, kind: 'reply', text: clip(item.text, 8_000) }];
+    if (item.kind === 'activity') {
+      const tool = typeof item.tool === 'string' && ACTIVITY_TOOLS.has(item.tool) ? (item.tool as 'read' | 'list' | 'search' | 'command') : undefined;
+      const target = clip(item.target, 300);
+      return [{ id, kind: 'activity', text: clip(item.text, 500), ...(tool ? { tool } : {}), ...(target ? { target } : {}) }];
+    }
+    if (item.kind === 'note') return [{ id, kind: 'note', text: clip(item.text, 1_000), tone: item.tone === 'muted' ? 'muted' : 'error' }];
+    if (item.kind !== 'change' || !Array.isArray(item.lines) || typeof item.state !== 'string' || !CHANGE_STATES.has(item.state)) return [];
+    return [
+      {
+        id,
+        kind: 'change',
+        path: clip(item.path, 500),
+        title: clip(item.title, 600),
+        lines: item.lines.slice(0, 610).flatMap((line: unknown) => {
+          const diff = line as { kind?: unknown; text?: unknown } | null;
+          return diff && typeof diff.kind === 'string' && DIFF_KINDS.has(diff.kind) ? [{ kind: diff.kind as DiffLine['kind'], text: clip(diff.text, 2_000) }] : [];
+        }),
+        added: typeof item.added === 'number' ? item.added : 0,
+        removed: typeof item.removed === 'number' ? item.removed : 0,
+        created: item.created === true,
+        // a change still waiting when the chat was saved (the page closed) never happened
+        state: item.state === 'asking' ? 'skipped' : (item.state as Extract<CodeItem, { kind: 'change' }>['state']),
+        ...(clip(item.note, 1_000) ? { note: clip(item.note, 1_000) } : {}),
+      },
+    ];
+  });
+  return {
+    folder: clip(work.folder, 120),
+    mode: work.mode === 'acceptEdits' || work.mode === 'plan' ? work.mode : 'manual',
+    // a task still working when the chat was saved stopped when the page closed
+    status: work.status === 'working' ? 'stopped' : (work.status as CodeWork['status']),
+    items,
+    ...(work.plan === true ? { plan: true } : {}),
+  };
+}
+
+/** What an answer keeps with it: its sources, research run and Jarvis Code work, as the server accepts them */
+function extras(sources: unknown, run: unknown, work?: unknown): { sources?: CitedSource[]; run?: ResearchRun; work?: CodeWork } {
   const cited = mergeSources([], sources);
   const research = readRun(run);
-  return { ...(cited.length ? { sources: cited } : {}), ...(research ? { run: research } : {}) };
+  const codeWork = readWork(work);
+  return { ...(cited.length ? { sources: cited } : {}), ...(research ? { run: research } : {}), ...(codeWork ? { work: codeWork } : {}) };
 }
 
 function fromSummary(summary: AttachmentSummary): ChatAttachment {
@@ -132,7 +186,7 @@ export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
       role: message.role,
       content: message.content,
       ...(message.attachments?.length ? { attachments: message.attachments.map(fromSummary) } : {}),
-      ...(message.role === 'assistant' ? extras(message.sources, message.run) : {}),
+      ...(message.role === 'assistant' ? extras(message.sources, message.run, message.work) : {}),
     })),
   }));
 }
@@ -153,7 +207,7 @@ export async function pushConversation(conversation: StoredConversation) {
         ...(turn.attachments?.length
           ? { attachments: turn.attachments.map(({ kind, name, mimeType }) => ({ kind, name, mimeType })) }
           : {}),
-        ...(turn.role === 'assistant' ? extras(turn.sources, turn.run) : {}),
+        ...(turn.role === 'assistant' ? extras(turn.sources, turn.run, turn.work) : {}),
       })),
     },
   });

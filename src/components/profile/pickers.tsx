@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   countryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingHorizontal: 12, borderRadius: 25 },
   flag: { fontSize: 22 },
   countryName: { flex: 1, fontFamily: FONT.regular, fontSize: 16 },
-  dial: { fontFamily: FONT.mono, fontSize: 14 },
+  dial: { fontFamily: FONT.medium, fontSize: 14, fontVariant: ['tabular-nums'] },
   empty: { fontFamily: FONT.regular, fontSize: 14, textAlign: 'center', marginTop: 30 },
   preview: { fontFamily: FONT.medium, fontSize: 26, letterSpacing: -0.6, textAlign: 'center', marginVertical: 20 },
   columns: { flex: 1, flexDirection: 'row', gap: 8, paddingHorizontal: 12 },

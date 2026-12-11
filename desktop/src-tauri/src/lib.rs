@@ -9,7 +9,7 @@ const CONNECT_PATH: &str = "/connect-desktop";
 const CODE_WINDOW_PATH: &str = "/desktop-code";
 
 /// Opens the Jarvis Code window, or brings it forward if it's already open. It shows the app's own bundled page
-/// (public/code/desktop.html), never the website, and it is the only window allowed to use the folder, file, command and web
+/// (desktop/code-window/desktop.html), never the website, and it is the only window allowed to use the folder, file, command and web
 /// request plugins (capabilities/code.json).
 fn open_code_window(app: &AppHandle) -> tauri::Result<()> {
   if let Some(window) = app.get_webview_window("code") {

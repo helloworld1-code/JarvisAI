@@ -149,6 +149,8 @@ model ChatMessage {
   sources        Json?
   /// a research run shown with an answer: its steps and progress updates
   run            Json?
+  /// what Jarvis Code did in a project folder for an answer: files it read, changes and whether you allowed them
+  work           Json?
   createdAt      DateTime         @default(now()) @map("created_at")
   conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)

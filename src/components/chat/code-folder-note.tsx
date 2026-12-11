@@ -1,50 +1,48 @@
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { canOpenCodeWindow, isDesktopApp, openCodeWindow } from '@/lib/desktop-signin';
-import { FONT, useHydrated, usePipColors } from '@/theme/pip';
-
-/** The website's Jarvis Code page (src/app/code+api.ts), which edits a folder you pick in the browser */
-const CODE_PAGE = '/code';
-
-/** True in a browser that can let a page edit a folder you pick: Chrome and Edge on a computer */
-function browserCanOpenFolder() {
-  return Platform.OS === 'web' && typeof window !== 'undefined' && typeof (window as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';
-}
-
-function openCodePage() {
-  window.open(CODE_PAGE, '_blank', 'noopener');
-}
+import { FONT, usePipColors } from '@/theme/pip';
 
 /**
- * Under Jarvis Code's greeting: where Jarvis can work on your project's files. In the Mac and Windows apps (10.1 and
- * later) it opens the Jarvis Code window; on the website in Chrome and Edge, the Jarvis Code page in a new tab. Both
- * edit a folder you pick. Everywhere else, Jarvis Code is a chat.
+ * Under Jarvis Code's greeting: where Jarvis can work on your project's files. On the website in Chrome and Edge the
+ * folder opens right here, in this chat; in the Mac and Windows apps (10.1 and later) the button opens the Jarvis Code
+ * window. Everywhere else, Jarvis Code is a chat.
  */
-export function CodeFolderNote() {
+export function CodeFolderNote({
+  folderName,
+  onPickFolder,
+}: {
+  /** the open folder's name, null when none is open, or undefined where this browser can't open one */
+  folderName?: string | null;
+  onPickFolder: () => void;
+}) {
   const c = usePipColors();
-  // the server-rendered page can't know the browser, so the browser check waits until the page is running
-  const hydrated = useHydrated();
   const inApp = canOpenCodeWindow();
-  const inBrowser = !inApp && hydrated && !isDesktopApp() && browserCanOpenFolder();
 
-  if (inApp || inBrowser) {
+  if (folderName) {
+    return (
+      <Text style={[styles.note, { color: c.muted }]}>
+        {`Working in ${folderName}. Describe what to change, and Jarvis reads and edits the files there.`}
+      </Text>
+    );
+  }
+
+  if (inApp || folderName === null) {
     return (
       <View style={styles.box}>
         <Pressable
           accessibilityRole="button"
           accessibilityHint={
-            inApp
-              ? 'Opens the Jarvis Code window, where you pick a folder for Jarvis to work in'
-              : 'Opens Jarvis Code in a new tab, where you pick a folder for Jarvis to work in'
+            inApp ? 'Opens the Jarvis Code window, where you pick a folder for Jarvis to work in' : 'Pick a folder for Jarvis to work in, here in this chat'
           }
-          onPress={inApp ? openCodeWindow : openCodePage}
+          onPress={inApp ? openCodeWindow : onPickFolder}
           style={({ pressed }) => [styles.button, { backgroundColor: c.button }, pressed && styles.pressed]}>
           <Text style={[styles.buttonText, { color: c.buttonText }]}>Open a project folder</Text>
         </Pressable>
         <Text style={[styles.note, { color: c.muted }]}>
           {inApp
             ? 'Jarvis edits the files there for you. You choose how much it asks first.'
-            : 'Opens in a new tab. Jarvis edits the files there for you, and you choose how much it asks first.'}
+            : 'Jarvis edits the files there for you, right here in the chat. Your browser asks you to allow it first, and you choose how much Jarvis asks.'}
         </Text>
       </View>
     );

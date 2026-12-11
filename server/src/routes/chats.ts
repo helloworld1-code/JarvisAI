@@ -48,12 +48,47 @@ const run = z.object({
   /** the last run event the app has applied, so it can pick the run up again without repeats */
   seq: z.number().int().min(0).max(10_000),
 });
+/** What Jarvis Code did in a project folder for an answer: files it looked at, and changes with their lines */
+const work = z.object({
+  folder: z.string().max(120),
+  mode: z.enum(['manual', 'acceptEdits', 'plan']),
+  status: z.enum(['working', 'done', 'stopped', 'failed']),
+  items: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.object({
+          id: z.string().max(40),
+          kind: z.literal('activity'),
+          text: z.string().max(500),
+          tool: z.enum(['read', 'list', 'search', 'command']).optional(),
+          target: z.string().max(300).optional(),
+        }),
+        z.object({ id: z.string().max(40), kind: z.literal('reply'), text: z.string().max(8_000) }),
+        z.object({ id: z.string().max(40), kind: z.literal('note'), text: z.string().max(1_000), tone: z.enum(['error', 'muted']) }),
+        z.object({
+          id: z.string().max(40),
+          kind: z.literal('change'),
+          path: z.string().max(500),
+          title: z.string().max(600),
+          lines: z.array(z.object({ kind: z.enum(['same', 'added', 'removed']), text: z.string().max(2_000) })).max(610),
+          added: z.number().int().min(0).max(1_000_000),
+          removed: z.number().int().min(0).max(1_000_000),
+          created: z.boolean(),
+          state: z.enum(['asking', 'allowed', 'auto', 'declined', 'skipped', 'undone']),
+          note: z.string().max(1_000).optional(),
+        }),
+      ]),
+    )
+    .max(80),
+  plan: z.boolean().optional(),
+});
 const message = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string().max(100_000),
   attachments: z.array(attachment).max(10).optional(),
   sources: z.array(source).max(20).optional(),
   run: run.optional(),
+  work: work.optional(),
 });
 const conversationBody = z.object({
   title: z.string().trim().min(1).max(200),
@@ -93,6 +128,7 @@ chats.get('/conversations', async (c) => {
         ...(Array.isArray(turn.attachments) && turn.attachments.length ? { attachments: turn.attachments } : {}),
         ...(Array.isArray(turn.sources) && turn.sources.length ? { sources: turn.sources } : {}),
         ...(turn.run && typeof turn.run === 'object' ? { run: turn.run } : {}),
+        ...(turn.work && typeof turn.work === 'object' ? { work: turn.work } : {}),
       })),
     })),
   );
@@ -124,7 +160,7 @@ chats.put('/conversations/:id', async (c) => {
   const before = existing
     ? await prisma.chatMessage.findMany({
         where: { conversationId: conversationId.data, userId: owner },
-        select: { position: true, role: true, content: true, sources: true, run: true },
+        select: { position: true, role: true, content: true, sources: true, run: true, work: true },
       })
     : [];
   const kept = new Map(before.map((turn) => [turn.position, turn]));
@@ -141,9 +177,10 @@ chats.put('/conversations/:id', async (c) => {
     prisma.chatMessage.deleteMany({ where: { conversationId: conversationId.data, userId: owner } }),
     prisma.chatMessage.createMany({
       data: body.messages.map((turn, position) => {
-        const previous = turn.sources === undefined || turn.run === undefined ? keptFor(position, turn.role, turn.content) : undefined;
+        const previous = turn.sources === undefined || turn.run === undefined || turn.work === undefined ? keptFor(position, turn.role, turn.content) : undefined;
         const sources = turn.sources ?? previous?.sources;
         const runRecord = turn.run ?? previous?.run;
+        const workRecord = turn.work ?? previous?.work;
         return {
           conversationId: conversationId.data,
           position,
@@ -153,6 +190,7 @@ chats.put('/conversations/:id', async (c) => {
           attachments: turn.attachments?.length ? turn.attachments : Prisma.DbNull,
           sources: Array.isArray(sources) && sources.length ? (sources as Prisma.InputJsonValue) : Prisma.DbNull,
           run: runRecord && typeof runRecord === 'object' ? (runRecord as Prisma.InputJsonValue) : Prisma.DbNull,
+          work: workRecord && typeof workRecord === 'object' ? (workRecord as Prisma.InputJsonValue) : Prisma.DbNull,
         };
       }),
     }),

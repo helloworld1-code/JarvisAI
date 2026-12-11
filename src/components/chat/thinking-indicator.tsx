@@ -121,5 +121,5 @@ const styles = StyleSheet.create({
   led: { width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: '#F3F2EF' },
   copy: { gap: 1, flexShrink: 1 },
   caption: { fontFamily: FONT.medium, fontSize: 14, letterSpacing: -0.1 },
-  timer: { fontFamily: FONT.mono, fontSize: 11 },
+  timer: { fontFamily: FONT.medium, fontSize: 11, fontVariant: ['tabular-nums'] },
 });

@@ -1,5 +1,5 @@
 // Serves the Jarvis Code test page to this computer only: http://localhost:8081/ is this folder's index.html, and
-// /code/<file> is the real window's file from public/code/. Nothing else in the repo is reachable through it.
+// /code/<file> is the real window's file from desktop/code-window/. Nothing else in the repo is reachable through it.
 // Run from the repo root: node desktop/code-ui-dev/serve.mjs  (PORT=8082 to use another port)
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const codeFolder = join(here, '..', '..', 'public', 'code');
+const codeFolder = join(here, '..', 'code-window');
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
 const port = Number(process.env.PORT) || 8081;
 
