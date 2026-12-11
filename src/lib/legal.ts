@@ -6,7 +6,7 @@
 
 export const LEGAL_OPERATOR = 'Dwen Lystee Rojas';
 export const LEGAL_CONTACT = 'dwenrojas1@gmail.com';
-export const LEGAL_UPDATED = 'November 28, 2026';
+export const LEGAL_UPDATED = 'December 11, 2026';
 export const MINIMUM_AGE = 13;
 
 export type LegalSection = { heading: string; paragraphs: string[]; points?: string[] };
@@ -22,7 +22,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       points: [
         'Account details: your email address and password, or the basic profile Google or GitHub shares if you sign in with one of them (your name, email and picture). Your password is stored on our server only in a scrambled form we cannot read.',
         'Profile details you choose to add: your name, birthdate, address, mobile number, profile picture and cover photo. All of these are optional.',
-        'Your chats: the messages you send, Jarvis’s replies, the names of files you attach, your projects and their instructions, and replies you save to your Library. Temporary chats are not saved.',
+        'Your chats: the messages you send, Jarvis’s replies and the web pages they cite, the names of files you attach, your projects and their instructions, and replies you save to your Library. Temporary chats are not saved.',
         'Attachments: images and the text of files you attach are sent with your message so Jarvis can answer. We keep only the file name in your chat history, not the image or file itself.',
         'Voice: when you dictate or use voice mode, your recording is sent to be turned into text. We do not keep the recording.',
         'Usage: how many tokens (pieces of text) your messages and replies use, to apply the usage limit that resets every 5 hours.',
@@ -45,7 +45,8 @@ export const PRIVACY_POLICY: LegalDocument = {
         'Google, if you choose to sign in with it, confirms who you are and shares your basic profile with us.',
         'GitHub, if you choose to sign in with it, confirms who you are and shares your public profile and confirmed email address with us. We don’t ask for access to your code or repositories.',
         'OpenRouter and the AI model providers it connects to receive your messages, attachments and any project instructions in order to write replies.',
-        'Groq receives your messages when you pick a Groq model, and your voice recordings for transcription.',
+        'Groq receives your messages when you pick a Groq model, when Auto answers with Groq’s model so it can search the web, and when you ask Jarvis to search the web; it also receives your voice recordings for transcription. When Jarvis searches, Groq’s search tool looks up words from your message and opens web pages.',
+        'Websites that an answer cites: to show each site’s icon, the app loads it from that site, which can see your IP address, as with any web page you open.',
       ],
     },
     {
@@ -65,6 +66,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       paragraphs: [
         'We keep your account and chats until you delete them. You can delete any chat in the app, and it is removed from your account on every device. To delete your whole account and everything in it, use Delete account in Settings; it happens right away. You can also email us, and we will do it within 30 days.',
         'Usage counts are kept only for the current 5-hour window.',
+        'When Jarvis researches a request in steps, the steps and what each one found are also kept on our server for up to a day, so the app can pick the research up again after a refresh. The answer itself is saved with your chat.',
       ],
     },
     {

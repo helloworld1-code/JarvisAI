@@ -1,14 +1,18 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+// the loading Pip's and the LED dots' animations (no React Native code in it, only numbers and CSS text)
+import { LOADER_CSS } from '@/components/loading/loader-css';
+
 // PALETTE.light.page and PALETTE.dark.page from src/theme/pip.ts, copied so this server-rendered shell stays free of
 // React Native imports; keep them in step when the palette changes
 const PAGE_LIGHT = '#E9E5DD';
 const PAGE_DARK = '#262522';
 
 // The web page around the app (web only), matching Expo's default page plus a few rules: the page behind the app is
-// the canvas colour (seen while loading and when overscrolling), and text fields draw their own focus look, so the
-// browser's blue focus box is turned off for them.
+// the canvas colour (seen while loading and when overscrolling), text fields draw their own focus look, so the
+// browser's blue focus box is turned off for them, and the loaders' animations (so the loading Pip in the page the
+// server sends moves before any script runs).
 const GLOBAL_CSS = `
 html, body { background-color: ${PAGE_LIGHT}; }
 @media (prefers-color-scheme: dark) {
@@ -24,7 +28,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   caret-color: currentColor;
   transition: background-color 600000s 0s, color 600000s 0s;
 }
-`;
+${LOADER_CSS}`;
 
 function origin(url: string | undefined) {
   try {
@@ -55,7 +59,8 @@ function contentSecurityPolicy() {
     `script-src 'self' 'wasm-unsafe-eval' ${EXPO_HYDRATE_SCRIPT_HASH} ${TURNSTILE}`,
     // React Native for Web writes its styles at runtime
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${media}`,
+    // https: the icons of web pages an answer cites, loaded from each site (see components/chat/source-icon.tsx)
+    `img-src 'self' data: blob: https: ${media}`,
     "font-src 'self' data:",
     // blob: lets the app read back a photo it just resized in the browser before uploading it; blob: links can only
     // be made by this page's own scripts, so this doesn't open a way to any other server

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 /**
  * Shown after "Create account" and before anything is created: what JarvisAI collects and where it goes, and two
@@ -133,7 +134,7 @@ export function AgreementSheet({
                 !canAgree && !busy && styles.waiting,
                 pressed && styles.pressed,
               ]}>
-              {busy ? <ActivityIndicator color={c.buttonText} /> : <Text style={[styles.buttonLabel, { color: c.buttonText }]}>Agree and continue</Text>}
+              {busy ? <LoadingDots color={c.buttonText} /> : <Text style={[styles.buttonLabel, { color: c.buttonText }]}>Agree and continue</Text>}
             </Pressable>
           </View>
         </View>

@@ -17,10 +17,43 @@ const attachment = z.object({
   name: z.string().max(255),
   mimeType: z.string().max(100),
 });
+const webAddress = z
+  .string()
+  .max(2_100)
+  .refine((value) => /^https?:\/\/[^\s]+$/i.test(value), 'sources must be web pages (http or https)');
+/** A web page an answer cites, numbered as in the answer's text */
+const source = z.object({
+  id: z.number().int().min(1).max(50),
+  title: z.string().max(300),
+  publisher: z.string().max(253),
+  domain: z.string().max(253),
+  url: webAddress,
+  faviconUrl: webAddress.nullable(),
+});
+/** A research run shown with an answer: its steps and the progress updates written as each step finished */
+const run = z.object({
+  id: z.uuid(),
+  status: z.enum(['running', 'done', 'failed', 'stopped']),
+  steps: z
+    .array(
+      z.object({
+        id: z.string().max(80),
+        title: z.string().max(200),
+        status: z.enum(['queued', 'active', 'done', 'failed', 'blocked', 'cancelled']),
+        reason: z.string().max(300).optional(),
+      }),
+    )
+    .max(10),
+  updates: z.array(z.object({ id: z.string().max(80), stepId: z.string().max(80), text: z.string().max(8_000) })).max(20),
+  /** the last run event the app has applied, so it can pick the run up again without repeats */
+  seq: z.number().int().min(0).max(10_000),
+});
 const message = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string().max(100_000),
   attachments: z.array(attachment).max(10).optional(),
+  sources: z.array(source).max(20).optional(),
+  run: run.optional(),
 });
 const conversationBody = z.object({
   title: z.string().trim().min(1).max(200),
@@ -54,11 +87,13 @@ chats.get('/conversations', async (c) => {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       projectId: row.projectId,
-      messages: row.messages.map((turn) =>
-        Array.isArray(turn.attachments) && turn.attachments.length
-          ? { role: turn.role, content: turn.content, attachments: turn.attachments }
-          : { role: turn.role, content: turn.content },
-      ),
+      messages: row.messages.map((turn) => ({
+        role: turn.role,
+        content: turn.content,
+        ...(Array.isArray(turn.attachments) && turn.attachments.length ? { attachments: turn.attachments } : {}),
+        ...(Array.isArray(turn.sources) && turn.sources.length ? { sources: turn.sources } : {}),
+        ...(turn.run && typeof turn.run === 'object' ? { run: turn.run } : {}),
+      })),
     })),
   );
 });
@@ -85,6 +120,18 @@ chats.put('/conversations/:id', async (c) => {
     projectId: body.projectId ?? null,
     mode: body.mode,
   };
+  // An older app saves messages without their sources or research run: an answer it didn't change keeps what it had
+  const before = existing
+    ? await prisma.chatMessage.findMany({
+        where: { conversationId: conversationId.data, userId: owner },
+        select: { position: true, role: true, content: true, sources: true, run: true },
+      })
+    : [];
+  const kept = new Map(before.map((turn) => [turn.position, turn]));
+  const keptFor = (position: number, role: string, content: string) => {
+    const turn = kept.get(position);
+    return turn && turn.role === role && turn.content === content ? turn : undefined;
+  };
   await prisma.$transaction([
     prisma.chatConversation.upsert({
       where: { id: conversationId.data },
@@ -93,14 +140,21 @@ chats.put('/conversations/:id', async (c) => {
     }),
     prisma.chatMessage.deleteMany({ where: { conversationId: conversationId.data, userId: owner } }),
     prisma.chatMessage.createMany({
-      data: body.messages.map((turn, position) => ({
-        conversationId: conversationId.data,
-        position,
-        userId: owner,
-        role: turn.role,
-        content: turn.content,
-        attachments: turn.attachments?.length ? turn.attachments : Prisma.DbNull,
-      })),
+      data: body.messages.map((turn, position) => {
+        const previous = turn.sources === undefined || turn.run === undefined ? keptFor(position, turn.role, turn.content) : undefined;
+        const sources = turn.sources ?? previous?.sources;
+        const runRecord = turn.run ?? previous?.run;
+        return {
+          conversationId: conversationId.data,
+          position,
+          userId: owner,
+          role: turn.role,
+          content: turn.content,
+          attachments: turn.attachments?.length ? turn.attachments : Prisma.DbNull,
+          sources: Array.isArray(sources) && sources.length ? (sources as Prisma.InputJsonValue) : Prisma.DbNull,
+          run: runRecord && typeof runRecord === 'object' ? (runRecord as Prisma.InputJsonValue) : Prisma.DbNull,
+        };
+      }),
     }),
   ]);
   return c.json({ saved: true });

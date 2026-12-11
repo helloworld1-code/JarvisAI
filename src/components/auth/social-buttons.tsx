@@ -1,9 +1,10 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { useCompact } from '@/components/auth/auth-ui';
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 export type SocialProvider = 'google' | 'github';
 
@@ -56,7 +57,7 @@ function SocialButton({ provider, onPress, busy, disabled }: { provider: SocialP
       ]}>
       <GlassBackdrop mode={glass} dark={dark} />
       {busy ? (
-        <ActivityIndicator color={c.ink} />
+        <LoadingDots color={c.ink} />
       ) : provider === 'github' ? (
         <GitHubLogo color={dark ? '#FFFFFF' : '#000000'} />
       ) : (

@@ -4,7 +4,6 @@ import { router } from 'expo-router';
 import Head from 'expo-router/head';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -31,6 +30,7 @@ import {
   type Profile,
 } from '@/lib/profile';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 type PhotoKind = 'avatar' | 'cover';
 
@@ -162,13 +162,13 @@ export default function ProfileScreen() {
           disabled={saving || loading}
           onPress={() => void save()}
           style={({ pressed }) => [styles.saveButton, { backgroundColor: c.button }, (pressed || saving) && styles.pressed]}>
-          {saving ? <ActivityIndicator size="small" color={c.buttonText} /> : <Text style={[styles.saveLabel, { color: c.buttonText }]}>Save</Text>}
+          {saving ? <LoadingDots color={c.buttonText} /> : <Text style={[styles.saveLabel, { color: c.buttonText }]}>Save</Text>}
         </Pressable>
       </View>
 
       {loading ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={c.ink} />
+          <LoadingDots color={c.ink} />
         </View>
       ) : (
         <KeyboardAvoidingView style={styles.screen} behavior="padding">
@@ -186,7 +186,7 @@ export default function ProfileScreen() {
                 style={({ pressed }) => [styles.cover, { backgroundColor: c.field, borderColor: c.rim }, pressed && styles.pressed]}>
                 {urls.cover ? <Image source={{ uri: urls.cover }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
                 {uploading === 'cover' ? (
-                  <ActivityIndicator color={urls.cover ? '#FFFFFF' : c.ink} />
+                  <LoadingDots color={urls.cover ? '#FFFFFF' : c.ink} />
                 ) : !urls.cover ? (
                   <Text style={[styles.coverHint, { color: c.muted }]}>Add a cover photo</Text>
                 ) : null}
@@ -208,7 +208,7 @@ export default function ProfileScreen() {
                   )}
                   {uploading === 'avatar' ? (
                     <View style={styles.avatarBusy}>
-                      <ActivityIndicator color="#FFFFFF" />
+                      <LoadingDots color="#FFFFFF" />
                     </View>
                   ) : null}
                 </Pressable>

@@ -80,13 +80,21 @@ const getHydratedSnapshot = () => true;
 const getServerHydratedSnapshot = () => false;
 
 /**
+ * Web: false in the page the server sends and while the app takes that page over, true from then on. Phones: always
+ * true. Until then the app can't know your Light / Dark choice, so anything that depends on it waits for this.
+ */
+export function useHydrated() {
+  return useSyncExternalStore(subscribeHydration, getHydratedSnapshot, getServerHydratedSnapshot);
+}
+
+/**
  * The colour scheme to draw with: your Light / Dark choice from Settings, or the device's when it is set to System.
  * (On the web there is no system-wide override, so the choice has to be applied here.)
  */
 export function useStableColorScheme() {
   const scheme = useColorScheme();
   const preference = useThemePreference();
-  const hydrated = useSyncExternalStore(subscribeHydration, getHydratedSnapshot, getServerHydratedSnapshot);
+  const hydrated = useHydrated();
   if (!hydrated) return 'light';
   return preference === 'system' ? scheme : preference;
 }

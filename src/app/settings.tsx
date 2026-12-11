@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
@@ -18,6 +18,7 @@ import { fetchProfile } from '@/lib/profile';
 import { TONES, accentName, useSpeakingVoice } from '@/lib/speaking-voice';
 import { authClient } from '@/lib/auth-client';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 const THEME_CHOICES: { id: ThemePreference; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -264,7 +265,7 @@ export default function SettingsScreen() {
               style={({ pressed }) => [styles.logout, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
               <GlassBackdrop mode={glass} dark={dark} />
               <Text style={[styles.logoutLabel, { color: c.error }]}>Log out</Text>
-              {signingOut ? <ActivityIndicator color={c.error} /> : null}
+              {signingOut ? <LoadingDots color={c.error} /> : null}
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -274,7 +275,7 @@ export default function SettingsScreen() {
               onPress={confirmDeleteAccount}
               // the same pill as Log out, tinted red so the permanent action stands apart
               style={({ pressed }) => [styles.logout, { backgroundColor: c.dangerFill, borderColor: c.errorRim }, pressed && styles.pressed]}>
-              {deleting ? <ActivityIndicator color={c.error} /> : null}
+              {deleting ? <LoadingDots color={c.error} /> : null}
               <Text style={[styles.logoutLabel, { color: c.error }]}>{deleting ? 'Deleting your account\u2026' : 'Delete account'}</Text>
             </Pressable>
           </View>

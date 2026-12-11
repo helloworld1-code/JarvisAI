@@ -1,13 +1,29 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 
 import { env } from '../env.js';
-import { AUTO_MODEL, askModel, chatRequest, estimateTokens, failureMessage, resolveModel, systemPrompt } from '../lib/ai.js';
+import {
+  AUTO_MODEL,
+  AUTO_SEARCH_MODEL,
+  askModel,
+  canSearch,
+  canUseSearchModel,
+  chatRequest,
+  estimateTokens,
+  failureMessage,
+  researchFor,
+  resolveModel,
+  systemPrompt,
+  type ChatRequest,
+  type Research,
+} from '../lib/ai.js';
 import { overBudget } from '../lib/budget.js';
+import { createCitationWriter, createSourceBook, droppedNote, type BrowserTool } from '../lib/citations.js';
 import { createConcurrencyLimit, createLimiter } from '../lib/limiter.js';
+import { looksMultiStep, planSteps, readRun, runResearch, RUN_MODEL, stopRun } from '../lib/research-run.js';
 import { userId, type SignedIn } from '../lib/session.js';
 import { addUsage, countExtraAiRequest, readUsage } from '../lib/usage.js';
-import { readJson } from '../lib/validate.js';
+import { id, readJson } from '../lib/validate.js';
 import { browsingNote, collectSources, createCitationFilter, sourcesFooter, stripCitations, type ExecutedTool } from '../lib/web-search.js';
 
 /** Chat replies, voice transcription and the usage meter (was the jarvis-chat and jarvis-transcribe functions) */
@@ -47,6 +63,84 @@ type Completion = {
   usage?: { total_tokens?: unknown };
 };
 
+const NO_SEARCH = 'Jarvis didn’t get to search the web for this. Please try again.';
+const UNBACKED = 'Jarvis couldn’t back up an answer with the pages it read. Please try again.';
+const NDJSON = { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' };
+
+/** The end of the chat before your message, so a follow-up's research knows what "it" is */
+function chatContext(request: ChatRequest) {
+  return request.messages
+    .slice(-3, -1)
+    .map((turn) => `${turn.role === 'user' ? 'User' : 'Jarvis'}: ${turn.content.replace(/\[\d+\]/g, '').slice(0, 600)}`)
+    .join('\n');
+}
+
+/**
+ * A request with several things to look up runs as a research plan the app shows as a checklist. Answers null when the
+ * planner finds it's really one question, so it gets a normal reply.
+ *   {"t":"run","v":{…event}}  plan and step events    {"t":"src","v":{…}} a source cited for the first time
+ *   {"t":"c","v":"…"} the final answer                {"t":"done",…}
+ */
+async function researchRun(c: Context<SignedIn>, owner: string, request: ChatRequest, text: string) {
+  if (!streams.tryStart(owner)) return c.json({ error: 'Wait for the current reply to finish first.' }, 429);
+  const context = chatContext(request);
+  let planned: Awaited<ReturnType<typeof planSteps>> = { steps: [], tokens: 0 };
+  try {
+    planned = await planSteps(text, context, c.req.raw.signal);
+  } catch {
+    // answered normally
+  }
+  if (planned.tokens) await addUsage(owner, planned.tokens);
+  if (planned.steps.length < 2) {
+    streams.finish(owner);
+    // the normal reply is a second model call for this message
+    await countExtraAiRequest(owner);
+    return null;
+  }
+  const encoder = new TextEncoder();
+  let open = true;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (event: Record<string, unknown>) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          open = false;
+        }
+      };
+      void runResearch({
+        owner,
+        request: text,
+        context,
+        instructions: request.instructions,
+        steps: planned.steps,
+        emit: (event) => send({ t: 'run', v: event }),
+        source: (source) => send({ t: 'src', v: source }),
+        answer: (piece) => send({ t: 'c', v: piece }),
+        extraRequest: () => countExtraAiRequest(owner),
+        tokens: (count) => addUsage(owner, count),
+      })
+        .catch(() => send({ t: 'error', message: 'The research run broke off. Please try again.' }))
+        .finally(() => {
+          streams.finish(owner);
+          send({ t: 'done', model: RUN_MODEL, fellBack: false });
+          open = false;
+          try {
+            controller.close();
+          } catch {
+            // the app already went away
+          }
+        });
+    },
+    cancel() {
+      // the app went away (a refresh, or it closed): the run carries on, and the app picks it up from /chat/runs/:id
+      open = false;
+    },
+  });
+  return new Response(body, { headers: NDJSON });
+}
+
 ai.get('/usage', async (c) => c.json(await readUsage(userId(c))));
 
 ai.post('/chat', async (c) => {
@@ -57,10 +151,25 @@ ai.post('/chat', async (c) => {
   const blocked = await overBudget(c, owner);
   if (blocked) return blocked;
 
+  // apps that show checked citations: [n] in the text and a Sources list; older apps get the Markdown list as before
+  const citing = request.citations === true;
+  const text = request.messages.at(-1)?.content ?? '';
+  if (citing && request.runs && request.stream && request.mode !== 'code' && canUseSearchModel(request) && looksMultiStep(text)) {
+    const run = await researchRun(c, owner, request, text);
+    if (run) return run;
+  }
+
   // "Auto" (no model chosen) answers with a model that can search the web when it can; see resolveModel
   const chosen = request.model ?? AUTO_MODEL;
-  const model = resolveModel(request.model, request);
-  const systemFor = (answering: string) => systemPrompt(request.instructions, answering, request.mode);
+  let model = resolveModel(request.model, request);
+  // whether this reply searches the web: see researchFor (older apps leave it to the model, as before)
+  let { research, asked } = citing ? researchFor(request) : { research: 'auto' as Research, asked: false };
+  if (research === 'required' && !canSearch(model)) {
+    // you asked for a search with a model that can't: this reply comes from the one that can, when the message allows it
+    if (asked && canUseSearchModel(request)) model = AUTO_SEARCH_MODEL;
+    else research = 'auto';
+  }
+  const systemFor = (answering: string) => systemPrompt(request.instructions, answering, request.mode, research, citing);
   const system = systemFor(model);
   // stop asking the provider as soon as the app goes away (e.g. the Stop button), so nothing more is spent
   const upstreamAbort = new AbortController();
@@ -69,8 +178,9 @@ ai.post('/chat', async (c) => {
   /** The chosen model first; if it's busy, retired or unavailable, the free router answers instead */
   const askWithFallback = async (stream: boolean) => {
     let usedModel = model;
-    let response = await askModel(model, request, system, stream, upstreamAbort.signal);
-    if (!response.ok && model !== AUTO_MODEL) {
+    let response = await askModel(model, request, system, stream, upstreamAbort.signal, research !== 'off');
+    // a reply that has to search can't fall back to a model that can't
+    if (!response.ok && model !== AUTO_MODEL && !(research === 'required' && canSearch(model))) {
       await logFailure(model, response);
       usedModel = AUTO_MODEL;
       await countExtraAiRequest(owner);
@@ -100,6 +210,21 @@ ai.post('/chat', async (c) => {
       if (typeof reply !== 'string' || !reply.trim()) return c.json({ error: 'The free model did not return a text response. Please try again.' }, 502);
       const reported = result?.usage?.total_tokens;
       await addUsage(owner, typeof reported === 'number' ? reported : estimateTokens(request, system, reply));
+      if (citing) {
+        // each citation checked against the page it names; sentences no page backs are left out
+        const book = createSourceBook();
+        for (const tool of (result?.choices?.[0]?.message?.executed_tools ?? []) as BrowserTool[]) book.add(tool);
+        if (research === 'required' && canSearch(usedModel) && !book.browsed) return c.json({ error: NO_SEARCH }, 502);
+        const writer = createCitationWriter(book, 'marks');
+        const checked = (writer.push(reply) + writer.flush()).trim();
+        if (!checked) return c.json({ error: UNBACKED }, 502);
+        return c.json({
+          reply: checked + droppedNote(writer.dropped),
+          sources: book.sources,
+          model: typeof result?.model === 'string' ? result.model : usedModel,
+          fellBack: fellBackFrom(usedModel),
+        });
+      }
       // web search: the reply without its citation marks, then the pages it used
       const sources = collectSources(result?.choices?.[0]?.message?.executed_tools ?? []);
       return c.json({
@@ -133,6 +258,9 @@ ai.post('/chat', async (c) => {
 
     // Server-sent events in, one JSON object per line out:
     //   {"t":"r","v":"…"} thinking   {"t":"c","v":"…"} answer   {"t":"done",…}   {"t":"error","message":"…"}
+    // and for apps that show citations:
+    //   {"t":"s","v":"search","q":"…"} / {"t":"s","v":"read","site":"…"} while it searches or reads a page
+    //   {"t":"src","v":{id,title,publisher,domain,url,faviconUrl}} a source the first time the answer cites it
     const out = new ReadableStream<Uint8Array>({
       async start(controller) {
         const send = (event: Record<string, unknown>) => {
@@ -149,16 +277,21 @@ ai.post('/chat', async (c) => {
         let reportedTokens = 0;
         let failed = false;
         let recorded = false;
-        // web search: what it browsed, and the reply with its citation marks taken out as it streams
+        // older apps: what it browsed, and the reply with its citation marks taken out as it streams
         const browsed: ExecutedTool[] = [];
         const citations = createCitationFilter();
+        // apps that show citations: each mark checked against its page, renumbered, and its source sent when first cited
+        const book = createSourceBook((source) => send({ t: 'src', v: source }));
+        const writer = createCitationWriter(book, 'marks');
+        let looked = false;
+        let skipped = false;
         const sendAnswer = (text: string) => {
           if (!text) return;
           content += text;
           send({ t: 'c', v: text });
         };
         try {
-          while (true) {
+          reading: while (true) {
             const { done, value } = await reader.read();
             if (done) break;
             buffer += value;
@@ -189,20 +322,51 @@ ai.post('/chat', async (c) => {
               if (typeof thinking === 'string' && thinking) send({ t: 'r', v: thinking });
               const tools = delta?.executed_tools;
               if (Array.isArray(tools)) {
-                for (const tool of tools as ExecutedTool[]) {
-                  browsed.push(tool);
+                for (const tool of tools as BrowserTool[]) {
+                  if (citing) {
+                    looked = true;
+                    // a step is reported once when it starts (no output yet) and again with what it found
+                    if (typeof tool.output === 'string' && tool.output) {
+                      book.add(tool);
+                      // the app shows "Searching the web…" only while a search or page read is actually running
+                      send({ t: 's', v: 'idle' });
+                    } else {
+                      const step = book.describe(tool);
+                      if (step?.kind === 'search') send({ t: 's', v: 'search', q: step.query });
+                      else if (step) send({ t: 's', v: 'read', site: step.site });
+                    }
+                    continue;
+                  }
+                  browsed.push(tool as ExecutedTool);
                   // shown in the thinking area while it searches
-                  const note = browsingNote(tool);
+                  const note = browsingNote(tool as ExecutedTool);
                   if (note) send({ t: 'r', v: note });
                 }
               }
-              if (typeof delta?.content === 'string' && delta.content) sendAnswer(citations.push(delta.content));
+              if (typeof delta?.content === 'string' && delta.content) {
+                if (citing && research === 'required' && canSearch(usedModel) && !looked && !content) {
+                  // it started answering without looking anything up: stop rather than answer from memory
+                  skipped = true;
+                  upstreamAbort.abort();
+                  break reading;
+                }
+                sendAnswer(citing ? writer.push(delta.content) : citations.push(delta.content));
+              }
             }
           }
-          sendAnswer(citations.flush());
-          if (!failed && content.trim()) sendAnswer(sourcesFooter(collectSources(browsed)));
+          if (skipped) {
+            failed = true;
+            console.warn(`[ai] ${usedModel} answered without searching`);
+            send({ t: 'error', message: NO_SEARCH });
+          } else if (citing) {
+            sendAnswer(writer.flush());
+            if (!failed && content.trim()) sendAnswer(droppedNote(writer.dropped));
+          } else {
+            sendAnswer(citations.flush());
+            if (!failed && content.trim()) sendAnswer(sourcesFooter(collectSources(browsed)));
+          }
           if (!failed) {
-            if (!content.trim()) send({ t: 'error', message: 'The free model did not return a text response. Please try again.' });
+            if (!content.trim()) send({ t: 'error', message: citing && writer.dropped ? UNBACKED : 'The free model did not return a text response. Please try again.' });
             else {
               await addUsage(owner, reportedTokens || estimateTokens(request, system, content));
               recorded = true;
@@ -228,13 +392,26 @@ ai.post('/chat', async (c) => {
         upstreamAbort.abort();
       },
     });
-    return new Response(out, {
-      headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' },
-    });
+    return new Response(out, { headers: NDJSON });
   } catch {
     release();
     return c.json({ error: 'Jarvis could not reach the AI service. Please try again.' }, 502);
   }
+});
+
+/** A research run's events after the ones the app has: how the app picks a run up again after a refresh */
+ai.get('/chat/runs/:id', async (c) => {
+  const runId = id.safeParse(c.req.param('id'));
+  if (!runId.success) return c.json({ error: 'Not found.' }, 404);
+  const after = Math.max(0, Number.parseInt(c.req.query('after') ?? '0', 10) || 0);
+  const run = await readRun(runId.data, userId(c), after);
+  return run ? c.json(run) : c.json({ error: 'Not found.' }, 404);
+});
+
+/** Stop pressed during a research run (closing the app doesn't stop it; this does) */
+ai.post('/chat/runs/:id/stop', async (c) => {
+  const runId = id.safeParse(c.req.param('id'));
+  return c.json({ stopping: runId.success ? stopRun(runId.data, userId(c)) : false });
 });
 
 ai.post('/transcribe', async (c) => {

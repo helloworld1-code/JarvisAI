@@ -8,7 +8,7 @@
 
 <p>
 <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-2EA043?style=for-the-badge"></a>
-<a href="https://github.com/helloworld1-code/JarvisAI/releases"><img alt="Beta release" src="https://img.shields.io/github/v/release/helloworld1-code/JarvisAI?include_prereleases&style=for-the-badge&label=beta&color=8957E5"></a>
+<a href="https://github.com/helloworld1-code/JarvisAI/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/helloworld1-code/JarvisAI?style=for-the-badge&label=release&color=8957E5"></a>
 <a href="https://jarvisai.expo.app"><img alt="web live" src="https://img.shields.io/badge/web-live-0A84FF?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
 </p>
 <p>
@@ -35,15 +35,15 @@ with voice mode. Jarvis the robot reads along as you type (and never peeks at yo
 
 ## Download
 
-> **JarvisAI is in beta.** Things may change or break; please report problems in [Issues](https://github.com/helloworld1-code/JarvisAI/issues/new/choose).
+> Found a problem? Please report it in [Issues](https://github.com/helloworld1-code/JarvisAI/issues/new/choose).
 
 Click to download, or see all versions on **[Releases](https://github.com/helloworld1-code/JarvisAI/releases)**:
 
 | Platform | Download | First launch |
 |---|---|---|
-| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v10.1.0/JarvisAI-10.1.0.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
-| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v10.1.0/JarvisAI_10.1.0_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
-| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v10.1.0/JarvisAI_10.1.0_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
+| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI-11.0.0.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
+| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI_11.0.0_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.0/JarvisAI_11.0.0_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
 | iPhone and iPad | **[Open JarvisAI](https://jarvisai.expo.app)** | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
 | Terminal (macOS, Windows, Linux) | `npm install -g jarvisai-code` | Needs Node.js 18.17+. Run `jarvis login`, then `jarvis` in a project folder; Shift+Tab lets Jarvis Code work on its files. See [cli/README.md](cli/README.md). |
 
@@ -54,8 +54,9 @@ All of them use the same account, chats and projects.
 | Folder | What it is |
 |---|---|
 | `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
+| `public/` | Files the website serves as they are. `public/code/` is the Jarvis Code page that edits a project folder: `index.html` on the website, `desktop.html` in the Mac and Windows app. |
 | `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
-| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (`desktop/code-ui/`) that edits a project folder. |
+| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (its page is in `public/code/`) that edits a project folder. |
 | `cli/` | Jarvis in the terminal: the `jarvisai-code` package (`jarvis`), with Jarvis Code for the folder you're in. |
 | `docs/` | Design notes, including the backend plan and security checklist. |
 
@@ -64,9 +65,11 @@ with web search for current facts; voice input and hands-free voice mode; projec
 a 5-hour usage cap and daily limits per account; delete account from Settings.
 
 **Jarvis Code** (the switch at the top of the screen) is Jarvis set up for programming, with its own chats. In the Mac
-and Windows apps it can also open a project folder and edit the files for you: it reads and searches on its own,
-shows every change, and asks first, depending on the mode you pick (Manual, Accept edits, Auto or Plan). It only
-works inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
+and Windows apps, and on the website in Chrome or Edge on a computer, it can also open a project folder and edit the
+files for you: it reads and searches on its own, shows every change, and asks first, depending on the mode you pick
+(Manual, Accept edits, Auto or Plan). A side panel shows the folder, the mode and the files changed so far. The
+website can't run commands such as tests, so there Jarvis tells you what to run, and Auto isn't offered. It only works
+inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
 
 ## Run it yourself
 
@@ -79,7 +82,7 @@ You need Node.js and Docker Desktop.
 
 Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack running `npm run check:auth`,
 `npm run check:data`, `npm run check:code` and `npm run check:ai`. The Jarvis Code window can be tried in a browser
-with a pretend folder: see `desktop/code-ui-dev/index.html`.
+with a pretend folder: run `node desktop/code-ui-dev/serve.mjs` and open http://localhost:8081/.
 
 ## Building the downloads
 

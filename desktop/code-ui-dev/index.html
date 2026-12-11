@@ -1,20 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-entry="desktop">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Jarvis Code (test page)</title>
-    <link rel="stylesheet" href="../code-ui/style.css" />
+    <link rel="stylesheet" href="/code/style.css" />
   </head>
   <body>
     <!--
-      For testing the Jarvis Code window without building the desktop app. It loads the real window (../code-ui) with
-      a pretend bridge: a small project folder kept in memory instead of your disk, commands that only pretend to run,
-      and requests to a local Jarvis API. Not part of the app.
+      For testing the Jarvis Code window without building the desktop app. It runs the real window (public/code/app.js
+      and style.css) with a pretend bridge: a small project folder kept in memory instead of your disk, commands that
+      only pretend to run, and requests to a local Jarvis API. Not part of the app or the website.
 
-      Serve the desktop/ folder (for example: python3 -m http.server 8081 --directory desktop) and open
-      http://localhost:8081/code-ui-dev/?api=http://localhost:4000 with that API running. Signing in approves the
-      window with the session cookie this browser holds for localhost.
+      From the repo root, run node desktop/code-ui-dev/serve.mjs and open http://localhost:8081/?api=http://localhost:4000
+      with that API running. Signing in approves the window with the session cookie this browser holds for localhost.
     -->
     <script>
       'use strict';
@@ -131,17 +130,10 @@
           },
         };
 
-        // the real window's markup, then the real app.js
-        fetch('../code-ui/index.html')
-          .then((response) => response.text())
-          .then((html) => {
-            const page = new DOMParser().parseFromString(html, 'text/html');
-            page.querySelectorAll('script').forEach((script) => script.remove());
-            document.body.append(...page.body.childNodes);
-            const app = document.createElement('script');
-            app.src = '../code-ui/app.js';
-            document.body.append(app);
-          });
+        // then the real window, which builds its own page
+        const app = document.createElement('script');
+        app.src = '/code/app.js';
+        document.body.append(app);
       })();
     </script>
   </body>

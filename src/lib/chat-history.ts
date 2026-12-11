@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { ChatAttachment, ChatTurn } from '@/lib/jarvis-chat';
+import type { ChatAttachment, ChatTurn, CitedSource, ResearchRun } from '@/lib/jarvis-chat';
 import { apiFetch, apiJson } from '@/lib/api';
+import { mergeSources } from '@/lib/research-run';
 
 /** "chat" for Jarvis, "code" for Jarvis Code */
 export type Workspace = 'chat' | 'code';
@@ -29,7 +30,7 @@ type RemoteConversation = {
   updatedAt: string;
   projectId: string | null;
   mode?: Workspace;
-  messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[] }[];
+  messages: { role: ChatTurn['role']; content: string; attachments?: AttachmentSummary[]; sources?: unknown; run?: unknown }[];
 };
 
 const storageKey = (userId: string) => `jarvis.chatHistory.v1.${userId}`;
@@ -49,11 +50,47 @@ function toStorableAttachment(attachment: ChatAttachment): ChatAttachment {
 }
 
 export function toStorableMessages(messages: ChatTurn[]): ChatTurn[] {
-  return messages.map((turn) =>
-    turn.attachments?.length
-      ? { role: turn.role, content: turn.content, attachments: turn.attachments.map(toStorableAttachment) }
-      : { role: turn.role, content: turn.content },
-  );
+  return messages.map((turn) => ({
+    role: turn.role,
+    content: turn.content,
+    ...(turn.attachments?.length ? { attachments: turn.attachments.map(toStorableAttachment) } : {}),
+    // an answer keeps the pages it cites and its research checklist, so reopening it needs no new search
+    ...(turn.sources?.length ? { sources: turn.sources } : {}),
+    ...(turn.run ? { run: turn.run } : {}),
+  }));
+}
+
+const RUN_STATUSES = new Set(['running', 'done', 'failed', 'stopped']);
+const STEP_STATUSES = new Set(['queued', 'active', 'done', 'failed', 'blocked', 'cancelled']);
+const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '');
+
+/** A research run as saved, or undefined if it isn't one (the server checks the same limits) */
+function readRun(value: unknown): ResearchRun | undefined {
+  const run = value as Partial<Record<keyof ResearchRun, unknown>> | null;
+  if (!run || typeof run !== 'object' || typeof run.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(run.id)) return undefined;
+  if (typeof run.status !== 'string' || !RUN_STATUSES.has(run.status) || !Array.isArray(run.steps) || !Array.isArray(run.updates)) return undefined;
+  return {
+    id: run.id,
+    status: run.status as ResearchRun['status'],
+    steps: run.steps.slice(0, 10).flatMap((value: unknown) => {
+      const step = value as { id?: unknown; title?: unknown; status?: unknown; reason?: unknown } | null;
+      if (!step || typeof step.status !== 'string' || !STEP_STATUSES.has(step.status)) return [];
+      const reason = clip(step.reason, 300);
+      return [{ id: clip(step.id, 80), title: clip(step.title, 200), status: step.status as ResearchRun['steps'][number]['status'], ...(reason ? { reason } : {}) }];
+    }),
+    updates: run.updates.slice(0, 20).flatMap((value: unknown) => {
+      const update = value as { id?: unknown; stepId?: unknown; text?: unknown } | null;
+      return update && typeof update.text === 'string' ? [{ id: clip(update.id, 80), stepId: clip(update.stepId, 80), text: clip(update.text, 8_000) }] : [];
+    }),
+    seq: typeof run.seq === 'number' && Number.isInteger(run.seq) ? Math.min(Math.max(run.seq, 0), 10_000) : 0,
+  };
+}
+
+/** What an answer keeps with it: its sources and research run, as the server accepts them */
+function extras(sources: unknown, run: unknown): { sources?: CitedSource[]; run?: ResearchRun } {
+  const cited = mergeSources([], sources);
+  const research = readRun(run);
+  return { ...(cited.length ? { sources: cited } : {}), ...(research ? { run: research } : {}) };
 }
 
 function fromSummary(summary: AttachmentSummary): ChatAttachment {
@@ -91,11 +128,12 @@ export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
     projectId: row.projectId ?? null,
     mode: row.mode === 'code' ? 'code' : 'chat',
     synced: true,
-    messages: row.messages.map((message) =>
-      message.attachments?.length
-        ? { role: message.role, content: message.content, attachments: message.attachments.map(fromSummary) }
-        : { role: message.role, content: message.content },
-    ),
+    messages: row.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+      ...(message.attachments?.length ? { attachments: message.attachments.map(fromSummary) } : {}),
+      ...(message.role === 'assistant' ? extras(message.sources, message.run) : {}),
+    })),
   }));
 }
 
@@ -115,6 +153,7 @@ export async function pushConversation(conversation: StoredConversation) {
         ...(turn.attachments?.length
           ? { attachments: turn.attachments.map(({ kind, name, mimeType }) => ({ kind, name, mimeType })) }
           : {}),
+        ...(turn.role === 'assistant' ? extras(turn.sources, turn.run) : {}),
       })),
     },
   });

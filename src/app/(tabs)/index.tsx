@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Animated,
   DevSettings,
   FlatList,
@@ -39,6 +38,9 @@ import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
 import { ComposerOptions } from '@/components/chat/composer-options';
 import { ThinkingIndicator } from '@/components/chat/thinking-indicator';
+import { PlanCard, researchReplyText } from '@/components/chat/plan-card';
+import { SourcesButton } from '@/components/chat/sources-button';
+import { SourcesSheet } from '@/components/chat/sources-sheet';
 import { AUTO_MODEL_ID, getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
 import { ReplyActionButton } from '@/components/chat/reply-action-button';
 import { ReplyIcon } from '@/components/chat/reply-icons';
@@ -68,10 +70,20 @@ import {
   normalizeMicLevel,
   useVoiceRecorder,
 } from '@/hooks/use-voice-recorder';
-import { ReplyStoppedError, streamJarvisReply, type ChatAttachment, type ChatTurn, type ReplyProgress } from '@/lib/jarvis-chat';
+import {
+  ReplyStoppedError,
+  RunDetachedError,
+  streamJarvisReply,
+  type ChatAttachment,
+  type ChatTurn,
+  type CitedSource,
+  type ReplyProgress,
+} from '@/lib/jarvis-chat';
+import { catchUpRun, stopResearchRun } from '@/lib/research-run';
 import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 /** React Native Web reports hover to Pressable styles; React Native's types leave it out */
 // true only on the web with a mouse or trackpad (CSS "hover: hover"); touch screens such as iPad can't hover
@@ -205,10 +217,13 @@ const androidSymbolNames = {
 const HISTORY_TURN_LIMIT = 8000;
 const HISTORY_TOTAL_LIMIT = 30000;
 function historyForRequest(turns: ChatTurn[]): ChatTurn[] {
-  const recent = turns.slice(-14).map((turn, index, all) => {
+  // a reply whose research is still running has no text yet, so it isn't part of the conversation
+  const said = turns.filter((turn) => turn.role === 'user' || turn.content.trim());
+  const recent = said.slice(-14).map((turn, index, all) => {
     if (index === all.length - 1) return turn;
     const content = turn.content.length > HISTORY_TURN_LIMIT ? `${turn.content.slice(0, HISTORY_TURN_LIMIT)}…` : turn.content;
-    return { role: turn.role, content };
+    // a reply that cited the web says so, so a question that follows it is looked up too
+    return { role: turn.role, content, ...(turn.sources?.length ? { sources: turn.sources } : {}) };
   });
   const size = (turn: ChatTurn) =>
     turn.content.length + (turn.attachments ?? []).reduce((sum, item) => sum + ('text' in item && typeof item.text === 'string' ? item.text.length : 0), 0);
@@ -270,6 +285,10 @@ export default function HomeScreen() {
   // a reply being written: the model's thinking, then its answer (see streamJarvisReply)
   const [liveReply, setLiveReply] = useState<ReplyProgress | null>(null);
   const [liveModelLabel, setLiveModelLabel] = useState('a free model');
+  // the pages an answer cites, while their list is open
+  const [sourcesShown, setSourcesShown] = useState<CitedSource[] | null>(null);
+  // the last reply that failed, so its message can offer Retry
+  const [replyError, setReplyError] = useState<string | null>(null);
   // cancels the reply being written (the send button turns into Stop)
   const replyAbortRef = useRef<AbortController | null>(null);
   const replyEndedAt = useRef(0);
@@ -519,10 +538,21 @@ export default function HomeScreen() {
     setTemporaryConversations((current) => [conversation, ...current].slice(0, 8));
   };
 
-  // switching between Jarvis Chat and Jarvis Code starts a new chat in the other workspace
+  // The chat you were last in on each side, while the app stays open (not saved anywhere: closing the app or page
+  // forgets it, and you start in a new chat)
+  const lastChatIn = useRef<Record<Workspace, string | null>>({ chat: null, code: null });
+
+  // switching between Jarvis Chat and Jarvis Code goes back to the chat you were last in over there, or a new one
   const changeWorkspace = (next: Workspace) => {
-    startNewChat();
-    setWorkspace(next);
+    if (next === workspace) return;
+    if (!incognitoMode) lastChatIn.current[workspace] = activeConversationId;
+    const backTo = incognitoMode ? null : lastChatIn.current[next];
+    const conversation = backTo ? chatHistory.conversations.find((item) => item.id === backTo) : undefined;
+    if (conversation && (conversation.mode ?? 'chat') === next) openChatById(conversation.id);
+    else {
+      startNewChat();
+      setWorkspace(next);
+    }
     setChatQuery('');
     setShowAllChats(false);
   };
@@ -954,21 +984,23 @@ export default function HomeScreen() {
 
   // `spokenText` comes from voice mode: it sends that text instead of the
   // composer's draft and attachments, and leaves the draft untouched.
-  const sendMessage = async (spokenText?: string): Promise<VoiceTurnResult> => {
+  // `retry` asks again for the reply to your last message, after it failed
+  const sendMessage = async (spokenText?: string, retry = false): Promise<VoiceTurnResult> => {
     const fromVoice = spokenText !== undefined;
-    const content = (fromVoice ? spokenText : message).trim();
-    const attachments = fromVoice ? [] : pendingAttachments;
+    const mode = incognitoMode;
+    const currentMessages = mode ? incognitoMessages : normalMessages;
+    const unanswered = retry && currentMessages.at(-1)?.role === 'user' ? currentMessages.at(-1) : undefined;
+    if (retry && !unanswered) return { ok: false, error: 'There is no message to try again.' };
+    const content = unanswered ? unanswered.content : (fromVoice ? spokenText : message).trim();
+    const attachments = unanswered ? (unanswered.attachments ?? []) : fromVoice ? [] : pendingAttachments;
     if (!isOnline) return { ok: false, error: 'You are offline. Reconnect to talk to Jarvis.' };
     if ((!content && attachments.length === 0) || isSending) {
       return { ok: false, error: 'Jarvis is still answering. Try again in a moment.' };
     }
 
-    const mode = incognitoMode;
-    const currentMessages = mode ? incognitoMessages : normalMessages;
-    const nextMessages: ChatTurn[] = [
-      ...currentMessages,
-      { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) },
-    ];
+    const nextMessages: ChatTurn[] = unanswered
+      ? currentMessages
+      : [...currentMessages, { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) }];
     const messagesForRequest = historyForRequest(nextMessages);
     const requestId = ++requestGeneration.current;
     let startedAt = Date.now();
@@ -979,12 +1011,13 @@ export default function HomeScreen() {
       if (!activeConversationId) setActiveConversationId(conversationId);
       saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId, workspace);
     }
-    if (!fromVoice) {
+    if (!fromVoice && !unanswered) {
       setMessage('');
       setPendingAttachments([]);
     }
     setAttachmentMenuOpen(false);
     setChatError(null);
+    setReplyError(null);
     setModelNotice(null);
     setLiveReply(null);
     setIsSending(true);
@@ -1002,12 +1035,15 @@ export default function HomeScreen() {
       setLiveModelLabel(chosenModel === AUTO_MODEL_ID ? 'a free model' : modelName(chosenModel));
       startedAt = Date.now();
       let answeredAt = 0;
+      let runSaved = false;
       const controller = new AbortController();
       replyAbortRef.current = controller;
       const answer = await streamJarvisReply(messagesForRequest, {
         signal: controller.signal,
         model: chosenModel,
         mode: workspace,
+        // research runs are saved on the server so a refresh can pick them up again: not in temporary chats
+        runs: !mode,
         instructions: [
           mode ? undefined : activeProject?.instructions,
           fromVoice && replyLanguage() ? `Reply only in ${replyLanguage()}, whatever language the user speaks.` : undefined,
@@ -1017,6 +1053,12 @@ export default function HomeScreen() {
       }, (progress) => {
         if (progress.answer && !answeredAt) answeredAt = Date.now();
         if (requestGeneration.current === requestId) setLiveReply(progress);
+        // a research run started: keep it with the chat, so after a refresh the app can follow it to the end
+        if (progress.run && !runSaved && conversationId) {
+          runSaved = true;
+          const withRun: ChatTurn[] = [...nextMessages, { role: 'assistant', content: '', run: progress.run, sources: progress.sources }];
+          saveConversation(conversationId, conversationTitle(withRun), withRun);
+        }
       });
       const reply = answer.reply;
       // how long the model thought before it started answering
@@ -1030,7 +1072,13 @@ export default function HomeScreen() {
       );
       const withReply: ChatTurn[] = [
         ...nextMessages,
-        { role: 'assistant', content: reply, ...(answer.thinking ? { thinking: answer.thinking, thoughtMs } : {}) },
+        {
+          role: 'assistant',
+          content: reply,
+          ...(answer.thinking ? { thinking: answer.thinking, thoughtMs } : {}),
+          ...(answer.sources.length ? { sources: answer.sources } : {}),
+          ...(answer.run ? { run: answer.run } : {}),
+        },
       ];
       // Keep the reply in history even if you switched chats while it was loading.
       if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
@@ -1041,15 +1089,33 @@ export default function HomeScreen() {
       else setNormalMessages(withReply);
       return { ok: true, reply };
     } catch (error) {
+      if (error instanceof RunDetachedError) {
+        // the connection dropped, but the research carries on on the server: the reply follows it from here
+        pip.setStatus('idle');
+        const withRun: ChatTurn[] = [...nextMessages, { role: 'assistant', content: '', run: error.run, sources: error.sources }];
+        if (conversationId) saveConversation(conversationId, conversationTitle(withRun), withRun);
+        if (requestGeneration.current === requestId) {
+          if (mode) setIncognitoMessages(withRun);
+          else setNormalMessages(withRun);
+        }
+        return { ok: false, error: 'The connection dropped while Jarvis was researching.' };
+      }
       if (error instanceof ReplyStoppedError) {
         // you stopped it: keep what was already written (and thought), like any other reply
         pip.setStatus('idle');
-        const { answer: partialAnswer, thinking: partialThinking } = error.partial;
+        const { answer: partialAnswer, thinking: partialThinking, sources: partialSources } = error.partial;
         if (requestGeneration.current === requestId) {
           if (partialAnswer) {
+            // only the pages the part that was written cites
+            const cited = partialSources.filter((source) => partialAnswer.includes(`[${source.id}]`));
             const withPartial: ChatTurn[] = [
               ...nextMessages,
-              { role: 'assistant', content: partialAnswer, ...(partialThinking ? { thinking: partialThinking, thoughtMs: Date.now() - startedAt } : {}) },
+              {
+                role: 'assistant',
+                content: partialAnswer,
+                ...(partialThinking ? { thinking: partialThinking, thoughtMs: Date.now() - startedAt } : {}),
+                ...(cited.length ? { sources: cited } : {}),
+              },
             ];
             if (conversationId) saveConversation(conversationId, conversationTitle(withPartial), withPartial);
             if (mode) setIncognitoMessages(withPartial);
@@ -1062,7 +1128,10 @@ export default function HomeScreen() {
       const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
       pip.setStatus('idle');
       pip.error();
-      if (requestGeneration.current === requestId) setChatError(failure);
+      if (requestGeneration.current === requestId) {
+        setChatError(failure);
+        setReplyError(failure);
+      }
       return { ok: false, error: failure };
     } finally {
       if (requestGeneration.current === requestId) setIsSending(false);
@@ -1071,7 +1140,54 @@ export default function HomeScreen() {
     }
   };
 
-  const stopReply = () => replyAbortRef.current?.abort();
+  const stopReply = () => {
+    const run = liveReply?.run;
+    if (run?.status === 'running') {
+      // research runs on the server, which stops it; the reply then ends with what it found so far
+      void stopResearchRun(run.id).catch(() => replyAbortRef.current?.abort());
+      return;
+    }
+    replyAbortRef.current?.abort();
+  };
+
+  // A reply whose research was still running when the page closed or the connection dropped follows the run to its
+  // end: its new steps, updates and finally its answer come from the server every few seconds and are saved with the chat.
+  const latestMessages = useRef(normalMessages);
+  useEffect(() => {
+    latestMessages.current = normalMessages;
+  }, [normalMessages]);
+  const followedRun = !incognitoMode && !isSending ? normalMessages.findLast((turn) => turn.run?.status === 'running')?.run?.id ?? null : null;
+  useEffect(() => {
+    if (!followedRun || !activeConversationId) return;
+    const conversationId = activeConversationId;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = async () => {
+      const current = latestMessages.current;
+      const index = current.findLastIndex((turn) => turn.run?.id === followedRun);
+      const turn = current[index];
+      if (!turn) return;
+      let next = turn;
+      try {
+        next = await catchUpRun(turn);
+      } catch {
+        // offline for now: try again in a moment
+      }
+      if (cancelled) return;
+      if (next !== turn) {
+        const updated = current.map((item, itemIndex) => (itemIndex === index ? next : item));
+        latestMessages.current = updated;
+        setNormalMessages(updated);
+        saveConversation(conversationId, conversationTitle(updated), updated);
+      }
+      if (next.run?.status === 'running') timer = setTimeout(() => void follow(), 2500);
+    };
+    void follow();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeConversationId, followedRun, saveConversation]);
 
   const finishVoiceInput = useCallback(async () => {
     setIsTranscribing(true);
@@ -1494,7 +1610,7 @@ export default function HomeScreen() {
                       }
                     }}
                     style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
-                    {isPreparingAttachment ? <ActivityIndicator size="small" color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
+                    {isPreparingAttachment ? <LoadingDots color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
                   </Pressable>
                   {voiceInput.isRecording ? (
                     <View style={styles.recordingWave} accessibilityLabel="Listening">
@@ -1566,7 +1682,7 @@ export default function HomeScreen() {
                       pressed && styles.pressed,
                     ]}>
                     {isTranscribing
-                      ? <ActivityIndicator size="small" color={colors.accent} />
+                      ? <LoadingDots color={colors.accent} />
                       : voiceInput.isRecording
                         ? icon('stop.fill', '■', colors.error, 18)
                         : icon('mic', '⌁', colors.secondaryText, 20)}
@@ -1782,16 +1898,33 @@ export default function HomeScreen() {
             ListFooterComponent={
               <>
                 <View onLayout={(event) => pinnedIndex !== null && measurePinned('live', event.nativeEvent.layout.height)}>
+                {isSending && liveReply?.run ? (
+                  <View style={wide && styles.wideColumn}>
+                    <PlanCard run={liveReply.run} sources={liveReply.sources} dark={dark} reduceMotion={reduceMotion} />
+                  </View>
+                ) : null}
                 {isSending && liveReply?.answer ? (
                   // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
                   <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'), wide && styles.assistantReplyPlain]}>
                     {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
-                    <AssistantMarkdown content={liveReply.answer} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
+                    <AssistantMarkdown content={liveReply.answer} sources={liveReply.sources} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
                   </View>
-                ) : isSending ? (
-                  <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} thinking={liveReply?.thinking} />
+                ) : isSending && !liveReply?.run ? (
+                  <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} thinking={liveReply?.thinking} activity={liveReply?.activity} />
+                ) : isSending && liveReply?.run?.steps.every((step) => step.status !== 'queued' && step.status !== 'active') ? (
+                  // every step is done: the answer is being written from what they found
+                  <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} activity="Writing the answer" />
                 ) : null}
                 {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
+                {chatError && chatError === replyError && !isSending && activeMessages.at(-1)?.role === 'user' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry: ask Jarvis again"
+                    onPress={() => void sendMessage(undefined, true)}
+                    style={(state) => [styles.retryButton, { borderColor: colors.border, backgroundColor: isHovered(state) ? colors.accentSoft : colors.surfaceElevated }, state.pressed && styles.pressed]}>
+                    <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Retry</Text>
+                  </Pressable>
+                ) : null}
                 {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
                 </View>
                 {pinSpace > 0 ? <View style={{ height: pinSpace }} /> : null}
@@ -1802,6 +1935,7 @@ export default function HomeScreen() {
                 if (turn.role === 'assistant') {
                   const replyKey = `${messageKey}-${turn.content}`;
                   const copied = copiedReplyKey === replyKey;
+                  const answerCopied = copiedReplyKey === `${replyKey}-answer`;
                   return (
                     <View
                       key={messageKey}
@@ -1833,6 +1967,8 @@ export default function HomeScreen() {
                             {turn.thinking}
                           </Text>
                         ) : null}
+                        {turn.run ? <PlanCard run={turn.run} sources={turn.sources} dark={dark} reduceMotion={reduceMotion} /> : null}
+                        {turn.content ? (
                         <View
                           style={[
                             styles.assistantReplyBubble,
@@ -1845,14 +1981,41 @@ export default function HomeScreen() {
                             wide && styles.assistantReplyPlain,
                           ]}>
                           {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
+                          {turn.run ? (
+                            // a research answer sits apart from its steps, so its box gets a Copy of its own, in the corner
+                            <View style={[styles.answerBoxActions, wide && styles.answerBoxActionsPlain]}>
+                              <ReplyActionButton
+                                label={answerCopied ? 'Copied' : 'Copy the answer'}
+                                tipSide="left"
+                                onPress={() => void copyReply(`${replyKey}-answer`, turn.content)}>
+                                <ReplyIcon name={answerCopied ? 'check' : 'copy'} color={answerCopied ? colors.primaryText : colors.secondaryText} />
+                              </ReplyActionButton>
+                            </View>
+                          ) : null}
                           <AssistantMarkdown
                             content={turn.content}
+                            sources={turn.sources}
                             dark={dark}
                             textColor={colors.primaryText}
                             accent={colors.accent}
                             border={colors.border}
                           />
                         </View>
+                        ) : turn.run?.status === 'running' ? (
+                          // research that carried on while the app was away: it updates here until it's done
+                          <View style={styles.runAway}>
+                            <Text style={[styles.runAwayText, { color: colors.secondaryText }]}>Jarvis is still researching this. The answer appears here when it&apos;s done.</Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Stop this research"
+                              onPress={() => void stopResearchRun(turn.run!.id).catch(() => setChatError('Jarvis couldn\u2019t stop the research. Try again.'))}
+                              style={(state) => [styles.retryButton, { borderColor: colors.border, backgroundColor: isHovered(state) ? colors.accentSoft : colors.surfaceElevated }, state.pressed && styles.pressed]}>
+                              <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Stop</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                        {turn.content && turn.sources?.length ? <SourcesButton sources={turn.sources} onPress={() => setSourcesShown(turn.sources ?? null)} /> : null}
+                        {turn.content ? (
                         <View
                           style={[
                             styles.assistantReplyActions,
@@ -1860,7 +2023,10 @@ export default function HomeScreen() {
                             // on touch screens they always show
                             wide && canHover && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
                           ]}>
-                          <ReplyActionButton label={copied ? 'Copied' : 'Copy'} onPress={() => void copyReply(replyKey, turn.content)}>
+                          {/* a research reply's Copy takes its step updates too; the answer box has its own Copy for the answer alone */}
+                          <ReplyActionButton
+                            label={copied ? 'Copied' : 'Copy'}
+                            onPress={() => void copyReply(replyKey, turn.run?.updates.length ? researchReplyText(turn.run, turn.content) : turn.content)}>
                             <ReplyIcon name={copied ? 'check' : 'copy'} color={copied ? colors.primaryText : colors.secondaryText} />
                           </ReplyActionButton>
                           {!incognitoMode && activeConversationId ? (() => {
@@ -1884,6 +2050,7 @@ export default function HomeScreen() {
                             <ReplyIcon name="globe" color={colors.secondaryText} />
                           </ReplyActionButton>
                         </View>
+                        ) : null}
                       </View>
                     </View>
                   );
@@ -2031,6 +2198,8 @@ export default function HomeScreen() {
         />
       ) : null}
 
+      <SourcesSheet sources={sourcesShown ?? []} visible={sourcesShown !== null} wide={wide} onClose={() => setSourcesShown(null)} />
+
       {voiceModeOpen ? (
         <VoiceModeOverlay
           reduceMotion={reduceMotion}
@@ -2105,8 +2274,13 @@ const styles = StyleSheet.create({
   assistantMessageGroup: { width: '100%', maxWidth: 680, alignItems: 'flex-start', gap: 3 },
   assistantReplyBubble: { width: '94%', alignSelf: 'flex-start', borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 15 },
   // 44 × 36 buttons plus 4 pt of tap area above and below: 44 × 44 targets that don't overlap
-  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, marginLeft: -8, zIndex: 2 },
+  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, marginLeft: -2, zIndex: 2 },
   assistantActionButton: { width: 44, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  // a research answer's own Copy: its circle 8 points in from the box's top-right corner (the box pads 15 and 18), and
+  // the answer starting just under it
+  answerBoxActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: -9, marginRight: -12, marginBottom: -6, zIndex: 2 },
+  // on desktop the answer has no box: the Copy sits at the top right of its column
+  answerBoxActionsPlain: { marginTop: 0, marginRight: -2 },
   messageBubble: { maxWidth: '88%', borderRadius: 27, paddingHorizontal: 16, paddingVertical: 12 },
   userMessageBubble: { borderRadius: 24, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 18, paddingVertical: 13, gap: 8 },
   userAttachmentList: { gap: 7 },
@@ -2125,6 +2299,10 @@ const styles = StyleSheet.create({
   thinkingRow: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 8 },
   thinkingText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
   chatError: { fontFamily: FONT.regular, width: '100%', maxWidth: 560, alignSelf: 'center', fontSize: 12, lineHeight: 18, paddingHorizontal: 8 },
+  retryButton: { alignSelf: 'center', minHeight: 36, borderRadius: 18, borderWidth: 1, paddingHorizontal: 16, justifyContent: 'center', marginTop: 8 },
+  retryLabel: { fontFamily: FONT.medium, fontSize: 13 },
+  runAway: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 4 },
+  runAwayText: { flexShrink: 1, fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
   composerArea: { width: '100%', paddingHorizontal: 16, paddingTop: 12, alignItems: 'center', gap: 9, zIndex: 2 },
   composerAnchor: { width: '100%', maxWidth: 680, position: 'relative', zIndex: 10, overflow: 'visible' },
   composerContents: { width: '100%' },

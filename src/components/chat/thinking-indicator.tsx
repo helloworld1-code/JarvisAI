@@ -31,12 +31,15 @@ export function ThinkingIndicator({
   reduceMotion = false,
   modelLabel,
   thinking = '',
+  activity = null,
 }: {
   reduceMotion?: boolean;
   /** the model being asked, e.g. "Gemma 4 31B" or "a free model" */
   modelLabel: string;
   /** the model's reasoning so far, streamed in */
   thinking?: string;
+  /** what it's doing right now, only while it happens: "Searching the web for …", "Reading who.int" */
+  activity?: string | null;
 }) {
   const c = usePipColors();
   const dark = useStableColorScheme() === 'dark';
@@ -73,14 +76,14 @@ export function ThinkingIndicator({
     return () => clearInterval(timer);
   }, []);
 
-  // the real stage: waiting for the model to start, then thinking (with its reasoning shown below)
-  const caption = thinking ? 'Thinking' : `Asking ${modelLabel}`;
+  // the real stage: waiting for the model to start, looking something up, then thinking (with its reasoning below)
+  const caption = activity ?? (thinking ? 'Thinking' : `Asking ${modelLabel}`);
   // the latest part of the reasoning, whole words, so the breakdown reads as it is written
   const recent = thinking.length > 320 ? `\u2026${thinking.slice(-320).replace(/^\S*\s/, '')}` : thinking;
 
   return (
     <View style={styles.wrap}>
-    <View accessibilityRole="progressbar" accessibilityLabel={`Jarvis is ${caption.toLowerCase()}`} style={styles.row}>
+    <View accessibilityRole="progressbar" accessibilityLabel={`Jarvis is ${caption.charAt(0).toLowerCase()}${caption.slice(1)}`} style={styles.row}>
       <View style={[styles.screen, { backgroundColor: dark ? '#050506' : '#161616', borderColor: c.rim }]}>
         {Array.from({ length: ROWS }, (_, r) => (
           <View key={r} style={styles.screenRow}>
@@ -91,7 +94,7 @@ export function ThinkingIndicator({
         ))}
       </View>
       <View style={styles.copy}>
-        <Text style={[styles.caption, { color: c.ink }]}>{caption}…</Text>
+        <Text numberOfLines={1} style={[styles.caption, { color: c.ink }]}>{caption}…</Text>
         {seconds >= 2 ? <Text style={[styles.timer, { color: c.faint }]}>{`${seconds}s`}</Text> : null}
       </View>
     </View>
@@ -116,7 +119,7 @@ const styles = StyleSheet.create({
   screen: { borderRadius: 9, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 5, gap: GAP },
   screenRow: { flexDirection: 'row', gap: GAP },
   led: { width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: '#F3F2EF' },
-  copy: { gap: 1 },
+  copy: { gap: 1, flexShrink: 1 },
   caption: { fontFamily: FONT.medium, fontSize: 14, letterSpacing: -0.1 },
   timer: { fontFamily: FONT.mono, fontSize: 11 },
 });

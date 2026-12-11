@@ -1,7 +1,8 @@
 // The Jarvis Code window's only way to reach the computer and the internet: Tauri's official plugins, which this
-// window alone may use (src-tauri/capabilities/code.json). Files are reachable only inside the folder you picked in
+// window alone may use (desktop/src-tauri/capabilities/code.json). Files are reachable only inside the folder you picked in
 // the folder dialog, and secret files are blocked by the app itself. app.js uses only the functions below, so it can
-// also run in a browser with a pretend folder for testing (desktop/code-ui-dev/).
+// also run in a browser with a pretend folder for testing (desktop/code-ui-dev/). The website's version of this file
+// is bridge-web.js.
 'use strict';
 
 (() => {

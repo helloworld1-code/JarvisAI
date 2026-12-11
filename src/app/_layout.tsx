@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Stack, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { Geist_400Regular, Geist_400Regular_Italic, Geist_500Medium, Geist_600SemiBold } from "@expo-google-fonts/geist";
 import { GeistMono_400Regular, GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
-import { PALETTE } from "@/theme/pip";
+import { PALETTE, useHydrated } from "@/theme/pip";
 import { AppDialogHost, appAlert } from "@/components/app-dialog";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
 import { useStableColorScheme } from "@/components/auth/auth-ui";
@@ -17,6 +17,7 @@ import { recordAgreement, takeRememberedAgreement } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
 import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
 import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
+import { PipLoader } from "@/components/loading/pip-loader";
 
 // screens you can use while signed out
 // (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
@@ -24,6 +25,7 @@ const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password", "
 
 export default function RootLayout() {
   const scheme = useStableColorScheme();
+  const hydrated = useHydrated();
   const segments = useSegments();
   const currentRoute = String(segments[0] ?? "");
   // the agreement steps aside while you read the Terms or Privacy Policy from it
@@ -125,8 +127,11 @@ export default function RootLayout() {
   // web: when you confirm your email in a new tab, the signed-out tab you left opens Jarvis
   useTakeOverVerifiedSignIn(sessionReady && !signedIn && route !== "verified", refetch);
 
-  // the plain page with a spinner, shown while loading and over a screen you're about to be sent away from
-  // (so a signed-out visitor never glimpses the home screen before the sign-in page)
+  // the plain page with Pip's loading face (a light going round each LED ring eye, as on the sign-in screen), shown
+  // while loading and over a screen you're about to be sent away from, such as the sign-in page once you're signed in
+  // (so a signed-out visitor never glimpses the home screen before the sign-in page). In the page the server sends it
+  // is see-through: the page behind it is already light or dark like the device (app/+html.tsx), while the app can't
+  // know your own Light / Dark choice until it has loaded.
   const cover = (
     <View
       style={[
@@ -134,11 +139,11 @@ export default function RootLayout() {
         {
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
+          backgroundColor: hydrated ? PALETTE[scheme === "dark" ? "dark" : "light"].page : "transparent",
         },
       ]}
     >
-      <ActivityIndicator color={PALETTE[scheme === "dark" ? "dark" : "light"].ink} />
+      <PipLoader />
     </View>
   );
 

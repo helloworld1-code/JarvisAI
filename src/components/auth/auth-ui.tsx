@@ -11,7 +11,6 @@ import {
   type Ref,
 } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -47,6 +46,7 @@ import { usePip, type PipController } from '@/components/pip/use-pip';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
 import { skiaReady } from '@/lib/skia-ready';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 export { FONT, useStableColorScheme } from '@/theme/pip';
 
@@ -391,7 +391,7 @@ const TICK = new Keyframe({
   100: { opacity: 1, transform: [{ translateY: 0 }], easing: Easing.out(Easing.cubic) },
 }).duration(180);
 
-/** The black pill: its title, "Checking" with a spinner while loading, or the done label */
+/** The black pill: its title, "Checking" with Pip's three LED dots while loading, or the done label */
 export function PrimaryButton({ title, onPress, loading = false, done, loadingLabel = 'Checking', disabled = false, countdown }: ButtonProps) {
   const c = useColors();
   const compact = useCompact();
@@ -412,8 +412,8 @@ export function PrimaryButton({ title, onPress, loading = false, done, loadingLa
       {/* the label only animates when it changes (Sign in → Checking → done), not when the screen opens */}
       <LayoutAnimationConfig skipEntering>
         <Animated.View key={label} entering={FadeInDown.duration(220)} style={styles.buttonLabel}>
-          {loading && !done ? <ActivityIndicator size="small" color={c.buttonText} /> : null}
           <Text style={[styles.buttonText, { color: c.buttonText }]}>{label}</Text>
+          {loading && !done ? <LoadingDots color={c.buttonText} accessibilityLabel={loadingLabel} /> : null}
           {counting ? (
             <View style={styles.countdown}>
               {/* a fixed slot as wide as "00": the label is centred, so a narrower number (1, or 9 after 10)

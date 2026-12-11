@@ -1,8 +1,11 @@
-import Markdown, { type MarkdownStyleMap } from '@ronradtke/react-native-markdown-display';
+import Markdown, { type MarkdownStyleMap, type RenderRules } from '@ronradtke/react-native-markdown-display';
 import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useMemo } from 'react';
+import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
 import { appAlert } from '@/components/app-dialog';
+import type { CitedSource } from '@/lib/jarvis-chat';
+import { openWebPage } from '@/lib/open-web-page';
 import { FONT } from '@/theme/pip';
 
 type AssistantMarkdownProps = {
@@ -11,7 +14,90 @@ type AssistantMarkdownProps = {
   textColor: string;
   accent: string;
   border: string;
+  /** the pages the reply cites: its [n] marks become links to them */
+  sources?: CitedSource[];
 };
+
+/** A citation as the text rule finds it: ⟦n⟧ (see markCitations) */
+const CITATION = /\u27e6(\d{1,2})\u27e7/;
+const CITATIONS = /\u27e6(\d{1,2})\u27e7/g;
+
+/** Each line of the Markdown outside fenced code blocks, through `change`; the code blocks stay as they are */
+function mapProseLines(content: string, change: (line: string) => string) {
+  let fence: string | null = null;
+  return content
+    .split('\n')
+    .map((line) => {
+      const opener = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fence) {
+        if (opener && opener[0] === fence[0] && opener.length >= fence.length) fence = null;
+        return line;
+      }
+      if (opener) {
+        fence = opener;
+        return line;
+      }
+      return change(line);
+    })
+    .join('\n');
+}
+
+/** A list or heading marker followed by a no-break or thin space instead of an ordinary one ("-\u202fItem") */
+const MARKER_ODD_SPACE = /^(\s*(?:[-*+]|\d{1,9}[.)]|#{1,6}))[\u00a0\u2007\u2009\u202f](?=\S)/;
+
+/**
+ * Some models write a no-break space after a list or heading marker ("-\u202fDecember 2017"). Markdown only counts
+ * the marker with an ordinary space after it, so the line would show as text with a dash: the space becomes an
+ * ordinary one, outside code.
+ */
+function fixMarkerSpaces(content: string) {
+  return mapProseLines(content, (line) => line.replace(MARKER_ODD_SPACE, '$1 '));
+}
+
+/**
+ * The reply's [n] marks for pages it cites become ⟦n⟧ before the Markdown is read, so the text rule can draw them as
+ * links. Code blocks and inline code are left alone, and so is "\[n\]": the server escapes numbers in brackets that
+ * aren't citations that way.
+ */
+function markCitations(content: string, ids: Set<number>) {
+  return mapProseLines(content, (line) =>
+    line
+      .split(/(`+[^`]*`+)/)
+      .map((part, index) =>
+        index % 2
+          ? part
+          : part.replace(/(\\)?\[(\d{1,2})\](?!\()/g, (whole, escaped: string | undefined, number: string) =>
+              !escaped && ids.has(Number(number)) ? `\u27e6${Number(number)}\u27e7` : whole,
+            ),
+      )
+      .join(''),
+  );
+}
+
+/**
+ * One citation: a small number that opens the exact page it cites. On the web it's a real link (a new tab, so the chat
+ * stays open); on phones it opens the in-app browser.
+ */
+function CitationLink({ source, color, fill }: { source: CitedSource; color: string; fill: string }) {
+  const link: TextProps =
+    Platform.OS === 'web'
+      ? ({ href: source.url, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } as TextProps)
+      : { onPress: () => openWebPage(source.url) };
+  return (
+    <Text
+      {...link}
+      accessibilityRole="link"
+      accessibilityLabel={`Open source ${source.id}, ${source.publisher}`}
+      style={[citationStyles.chip, { color, backgroundColor: fill }, Platform.OS === 'web' ? citationStyles.webChip : null]}>
+      {Platform.OS === 'web' ? String(source.id) : `\u2009${source.id}\u2009`}
+    </Text>
+  );
+}
+
+const citationStyles = StyleSheet.create({
+  chip: { fontFamily: FONT.medium, fontSize: 11.5, textDecorationLine: 'none' },
+  webChip: { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 1 } as TextStyle,
+});
 
 /**
  * Links in AI replies can point anywhere, so they never open on tap: you see the full address first and choose.
@@ -31,7 +117,39 @@ function confirmLink(url: string) {
   return false;
 }
 
-export function AssistantMarkdown({ content, dark, textColor, accent, border }: AssistantMarkdownProps) {
+export function AssistantMarkdown({ content, dark, textColor, accent, border, sources }: AssistantMarkdownProps) {
+  const cited = useMemo(() => new Map((sources ?? []).map((source) => [source.id, source])), [sources]);
+  const text = useMemo(() => {
+    const fixed = fixMarkerSpaces(content);
+    return cited.size ? markCitations(fixed, new Set(cited.keys())) : fixed;
+  }, [cited, content]);
+  const rules = useMemo<RenderRules | null>(() => {
+    if (!cited.size) return null;
+    const fill = dark ? 'rgba(255,255,255,0.09)' : 'rgba(30,28,25,0.07)';
+    return {
+      text: (node, _children, _parent, styles, inheritedStyles = {}) => {
+        const style = [StyleSheet.flatten(inheritedStyles as TextStyle), styles.text];
+        const value = node.content;
+        if (!CITATION.test(value)) {
+          return (
+            <Text key={node.key} style={style}>
+              {value}
+            </Text>
+          );
+        }
+        const parts = value.split(CITATIONS);
+        return (
+          <Text key={node.key} style={style}>
+            {parts.map((part, index) => {
+              if (index % 2 === 0) return part;
+              const source = cited.get(Number(part));
+              return source ? <CitationLink key={index} source={source} color={textColor} fill={fill} /> : `[${part}]`;
+            })}
+          </Text>
+        );
+      },
+    };
+  }, [cited, dark, textColor]);
   const markdownStyles = useMemo<MarkdownStyleMap>(() => {
     const mutedSurface = dark ? '#20232D' : '#EEF1F7';
     const codeSurface = dark ? '#15171E' : '#F6F7FA';
@@ -128,9 +246,10 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border }: 
       // every code block gets a copy button that copies just its code
       onCopyCode={(code) => void Clipboard.setStringAsync(code)}
       onLinkPress={confirmLink}
+      rules={rules}
       allowedImageHandlers={[]}
       defaultImageHandler={null}>
-      {content}
+      {text}
     </Markdown>
   );
 }

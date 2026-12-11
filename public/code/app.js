@@ -2,16 +2,23 @@
 // Each step goes to Jarvis's server, which asks a free AI model what to do next (server/src/lib/code-agent.ts).
 // Reading, listing and searching happen straight away; every edit and every command waits for you to press Allow.
 // Everything shown on screen is built from text nodes, never from HTML, so nothing a model writes can become code.
+//
+// Two pages run this file. desktop.html is the Mac and Windows app's own window: bridge.js reaches the folder, runs
+// commands and calls the API through Tauri. index.html is the website's version for Chrome and Edge on a computer:
+// bridge-web.js reaches a folder the browser lets this page edit, uses the site's own sign-in, and can't run commands.
 'use strict';
 
 (() => {
   const bridge = window.JarvisBridge;
+  const web = Boolean(bridge?.web);
+  const canRun = typeof bridge?.runCommand === 'function';
 
   // ---- limits (the free AI plan allows little text per step; see MAX_STEP_CHARS on the server)
   const STEP_BUDGET = 15_000; // characters sent with each step (the server accepts up to 18,000)
   const MAX_STEPS = 40; // steps per task, so a confused model can't run forever
   const MAX_MESSAGES = 70; // messages sent with each step (the server accepts up to 80)
   const READ_LINES = 200;
+  const CHANGES_SHOWN = 6; // changed files the side panel lists before "Show more"
   const RESULT_CHARS = 6_000; // the most text one tool result sends back
   const COMMAND_TIMEOUT_MS = 120_000;
   const POLL_MS = 3_000;
@@ -21,9 +28,10 @@
   // ---- permission modes: how much Jarvis may do without asking. The folder limit and the secret-file block apply
   // in every mode. Shift+Tab in the message box switches to the next mode.
   const MODES = [
-    { id: 'manual', label: 'Manual', detail: 'Asks before every edit and every command.' },
-    { id: 'acceptEdits', label: 'Accept edits', detail: 'Changes files without asking. Asks before every command.' },
-    { id: 'auto', label: 'Auto', detail: 'Changes files and runs simple checks (tests, builds, git status) without asking. Asks before other commands.' },
+    { id: 'manual', label: 'Manual', detail: canRun ? 'Asks before every edit and every command.' : 'Asks before every edit.' },
+    { id: 'acceptEdits', label: 'Accept edits', detail: canRun ? 'Changes files without asking. Asks before every command.' : 'Changes files without asking.' },
+    // Auto is about running simple checks without asking, so it's offered only where commands run (the desktop app)
+    ...(canRun ? [{ id: 'auto', label: 'Auto', detail: 'Changes files and runs simple checks (tests, builds, git status) without asking. Asks before other commands.' }] : []),
     { id: 'plan', label: 'Plan', detail: 'Only looks around, then shows a plan. Changes nothing until you say go.' },
   ];
   const modeInfo = (id) => MODES.find((mode) => mode.id === id) ?? MODES[0];
@@ -50,10 +58,14 @@
     return SIMPLE_CHECKS.some((pattern) => pattern.test(text));
   }
   const PLAN_REFUSAL = 'Plan mode is on, so files are not changed and commands are not run. Finish looking around, then present your plan.';
+  // what Jarvis is told when it asks for a command in the browser, where nothing can run
+  const NO_COMMANDS =
+    'Commands can’t run in the browser version of Jarvis Code, so this one was not run. Don’t ask to run commands again in this task. When a command is needed (tests, a build, installing a package), finish the file changes, then tell the user exactly which command to run in their own terminal and why.';
 
   // ---- state
   const state = {
-    token: null,
+    token: null, // the desktop window's own sign-in; the website uses the site's sign-in cookie instead
+    signedIn: false,
     email: '',
     folder: null, // { path, name, files }
     messages: [], // the task so far, in the server's format
@@ -63,6 +75,8 @@
     abort: null,
     killCommand: null,
     pendingDecision: null,
+    changes: new Map(), // the files changed in this task, for the side panel: path -> { added, removed, created, card, at }
+    showAllChanges: false, // the side panel lists every changed file, not only the latest few
   };
 
   // ---- small DOM helpers (text only)
@@ -77,12 +91,94 @@
     return node;
   }
   const button = (label, onClick, className = 'button') => el('button', { className, text: label, attrs: { type: 'button' }, onClick });
+  /** A link to one of the site's own pages; newTab keeps this tab (and the task in it) open */
+  const siteLink = (label, href, className = 'link', newTab = true) =>
+    el('a', { className, text: label, attrs: { href, ...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {}) } });
+
+  // A page that puts this one in a frame could trick you into pressing Allow, so on the website Jarvis Code only
+  // works in its own tab. (The desktop window is never in a frame.)
+  if (web && window.top !== window.self) {
+    document.body.append(el('p', { className: 'error framed', text: 'Jarvis Code only works in its own tab. Open it from JarvisAI.' }));
+    return;
+  }
+
+  // ---- the window's layout, built here so the desktop app and the website share one copy
+  /** A line drawing in the text's color (built as SVG elements, never from markup) */
+  function lineIcon(d, size, strokeWidth, className = '') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [name, value] of Object.entries({ width: String(size), height: String(size), viewBox: '0 0 24 24', 'aria-hidden': 'true' })) svg.setAttribute(name, value);
+    if (className) svg.setAttribute('class', className);
+    const path = document.createElementNS(ns, 'path');
+    const shape = { d, fill: 'none', stroke: 'currentColor', 'stroke-width': String(strokeWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    for (const [name, value] of Object.entries(shape)) path.setAttribute(name, value);
+    svg.append(path);
+    return svg;
+  }
+  const brandIcon = () => lineIcon('M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15', 22, 1.75);
+  const fileIcon = () => lineIcon('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', 16, 1.5, 'file-icon');
+
+  function buildShell() {
+    const topbar = el('header', { className: 'topbar' }, [
+      el('div', { className: 'brand' }, [brandIcon(), el('span', { text: 'Jarvis Code' })]),
+      el('div', { className: 'spacer' }),
+      // narrow windows only: the side panel folds into this button, which shows the folder's name
+      el('button', { className: 'panel-toggle', attrs: { id: 'panel-toggle', type: 'button', 'aria-controls': 'panel', 'aria-expanded': 'false' } }),
+      el('button', { className: 'link', text: 'New task', attrs: { id: 'new-task', type: 'button' } }),
+      el('div', { className: 'account', attrs: { id: 'account' } }),
+    ]);
+
+    const composerArea = el('footer', { className: 'composer-area' }, [
+      el('div', { className: 'composer-top' }, [
+        el('div', { className: 'mode-picker' }, [
+          el('button', { className: 'mode-button', attrs: { id: 'mode', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Permission mode (Shift+Tab to switch)' } }),
+          el('div', { className: 'mode-menu', attrs: { id: 'mode-menu', role: 'menu', hidden: '' } }),
+        ]),
+        el('p', { className: 'status', attrs: { id: 'status', role: 'status', 'aria-live': 'polite' } }),
+      ]),
+      el('form', { className: 'composer', attrs: { id: 'composer' } }, [
+        el('label', { className: 'visually-hidden', text: 'Describe a task for Jarvis Code', attrs: { for: 'task' } }),
+        el('textarea', { attrs: { id: 'task', rows: '2', maxlength: '4000', disabled: '' } }),
+        el('button', { className: 'button', text: 'Send', attrs: { id: 'send', type: 'submit', disabled: '' } }),
+        el('button', { className: 'button secondary', text: 'Stop', attrs: { id: 'stop', type: 'button', hidden: '' } }),
+      ]),
+      el('p', { className: 'fineprint', text: 'Jarvis is AI and can make mistakes. Check every change before you allow it.' }),
+    ]);
+
+    const modeNote = canRun
+      ? 'Every mode stays inside your folder and never opens secret files. Shift+Tab in the message box switches mode.'
+      : 'Every mode stays inside your folder and never opens secret files. Shift+Tab in the message box switches mode. Commands such as tests and builds run only in the JarvisAI app for Mac and Windows; here, Jarvis tells you what to run.';
+    const panel = el('aside', { className: 'panel', attrs: { id: 'panel', 'aria-label': 'Project', tabindex: '-1' } }, [
+      el('div', { className: 'panel-head' }, [
+        el('h2', { className: 'panel-heading', text: 'Project' }),
+        el('button', { className: 'link', text: 'Close', attrs: { id: 'panel-close', type: 'button' } }),
+      ]),
+      el('section', { className: 'panel-section' }, [el('h3', { className: 'panel-title', text: 'Folder' }), el('div', { attrs: { id: 'panel-folder' } })]),
+      el('section', { className: 'panel-section' }, [
+        el('fieldset', { className: 'mode-options', attrs: { id: 'panel-modes' } }, [el('legend', { className: 'panel-title', text: 'Permission mode' })]),
+        el('p', { className: 'panel-note', text: modeNote }),
+      ]),
+      el('section', { className: 'panel-section' }, [el('h3', { className: 'panel-title', text: 'Changed in this task' }), el('div', { attrs: { id: 'panel-changes' } })]),
+    ]);
+
+    document.body.append(
+      topbar,
+      el('div', { className: 'workspace' }, [
+        el('div', { className: 'main-column' }, [el('main', { className: 'transcript', attrs: { id: 'transcript', 'aria-live': 'polite' } }), composerArea]),
+        panel,
+      ]),
+      el('div', { className: 'panel-backdrop', attrs: { id: 'panel-backdrop' } }),
+    );
+  }
+  buildShell();
 
   const transcript = $('#transcript');
   const statusLine = $('#status');
   const input = $('#task');
   const sendButton = $('#send');
   const stopButton = $('#stop');
+  const panel = $('#panel');
+  const panelToggle = $('#panel-toggle');
 
   function scrollToEnd() {
     transcript.scrollTop = transcript.scrollHeight;
@@ -121,7 +217,8 @@
     return box;
   }
 
-  // ---- signing in (through the main JarvisAI window, where you're already signed in)
+  // ---- signing in. The desktop window signs in through the main JarvisAI window, where you're already signed in;
+  // the website's page uses the sign-in you already have on the site.
   function base64url(bytes) {
     let text = '';
     for (const byte of bytes) text += String.fromCharCode(byte);
@@ -169,48 +266,187 @@
   }
 
   async function loadAccount() {
-    if (!state.token) return renderSignedOut();
+    if (!web && !state.token) return renderSignedOut();
+    setStatus('Checking your JarvisAI sign-in…');
+    let me = null;
     try {
-      const me = await bridge.api('/api/me', { token: state.token });
-      if (me.status === 401) {
-        state.token = null;
-        await bridge.setSaved('token', null);
-        return renderSignedOut({ error: 'You were signed out. Sign in again to keep going.' });
-      }
-      if (me.status !== 200) return renderSignedOut({ error: 'Jarvis’s server didn’t answer. Check your connection and try again.' });
-      state.email = me.data?.email ?? '';
+      me = await bridge.api('/api/me', { token: state.token });
     } catch {
+      // no answer at all: handled below
+    }
+    setStatus('');
+    if (me?.status === 401) {
+      state.signedIn = false;
+      if (web) return renderWebSignedOut({ signedOut: true });
+      state.token = null;
+      await bridge.setSaved('token', null);
+      return renderSignedOut({ error: 'You were signed out. Sign in again to keep going.' });
+    }
+    if (me?.status !== 200) {
+      state.signedIn = false;
+      if (web) return renderWebSignedOut({ error: typeof me?.data?.error === 'string' ? me.data.error : '' });
       return renderSignedOut({ error: 'Jarvis’s server didn’t answer. Check your connection and try again.' });
     }
+    state.signedIn = true;
+    state.email = typeof me.data?.email === 'string' ? me.data.email : '';
     renderHeader();
-    renderWelcome();
+    // a fresh start: anything from before a sign-out no longer matches the screen
+    newTask();
   }
 
   async function signOut() {
     signInRun++;
     if (state.token) await bridge.api('/api/me/sign-out', { method: 'POST', token: state.token }).catch(() => null);
     state.token = null;
+    state.signedIn = false;
     state.email = '';
     await bridge.setSaved('token', null);
     newTask();
     renderSignedOut();
   }
 
-  // ---- the header and the empty states
+  // ---- the header, the side panel and the empty states
   function renderHeader() {
     const account = $('#account');
     account.replaceChildren();
-    if (state.token) account.append(el('span', { className: 'muted', text: state.email }), button('Sign out', () => void signOut(), 'link'));
-    const folder = $('#folder');
-    folder.replaceChildren();
-    if (state.token) {
-      if (state.folder) folder.append(el('span', { className: 'folder-name', text: state.folder.name, attrs: { title: state.folder.path } }), button('Change folder', () => void chooseFolder(), 'link'));
-      else folder.append(button('Open a project folder', () => void chooseFolder(), 'button small'));
+    if (state.signedIn) {
+      account.append(el('span', { className: 'muted email', text: state.email, attrs: { title: state.email } }));
+      // on the website you sign out from JarvisAI itself; this tab only borrows that sign-in
+      account.append(web ? siteLink('Open JarvisAI', '/') : button('Sign out', () => void signOut(), 'link'));
     }
-    const ready = Boolean(state.token && state.folder);
+    $('#new-task').disabled = !state.signedIn;
+    const ready = Boolean(state.signedIn && state.folder);
     input.disabled = !ready;
-    input.placeholder = !state.token ? 'Sign in first' : !state.folder ? 'Open a project folder first' : 'Describe what to change, for example “Add a dark mode toggle to the settings page”';
+    input.placeholder = !state.signedIn ? 'Sign in first' : !state.folder ? 'Open a project folder first' : 'Describe what to change, for example “Add a dark mode toggle to the settings page”';
+    renderPanelFolder();
+    renderPanelToggle();
     updateButtons();
+  }
+
+  function renderPanelFolder() {
+    const box = $('#panel-folder');
+    box.replaceChildren();
+    if (!state.signedIn) {
+      box.append(el('p', { className: 'muted small', text: 'Sign in first.' }));
+      return;
+    }
+    if (!state.folder) {
+      box.append(el('p', { className: 'muted small', text: 'No folder open yet.' }), button('Open a project folder', () => void chooseFolder(), 'button small'));
+      return;
+    }
+    box.append(el('p', { className: 'folder-name', text: state.folder.name }));
+    // the browser never tells a page where a folder is on your computer, only its name
+    if (web) box.append(el('p', { className: 'muted small', text: 'Reloading this page closes the folder, so you’d pick it again.' }));
+    else box.append(el('p', { className: 'folder-path', text: state.folder.path, attrs: { title: state.folder.path } }));
+    box.append(button('Change folder', () => void chooseFolder(), 'button small secondary'));
+  }
+
+  function renderPanelToggle() {
+    const count = state.changes.size;
+    // (replaceChildren would show a null as the text "null", so the count is left out rather than passed as null)
+    panelToggle.replaceChildren(
+      el('span', { className: 'panel-toggle-name', text: state.folder?.name ?? 'Project' }),
+      ...(count ? [el('span', { className: 'panel-toggle-count', text: `${count} changed` })] : []),
+      el('span', { className: 'visually-hidden', text: ' (folder, mode and changes)' }),
+    );
+  }
+
+  const MORE = Symbol('the Show more button'); // where focus was, while the list is rebuilt
+  const grouped = (count) => count.toLocaleString('en-US'); // 2355 -> "2,355"
+
+  function renderChanges() {
+    const box = $('#panel-changes');
+    const focused = box.contains(document.activeElement) ? document.activeElement : null;
+    const focusedPath = focused?.classList.contains('changes-more') ? MORE : (focused?.dataset.path ?? null);
+    box.replaceChildren();
+    renderPanelToggle();
+    if (!state.changes.size) {
+      box.append(el('p', { className: 'muted small', text: 'No changes yet.' }));
+      return;
+    }
+    let added = 0;
+    let removed = 0;
+    for (const change of state.changes.values()) {
+      added += change.added;
+      removed += change.removed;
+    }
+    // the latest change first; past a few files, the rest wait behind "Show more"
+    const latest = [...state.changes].reverse();
+    const shown = state.showAllChanges ? latest : latest.slice(0, CHANGES_SHOWN);
+    const list = el('ul', { className: 'changes' });
+    for (const [path, change] of shown) {
+      const lines = (count) => `${grouped(count)} ${count === 1 ? 'line' : 'lines'}`;
+      const label = `${path}: ${change.created ? 'new file, ' : ''}${lines(change.added)} added, ${lines(change.removed)} removed. Show the change.`;
+      const time = new Date(change.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      // the file's name first, then the folder it's in (muted): enough to tell two index.ts files apart. The full
+      // path is in the tooltip and the label read aloud.
+      const slash = path.lastIndexOf('/');
+      const parent = slash > 0 ? path.slice(0, slash).split('/').pop() : '';
+      list.append(
+        el('li', {}, [
+          el('button', { className: 'change-row', attrs: { type: 'button', title: `${path}\nChanged at ${time}`, 'aria-label': label, 'data-path': path }, onClick: () => showChange(change) }, [
+            fileIcon(),
+            el('span', { className: 'change-path' }, [
+              el('span', { className: 'change-name', text: path.slice(slash + 1) }),
+              parent ? el('span', { className: 'change-dir', text: parent }) : null,
+            ]),
+            change.created ? el('span', { className: 'new-tag', text: 'new' }) : null,
+            // a zero count is muted, so the eye goes to what changed
+            el('span', { className: `change-count added${change.added ? '' : ' zero'}`, text: `+${grouped(change.added)}` }),
+            el('span', { className: `change-count removed${change.removed ? '' : ' zero'}`, text: `−${grouped(change.removed)}` }),
+          ]),
+        ]),
+      );
+    }
+    box.append(list);
+    if (latest.length > CHANGES_SHOWN) {
+      const label = state.showAllChanges ? 'Show fewer' : `Show ${grouped(latest.length - CHANGES_SHOWN)} more`;
+      box.append(
+        button(
+          label,
+          () => {
+            state.showAllChanges = !state.showAllChanges;
+            renderChanges();
+          },
+          'link changes-more',
+        ),
+      );
+    }
+    const files = state.changes.size;
+    box.append(el('p', { className: 'changes-total', text: `${grouped(files)} ${files === 1 ? 'file' : 'files'} · +${grouped(added)} −${grouped(removed)}` }));
+    // the list is rebuilt as Jarvis works: keep keyboard focus where it was
+    // (a row that moved behind "Show more" hands focus to that button)
+    if (focusedPath === MORE) box.querySelector('.changes-more')?.focus();
+    else if (focusedPath) ([...box.querySelectorAll('.change-row')].find((row) => row.dataset.path === focusedPath) ?? box.querySelector('.changes-more'))?.focus();
+  }
+
+  /** Scrolls the conversation to the latest card that changed this file, and marks it for a moment */
+  function showChange(change) {
+    const card = change.card;
+    if (!card?.isConnected) return;
+    if (!wideWindow.matches) setPanelOpen(false);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    card.setAttribute('tabindex', '-1');
+    card.focus({ preventScroll: true });
+    card.classList.remove('flash');
+    void card.offsetWidth; // restarts the highlight when the same card is shown twice in a row
+    card.classList.add('flash');
+    card.addEventListener('animationend', () => card.classList.remove('flash'), { once: true });
+  }
+
+  /** Adds one edit to the panel's list (each edit's own lines, the way its card shows them) */
+  function recordChange(path, oldText, newText, created, card) {
+    const { added, removed } = lineDiff(oldText, newText);
+    const change = state.changes.get(path) ?? { added: 0, removed: 0, created, card };
+    change.added += added;
+    change.removed += removed;
+    change.card = card;
+    change.at = Date.now();
+    // moved to the end, so the list (latest first) shows this file at the top
+    state.changes.delete(path);
+    state.changes.set(path, change);
+    renderChanges();
   }
 
   function renderSignedOut({ code, error } = {}) {
@@ -229,15 +465,36 @@
     transcript.replaceChildren(card);
   }
 
+  /** The website's version: this tab uses the JarvisAI sign-in you already have on the site */
+  function renderWebSignedOut({ signedOut = false, error = '' } = {}) {
+    renderHeader();
+    const card = el(
+      'section',
+      { className: 'card center' },
+      signedOut
+        ? [
+            el('h2', { text: 'Sign in to JarvisAI first' }),
+            el('p', { className: 'muted', text: 'Jarvis Code uses your JarvisAI account. Sign in on JarvisAI, then come back to this tab and press Try again.' }),
+          ]
+        : [
+            el('h2', { text: 'Jarvis’s server didn’t answer' }),
+            el('p', { className: 'muted', text: error || 'Check your connection, then press Try again.' }),
+          ],
+    );
+    const actions = el('div', { className: 'actions center' }, [button('Try again', () => void loadAccount())]);
+    if (signedOut) actions.append(siteLink('Open JarvisAI', '/', 'button secondary'));
+    card.append(actions);
+    transcript.replaceChildren(card);
+  }
+
   function renderWelcome() {
     if (state.messages.length) return;
     const card = el('section', { className: 'card center' });
     if (!state.folder) {
-      card.append(
-        el('h2', { text: 'Open a project folder' }),
-        el('p', { className: 'muted', text: 'Jarvis Code reads and edits files only inside the folder you pick. The mode button below sets how much it asks first. Secret files such as .env and keys are always off limits.' }),
-        button('Open a project folder', () => void chooseFolder()),
-      );
+      const intro = web
+        ? 'Jarvis Code reads and edits files only inside the folder you pick, and your browser asks you to allow editing first. The mode sets how much Jarvis asks before changing anything. Secret files such as .env and keys are always off limits.'
+        : 'Jarvis Code reads and edits files only inside the folder you pick. The mode button below sets how much it asks first. Secret files such as .env and keys are always off limits.';
+      card.append(el('h2', { text: 'Open a project folder' }), el('p', { className: 'muted', text: intro }), button('Open a project folder', () => void chooseFolder()));
     } else {
       card.append(
         el('h2', { text: `Working in ${state.folder.name}` }),
@@ -245,6 +502,24 @@
         el('p', { className: 'muted small', text: 'Jarvis Code runs on free AI models, which allow only a little text a minute. Expect a short wait between steps, and keep tasks small.' }),
       );
     }
+    transcript.replaceChildren(card);
+  }
+
+  /** No bridge: a browser that can't let a page edit a folder (website), or the desktop page opened outside the app */
+  function showUnavailable() {
+    document.body.classList.add('unavailable');
+    const onWebsite = document.documentElement.dataset.entry === 'web';
+    const card = el(
+      'section',
+      { className: 'card center' },
+      onWebsite
+        ? [
+            el('h2', { text: 'This browser can’t open a project folder' }),
+            el('p', { className: 'muted', text: 'Opening a project folder works in Chrome or Edge on a computer, and in the JarvisAI app for Mac and Windows.' }),
+            siteLink('Back to JarvisAI', '/', 'button', false),
+          ]
+        : [el('p', { className: 'error', text: 'Jarvis Code only works inside the JarvisAI desktop app.' })],
+    );
     transcript.replaceChildren(card);
   }
 
@@ -256,12 +531,13 @@
     try {
       picked = await bridge.pickFolder(typeof last === 'string' ? last : undefined);
     } catch (error) {
-      setStatus(`The folder couldn’t be opened: ${String(error)}`);
+      setStatus(`The folder couldn’t be opened: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     if (!picked) return;
     state.folder = { path: picked.path, name: picked.name, files: '' };
-    await bridge.setSaved('lastFolder', picked.path).catch(() => undefined);
+    // the folder dialog starts there next time (a browser remembers that on its own)
+    if (!web) await bridge.setSaved('lastFolder', picked.path).catch(() => undefined);
     try {
       state.folder.files = (await listFolder('.')).slice(0, 2_500);
     } catch {
@@ -305,13 +581,17 @@
     const parts = pathParts(relative);
     if (isSecret(parts)) throw new ToolError('That file is off limits: Jarvis Code never opens secret files such as .env files, keys or the .git folder.');
     let current = state.folder.path;
+    let checking = true;
     for (const part of parts) {
       current = await bridge.join(current, part);
+      // once a part doesn't exist (yet), nothing after it can be a link: the rest is only joined on
+      if (!checking) continue;
       let info = null;
       try {
         info = await bridge.lstat(current);
       } catch {
-        break; // doesn't exist (yet): nothing further can be a link
+        checking = false;
+        continue;
       }
       if (info.isSymlink) throw new ToolError('That path goes through a link, which could lead outside the project folder, so Jarvis Code won’t follow it.');
     }
@@ -440,20 +720,38 @@
     return true;
   }
 
-  function diffView(oldText, newText) {
-    const view = el('div', { className: 'diff' });
-    const oldLines = oldText ? oldText.split('\n') : [];
-    const newLines = newText.split('\n');
-    // trim the lines both sides share at the start and end, so the change itself stands out
+  /** A text's lines, without the empty "line" after a final newline */
+  function linesOf(text) {
+    if (!text) return [];
+    const lines = text.split('\n');
+    if (lines[lines.length - 1] === '') lines.pop();
+    return lines;
+  }
+
+  /** Two versions' lines, with the lines both share at the start (head) and end (tail) set aside */
+  function lineDiff(oldText, newText) {
+    const oldLines = linesOf(oldText);
+    const newLines = linesOf(newText);
     let head = 0;
     while (head < oldLines.length && head < newLines.length && oldLines[head] === newLines[head]) head++;
     let tail = 0;
     while (tail < oldLines.length - head && tail < newLines.length - head && oldLines[oldLines.length - 1 - tail] === newLines[newLines.length - 1 - tail]) tail++;
+    return { oldLines, newLines, head, tail, removed: oldLines.length - head - tail, added: newLines.length - head - tail };
+  }
+
+  function diffView(oldText, newText) {
+    const view = el('div', { className: 'diff' });
+    // the shared lines are trimmed, so the change itself stands out
+    const { oldLines, newLines, head, tail, removed, added } = lineDiff(oldText, newText);
     const context = (line) => view.append(el('div', { className: 'line same', text: `  ${line}` }));
     oldLines.slice(Math.max(0, head - 2), head).forEach(context);
     oldLines.slice(head, oldLines.length - tail).slice(0, 300).forEach((line) => view.append(el('div', { className: 'line removed', text: `− ${line}` })));
     newLines.slice(head, newLines.length - tail).slice(0, 300).forEach((line) => view.append(el('div', { className: 'line added', text: `+ ${line}` })));
     oldLines.slice(oldLines.length - tail, oldLines.length - tail + 2).forEach(context);
+    if (!removed && !added) {
+      const note = !newText ? '(an empty file)' : oldText === newText ? '(no change)' : '(only the line endings or the final newline change)';
+      view.append(el('div', { className: 'line same', text: `  ${note}` }));
+    }
     return view;
   }
 
@@ -473,14 +771,14 @@
     if (count === 0) throw new ToolError(`old_text wasn’t found in ${display}. Read the file again and copy the text exactly.`);
     if (count > 1) throw new ToolError(`old_text appears ${count} times in ${display}. Include more surrounding lines so it appears once.`);
     const after = before.replace(find, () => replacement);
-    const card = el('section', { className: 'card approval' }, [
-      el('h3', { text: `Change ${display}` }),
-      diffView(before.replace(/\r\n/g, '\n'), after.replace(/\r\n/g, '\n')),
-    ]);
+    const shownBefore = before.replace(/\r\n/g, '\n');
+    const shownAfter = after.replace(/\r\n/g, '\n');
+    const card = el('section', { className: 'card approval' }, [el('h3', { text: `Change ${display}` }), diffView(shownBefore, shownAfter)]);
     if (!(await allowed(card, 'edit', 'Allow change'))) return `The user did not allow this change to ${display}.`;
     // the file may have changed while you were deciding: don't overwrite your own edits
     if ((await bridge.readText(full)) !== before) return `${display} changed while waiting, so the edit was not made. Read it again first.`;
     await bridge.writeText(full, after);
+    recordChange(display, shownBefore, shownAfter, false, card);
     return `Changed ${display}.`;
   }
 
@@ -491,11 +789,9 @@
     const { full, display } = await resolveInside(relative);
     const info = await bridge.lstat(full).catch(() => null);
     if (info?.isDirectory) throw new ToolError(`${display} is a folder.`);
-    const before = info ? await bridge.readText(full) : '';
-    const card = el('section', { className: 'card approval' }, [
-      el('h3', { text: info ? `Replace all of ${display}` : `Create ${display}` }),
-      diffView(before.replace(/\r\n/g, '\n'), content),
-    ]);
+    const before = info ? (await bridge.readText(full)).replace(/\r\n/g, '\n') : '';
+    const shownAfter = content.replace(/\r\n/g, '\n');
+    const card = el('section', { className: 'card approval' }, [el('h3', { text: info ? `Replace all of ${display}` : `Create ${display}` }), diffView(before, shownAfter)]);
     if (!(await allowed(card, 'edit', info ? 'Allow replacing' : 'Allow creating'))) return `The user did not allow writing ${display}.`;
     const parts = pathParts(relative);
     if (parts.length > 1) {
@@ -503,18 +799,17 @@
       await bridge.mkdir(parent.full);
     }
     await bridge.writeText(full, content);
+    recordChange(display, before, shownAfter, !info, card);
     return info ? `Replaced ${display}.` : `Created ${display}.`;
   }
 
   async function runCommand(command) {
+    if (!canRun) return NO_COMMANDS;
     if (gate('command', command ?? '') === 'refuse') return PLAN_REFUSAL;
     if (typeof command !== 'string' || !command.trim()) throw new ToolError('Say which command to run.');
     if (command.length > 2_000) throw new ToolError('That command is too long.');
     const output = el('pre', { className: 'output', text: '' });
-    const card = el('section', { className: 'card approval' }, [
-      el('h3', { text: 'Run a command in the project folder' }),
-      el('pre', { className: 'command', text: command }),
-    ]);
+    const card = el('section', { className: 'card approval' }, [el('h3', { text: 'Run a command in the project folder' }), el('pre', { className: 'command', text: command })]);
     if (!(await allowed(card, 'command', 'Allow running', command))) return `The user did not allow running: ${command}`;
     card.append(output);
     let text = '';
@@ -576,6 +871,7 @@
                 ? await writeFile(args.path, args.content)
                 : await runCommand(args.command);
           if (result === PLAN_REFUSAL) activity(call.name === 'run_command' ? 'Plan mode: no commands yet' : `Plan mode: ${args.path} left as it is`);
+          if (result === NO_COMMANDS) activity(`Didn’t run “${String(args.command ?? '').slice(0, 200)}”: commands run only in the JarvisAI app for Mac and Windows`);
           return result;
         }
         default:
@@ -640,9 +936,12 @@
 
   function newTask() {
     state.messages = [];
+    state.changes.clear();
+    state.showAllChanges = false;
+    renderChanges();
     transcript.replaceChildren();
     setStatus('');
-    if (state.token) renderWelcome();
+    if (state.signedIn) renderWelcome();
   }
 
   async function wait(seconds, label) {
@@ -684,9 +983,14 @@
         }
 
         if (answer.status === 401) {
-          state.token = null;
-          await bridge.setSaved('token', null);
-          renderSignedOut({ error: 'You were signed out. Sign in again to keep going.' });
+          state.signedIn = false;
+          if (web) {
+            renderWebSignedOut({ signedOut: true });
+          } else {
+            state.token = null;
+            await bridge.setSaved('token', null);
+            renderSignedOut({ error: 'You were signed out. Sign in again to keep going.' });
+          }
           return;
         }
         if (answer.status === 429 && typeof answer.data?.retryAfter === 'number') {
@@ -743,15 +1047,36 @@
     setStatus('Stopping…');
   }
 
-  // ---- the mode picker
+  // ---- the permission mode: the compact button by the message box, and the same choice in the side panel
   const modeButton = $('#mode');
   const modeMenu = $('#mode-menu');
+
+  function buildModeOptions() {
+    const box = $('#panel-modes');
+    for (const mode of MODES) {
+      const radio = el('input', { attrs: { type: 'radio', name: 'mode', value: mode.id } });
+      radio.addEventListener('change', () => {
+        if (radio.checked) void setMode(mode.id);
+      });
+      box.append(
+        el('label', { className: 'mode-option', attrs: { 'data-mode': mode.id } }, [
+          radio,
+          el('span', { className: 'mode-option-text' }, [el('span', { className: 'mode-option-label', text: mode.label }), el('span', { className: 'mode-option-detail', text: mode.detail })]),
+        ]),
+      );
+    }
+  }
 
   function renderMode() {
     const info = modeInfo(state.mode);
     modeButton.replaceChildren(el('span', { text: info.label }), el('span', { className: 'chevron', text: '▾', attrs: { 'aria-hidden': 'true' } }));
     modeButton.setAttribute('aria-label', `Permission mode: ${info.label}. ${info.detail}`);
     modeButton.dataset.mode = state.mode;
+    for (const option of document.querySelectorAll('.mode-option')) {
+      const checked = option.dataset.mode === state.mode;
+      option.classList.toggle('checked', checked);
+      option.querySelector('input').checked = checked;
+    }
   }
 
   async function setMode(id) {
@@ -759,7 +1084,7 @@
     renderMode();
     closeModeMenu();
     if (!state.busy) setStatus(`${modeInfo(state.mode).label}: ${modeInfo(state.mode).detail}`);
-    if (state.token && !state.messages.length) renderWelcome();
+    if (state.signedIn && !state.messages.length) renderWelcome();
     await bridge.setSaved('mode', state.mode).catch(() => undefined);
   }
 
@@ -785,6 +1110,7 @@
   modeButton.addEventListener('click', () => (modeMenu.hidden ? openModeMenu() : closeModeMenu()));
   modeMenu.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      event.stopPropagation();
       closeModeMenu();
       modeButton.focus();
       return;
@@ -827,11 +1153,37 @@
     return card;
   }
 
+  // ---- the side panel: a column on wide windows; on narrow ones, a sheet that the top bar's folder button opens
+  const wideWindow = window.matchMedia('(min-width: 900px)');
+  function setPanelOpen(open) {
+    const sheet = open && !wideWindow.matches;
+    document.body.classList.toggle('panel-open', sheet);
+    panelToggle.setAttribute('aria-expanded', String(sheet));
+    // while the sheet is open, the rest of the window is out of reach for Tab and screen readers
+    for (const part of [$('.topbar'), $('.main-column')]) part.inert = sheet;
+    if (sheet) panel.focus();
+  }
+  function closePanelSheet() {
+    if (!document.body.classList.contains('panel-open')) return;
+    setPanelOpen(false);
+    panelToggle.focus();
+  }
+  panelToggle.addEventListener('click', () => setPanelOpen(true));
+  $('#panel-close').addEventListener('click', closePanelSheet);
+  $('#panel-backdrop').addEventListener('click', closePanelSheet);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closePanelSheet();
+  });
+  // grown wide: the panel is a column again, so the sheet (and the inert window behind it) goes away
+  wideWindow.addEventListener('change', (event) => {
+    if (event.matches) setPanelOpen(false);
+  });
+
   // ---- wiring
   $('#composer').addEventListener('submit', (event) => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!text || state.busy || !state.token || !state.folder) return;
+    if (!text || state.busy || !state.signedIn || !state.folder) return;
     if (text.length > 4_000) {
       setStatus('That message is over 4,000 characters. Make it shorter.');
       return;
@@ -856,20 +1208,32 @@
   });
   stopButton.addEventListener('click', stop);
   $('#new-task').addEventListener('click', () => {
+    if (!state.signedIn) return;
     if (state.busy) stop();
     newTask();
+  });
+  // closing the tab or window in the middle of a task: ask first (the files already changed stay changed)
+  window.addEventListener('beforeunload', (event) => {
+    if (!state.busy) return;
+    event.preventDefault();
+    event.returnValue = '';
   });
 
   async function start() {
     if (!bridge) {
-      transcript.replaceChildren(el('p', { className: 'error', text: 'Jarvis Code only works inside the JarvisAI desktop app.' }));
+      showUnavailable();
       return;
     }
+    buildModeOptions();
     const savedMode = await bridge.getSaved('mode').catch(() => undefined);
     if (MODES.some((mode) => mode.id === savedMode)) state.mode = savedMode;
     renderMode();
-    const saved = await bridge.getSaved('token').catch(() => undefined);
-    state.token = typeof saved === 'string' ? saved : null;
+    renderHeader();
+    renderChanges();
+    if (!web) {
+      const saved = await bridge.getSaved('token').catch(() => undefined);
+      state.token = typeof saved === 'string' ? saved : null;
+    }
     await loadAccount();
   }
   void start();

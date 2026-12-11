@@ -5,7 +5,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
  * a 24-unit grid, 1.75 wide. (The system symbol sets differ by platform, and Material's look heavy beside SF Symbols.)
  */
 
-export type ReplyIconName = 'copy' | 'check' | 'bookmark' | 'bookmarkFilled' | 'share' | 'branch' | 'globe';
+export type ReplyIconName = 'copy' | 'check' | 'bookmark' | 'bookmarkFilled' | 'share' | 'branch' | 'globe' | 'external';
 
 export function ReplyIcon({ name, color, size = 18 }: { name: ReplyIconName; color: string; size?: number }) {
   const stroke = { stroke: color, strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
@@ -30,6 +30,13 @@ export function ReplyIcon({ name, color, size = 18 }: { name: ReplyIconName; col
           <Path d="M12 14.5V3.5" {...stroke} />
           <Path d="M8 7.5l4-4 4 4" {...stroke} />
           <Path d="M8.5 10.5H7A2.5 2.5 0 0 0 4.5 13v5A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5v-5a2.5 2.5 0 0 0-2.5-2.5h-1.5" {...stroke} />
+        </>
+      ) : name === 'external' ? (
+        // a page that opens in the browser
+        <>
+          <Path d="M13.5 4.5h6v6" {...stroke} />
+          <Path d="M19.5 4.5l-9 9" {...stroke} />
+          <Path d="M17.5 14v3.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2H10" {...stroke} />
         </>
       ) : name === 'branch' ? (
         <>

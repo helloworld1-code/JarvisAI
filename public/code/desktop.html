@@ -1,0 +1,20 @@
+<!doctype html>
+<!--
+  The Jarvis Code window of the Mac and Windows app (desktop/src-tauri/src/lib.rs bundles this folder). bridge.js
+  reaches your folder, commands and Jarvis's API through Tauri; app.js builds the page. No Content-Security-Policy
+  tag here: the app sets none (tauri.conf.json), and one here could get in the way of Tauri's messaging with the app.
+  The website's version of this page is index.html.
+-->
+<html lang="en" data-entry="desktop">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Jarvis Code</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <script src="bridge.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

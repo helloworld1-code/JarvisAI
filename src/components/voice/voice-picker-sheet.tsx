@@ -1,6 +1,6 @@
 import * as Speech from 'expo-speech';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -16,6 +16,7 @@ import {
 } from '@/lib/speaking-voice';
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
+import { LoadingDots } from '@/components/loading/loading-dots';
 
 const MORE_VOICES =
   Platform.OS === 'ios'
@@ -104,7 +105,7 @@ export function VoicePickerSheet({ visible, onClose }: { visible: boolean; onClo
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             <Text style={[styles.caption, { color: c.muted }]}>English accent</Text>
             {voices === null ? (
-              <ActivityIndicator color={c.ink} style={styles.loading} />
+              <LoadingDots color={c.ink} style={styles.loading} />
             ) : (
               <View style={styles.wrap}>
                 {chip('default', 'Phone default', choice.accent === null, () => choose({ ...choice, accent: null, voiceId: null }))}

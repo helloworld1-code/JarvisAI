@@ -1,4 +1,4 @@
-/* The Jarvis Code window, in Jarvis's own colours (src/theme/pip.ts) */
+/* The Jarvis Code window, in Jarvis's own colours (src/theme/pip.ts). The layout is built by app.js. */
 :root {
   --page: #e9e5dd;
   --card: #f4f1eb;
@@ -16,6 +16,7 @@
   --removed-ink: #aa2a2f;
   --code: #f6f7fa;
   --code-ink: #383a42;
+  --shade: rgba(30, 28, 25, 0.28);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -36,6 +37,7 @@
     --removed-ink: #ff8a85;
     --code: #15171e;
     --code-ink: #abb2bf;
+    --shade: rgba(0, 0, 0, 0.5);
     color-scheme: dark;
   }
 }
@@ -66,6 +68,7 @@ pre {
   height: 1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* top bar */
@@ -82,20 +85,15 @@ pre {
   gap: 8px;
   font-weight: 600;
 }
-.folder,
 .account {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
-.folder-name {
-  max-width: 260px;
+.email {
+  max-width: 240px;
   overflow: hidden;
-  padding: 4px 10px;
-  border: 1px solid var(--rim);
-  border-radius: 999px;
-  background: var(--card);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -121,6 +119,12 @@ pre {
   font-weight: 600;
   cursor: pointer;
 }
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 .button.small {
   min-height: 32px;
   padding: 0 12px;
@@ -131,7 +135,8 @@ pre {
   background: var(--card);
   color: var(--ink);
 }
-.button:disabled {
+.button:disabled,
+.link:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -146,9 +151,26 @@ pre {
   cursor: pointer;
 }
 button:focus-visible,
-textarea:focus-visible {
+a:focus-visible,
+textarea:focus-visible,
+input:focus-visible,
+.panel:focus-visible,
+.card:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* the window below the top bar: the conversation, and the side panel to its right */
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.main-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
 /* conversation */
@@ -178,6 +200,18 @@ textarea:focus-visible {
 .card h3 {
   margin: 0 0 10px;
   font-size: 15px;
+}
+/* a card the side panel's list pointed to: a ring that fades out */
+.card.flash {
+  animation: card-flash 1.4s ease-out;
+}
+@keyframes card-flash {
+  from {
+    box-shadow: 0 0 0 3px var(--ink);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
 }
 .pairing {
   margin: 10px auto;
@@ -243,6 +277,9 @@ textarea:focus-visible {
   background: var(--error-fill);
   color: var(--error);
 }
+.error.framed {
+  margin: 24px;
+}
 
 /* approvals */
 .approval {
@@ -280,6 +317,9 @@ textarea:focus-visible {
   align-items: center;
   gap: 10px;
   margin-top: 12px;
+}
+.actions.center {
+  justify-content: center;
 }
 .allowed,
 .denied {
@@ -434,9 +474,283 @@ textarea:focus-visible {
   text-align: center;
 }
 
+/* the side panel: the folder, the permission mode and the files changed in this task */
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 320px;
+  padding: 20px 18px;
+  overflow-y: auto;
+  border-left: 1px solid var(--rim);
+  background: var(--page);
+}
+.panel:focus {
+  outline: none;
+}
+.panel-head {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+/* a thin line between sections, and none above the first or below the last */
+.panel-section + .panel-section {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rim);
+}
+.panel-heading {
+  margin: 0;
+  font-size: 17px;
+}
+.panel-section > p {
+  margin: 0 0 10px;
+}
+.panel-title {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.folder-name {
+  margin: 0 0 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.folder-path {
+  color: var(--muted);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.panel-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.mode-option:hover {
+  background: var(--field);
+}
+.mode-option.checked {
+  border-color: var(--rim);
+  background: var(--card);
+}
+.mode-option input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: var(--ink);
+}
+.mode-option-text {
+  display: flex;
+  flex-direction: column;
+}
+.mode-option-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mode-option-detail {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.change-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.change-row:hover {
+  background: var(--field);
+}
+.file-icon {
+  flex: none;
+  color: var(--muted);
+}
+/* one line: a folder that doesn't fit whole beside the name wraps onto a second line, which is hidden */
+.change-path {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.change-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.change-dir {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.change-count {
+  flex: none;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.change-count.added {
+  color: var(--added-ink);
+}
+.change-count.removed {
+  color: var(--removed-ink);
+}
+.change-count.zero {
+  color: var(--muted);
+}
+.new-tag {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--added);
+  color: var(--added-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.changes-more {
+  margin: 4px 8px 0;
+  font-size: 12.5px;
+}
+.changes-total {
+  margin: 8px 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* narrow windows: the panel folds into this top-bar button */
+.panel-toggle {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 260px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rim);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.panel-toggle-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-toggle-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.panel-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: var(--shade);
+}
+
+@media (max-width: 899px) {
+  .panel {
+    display: none;
+  }
+  .panel-toggle {
+    display: inline-flex;
+  }
+  body.panel-open .panel {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(340px, 88vw);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
+    animation: panel-in 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  body.panel-open .panel-backdrop {
+    display: block;
+  }
+  .panel-head {
+    display: flex;
+  }
+}
+@keyframes panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.panel-open .panel {
+    animation: none;
+  }
+}
+
+/* no folder access here (a browser without it, or the desktop page outside the app): just the message */
+body.unavailable .panel,
+body.unavailable .panel-toggle,
+body.unavailable .composer-area,
+body.unavailable #new-task {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .topbar {
     flex-wrap: wrap;
+  }
+  .email {
+    max-width: 140px;
   }
   .you {
     max-width: 100%;
