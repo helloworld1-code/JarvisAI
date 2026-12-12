@@ -9,3 +9,8 @@ export function formatTimeLeft(date: Date, now = Date.now()) {
   const hours = Math.floor(minutes / 60);
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }
+
+/** "Sunday 7:00 AM" in your own time format, for the weekly reset */
+export function formatResetDay(date: Date) {
+  return `${date.toLocaleDateString([], { weekday: 'long' })} ${formatResetTime(date)}`;
+}

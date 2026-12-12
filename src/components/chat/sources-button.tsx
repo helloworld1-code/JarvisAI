@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native';
 
 import { SourceIcon } from '@/components/chat/source-icon';
 import type { CitedSource } from '@/lib/jarvis-chat';
@@ -25,15 +25,12 @@ export function SourcesButton({ sources, onPress }: { sources: CitedSource[]; on
       accessibilityRole="button"
       accessibilityLabel={`${label}. Show the web pages this answer cites`}
       onPress={onPress}
-      style={(state) => [
-        styles.button,
-        { borderColor: c.rim, backgroundColor: hovered(state) ? c.field : c.card },
-        state.pressed && styles.pressed,
-      ]}>
+      hitSlop={Platform.OS === 'web' ? undefined : { top: 6, bottom: 6 }}
+      style={(state) => [styles.button, { borderColor: c.rim, backgroundColor: hovered(state) ? c.field : c.card }, state.pressed && styles.pressed]}>
       <View style={styles.stack}>
         {icons.map((source, index) => (
           <View key={source.domain} style={[index > 0 && styles.overlap, { zIndex: icons.length - index }]}>
-            <SourceIcon domain={source.domain} faviconUrl={source.faviconUrl} size={20} ring={c.card} />
+            <SourceIcon domain={source.domain} faviconUrl={source.faviconUrl} size={18} ring={c.card} />
           </View>
         ))}
       </View>
@@ -48,13 +45,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 36,
-    borderRadius: 18,
+    // a 32-point chip (44 points of tap area on phones)
+    minHeight: 32,
+    borderRadius: 16,
     borderCurve: 'continuous',
     borderWidth: 1,
-    paddingLeft: 7,
-    paddingRight: 13,
-    marginTop: 8,
+    paddingLeft: 6,
+    paddingRight: 12,
   },
   stack: { flexDirection: 'row', alignItems: 'center' },
   overlap: { marginLeft: -7 },

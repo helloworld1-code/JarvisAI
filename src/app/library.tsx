@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
+import { ScreenTopBar } from '@/components/screen-top-bar';
 import { Surface as GlassSurface } from '@/components/pip-surface';
 import { FONT, usePipColors, useStableColorScheme } from '@/theme/pip';
 import { useSavedReplies } from '@/context/saved-replies';
@@ -103,20 +104,7 @@ export default function LibraryScreen() {
         <title>Library · JarvisAI</title>
       </Head>
 
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={10}
-          onPress={goBack}
-          style={({ pressed }) => [styles.backButtonPressable, pressed && styles.pressed]}>
-          <GlassSurface dark={dark} accent={accentTokens.accent} fallbackColor={palette.surface} style={styles.backButton}>
-            <Text style={[styles.backIcon, { color: palette.text }]}>‹</Text>
-          </GlassSurface>
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: palette.text }]}>Library</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+      <ScreenTopBar title="Library" topInset={insets.top} onBack={goBack} />
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 20) + 20 }]}
@@ -216,12 +204,6 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, overflow: 'hidden' },
-  header: { minHeight: 58, paddingHorizontal: 20, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  backButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  backButtonPressable: { width: 38, height: 38, borderRadius: 19 },
-  backIcon: { fontFamily: FONT.regular, fontSize: 31, lineHeight: 34, marginTop: -3 },
-  headerTitle: { fontFamily: FONT.medium, fontSize: 18, lineHeight: 24, letterSpacing: -0.3 },
-  headerSpacer: { width: 38, height: 38 },
   scrollContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 12 },
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', gap: 12 },
   search: { fontFamily: FONT.regular, height: 46, borderRadius: 23, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 18, fontSize: 15 },

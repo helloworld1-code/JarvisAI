@@ -1,14 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { focusRingStyle, useFocusRing } from '@/components/ui/focus-ring';
 
 import { FONT, usePipColors } from '@/theme/pip';
+
+// the web: 28-point buttons; phones: the same 28-point circle in a 44-point square, so every tap lands
+const BOX = Platform.OS === 'web' ? 28 : 44;
 
 /**
  * One of the small buttons under a reply (copy, save, share, …): a quiet icon that gets a soft round background on
  * hover or press, and a small label under it ("Copy") once a mouse has rested on it for a moment, or the keyboard
- * focuses it. Below, so it never covers the reply (or to its left, for a button in a box's top-right corner). Each
- * button is as wide as its 32-point circle, so the icons sit close together; with 4 points more above and below, its
- * whole 32 × 44 area responds to taps, with no overlap.
+ * focuses it. Below, so it never covers the reply (or to its left, for a button in a box's top-right corner). On the
+ * web each button is its 28-point circle; on phones the circle sits in a 44-point square, with no overlap.
  */
 export function ReplyActionButton({
   label,
@@ -31,6 +35,7 @@ export function ReplyActionButton({
   const c = usePipColors();
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
+  const ring = useFocusRing();
   // like a system tooltip: the label waits a moment, so passing over the row doesn't flash labels
   const [showTip, setShowTip] = useState(false);
   useEffect(() => {
@@ -48,15 +53,26 @@ export function ReplyActionButton({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={selected === undefined ? undefined : { selected }}
-        hitSlop={{ top: 4, bottom: 4 }}
         onPress={onPress}
         onHoverIn={() => setPointed(true)}
         onHoverOut={() => setPointed(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={(event) => {
+          setFocused(true);
+          ring.onFocus(event);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          ring.onBlur();
+        }}
         style={styles.button}>
         {({ pressed }) => (
-          <View style={[styles.circle, (pointed || pressed || focused) && { backgroundColor: c.field }, pressed && styles.pressed]}>
+          <View
+            style={[
+              styles.circle,
+              (pointed || pressed || focused) && { backgroundColor: c.field },
+              pressed && styles.pressed,
+              ring.focusVisible && focusRingStyle(c.ink),
+            ]}>
             {children}
           </View>
         )}
@@ -76,13 +92,13 @@ export function ReplyActionButton({
 
 const styles = StyleSheet.create({
   slot: { position: 'relative', alignItems: 'center' },
-  button: { width: 32, height: 36, alignItems: 'center', justifyContent: 'center' },
-  circle: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  button: { width: BOX, height: BOX, alignItems: 'center', justifyContent: 'center' },
+  circle: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.7 },
   // a wide, invisible lane under the button so the label sits on one line, centred below the icon
-  tipLane: { position: 'absolute', top: 38, left: -70, right: -70, alignItems: 'center', zIndex: 5 },
+  tipLane: { position: 'absolute', top: BOX + 4, left: -70, right: -70, alignItems: 'center', zIndex: 5 },
   // or a lane to the left of the button, the label's end 6 points from the icon, level with it
-  tipLaneLeft: { position: 'absolute', top: 0, bottom: 0, right: 38, width: 180, alignItems: 'flex-end', justifyContent: 'center', zIndex: 5 },
+  tipLaneLeft: { position: 'absolute', top: 0, bottom: 0, right: BOX + 6, width: 180, alignItems: 'flex-end', justifyContent: 'center', zIndex: 5 },
   tip: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   tipText: { fontFamily: FONT.medium, fontSize: 11, letterSpacing: 0.1 },
 });

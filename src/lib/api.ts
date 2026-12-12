@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 
 import { API_URL } from '@/lib/api-url';
 import { authClient } from '@/lib/auth-client';
-import { formatResetTime } from '@/lib/usage-format';
+import { formatResetDay, formatResetTime } from '@/lib/usage-format';
 
 /** A failed request to JarvisAI's server, with a message that can be shown as it is */
 export class ApiError extends Error {
@@ -23,9 +23,14 @@ export async function sessionHeaders(): Promise<Record<string, string>> {
   return cookie ? { cookie } : {};
 }
 
-/** The message for an error answer, saying when the 5-hour limit resets if that's the reason */
+/** The message for an error answer, saying when the 5-hour or weekly limit resets if that's the reason */
 export function errorMessage(body: unknown, status: number) {
-  const { error, limit, resetsAt } = (body ?? {}) as { error?: unknown; limit?: unknown; resetsAt?: unknown };
+  const { error, limit, resetsAt, weekly } = (body ?? {}) as { error?: unknown; limit?: unknown; resetsAt?: unknown; weekly?: unknown };
+  if (limit === true && weekly === true) {
+    return typeof resetsAt === 'string'
+      ? `You’ve used your Jarvis limit for this week. It resets ${formatResetDay(new Date(resetsAt))}.`
+      : 'You’ve used your Jarvis limit for this week. Try again later.';
+  }
   if (limit === true) {
     return typeof resetsAt === 'string'
       ? `You’ve used your Jarvis limit for these 5 hours. It resets at ${formatResetTime(new Date(resetsAt))}.`

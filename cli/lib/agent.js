@@ -23,7 +23,7 @@ const SECRET_FOLDER = /^(\.ssh|\.aws|\.gnupg|\.git)$/i;
 export const MODES = [
   { id: 'manual', label: 'Manual', detail: 'asks before every edit and every command' },
   { id: 'acceptEdits', label: 'Accept edits', detail: 'changes files without asking; asks before commands' },
-  { id: 'auto', label: 'Auto', detail: 'also runs simple checks (tests, builds, git status) without asking' },
+  { id: 'auto', label: 'Auto', detail: 'edits files and runs simple checks (tests, builds, git status) without asking; asks before new files' },
   { id: 'plan', label: 'Plan', detail: 'only looks around and shows a plan; changes nothing' },
 ];
 export const modeInfo = (id) => MODES.find((mode) => mode.id === id) ?? MODES[0];
@@ -225,6 +225,7 @@ export class CodeSession {
   gate(kind, command) {
     const mode = this.getMode();
     if (mode === 'plan') return 'refuse';
+    if (kind === 'create') return mode === 'manual' || mode === 'auto' ? 'ask' : 'go';
     if (kind === 'edit') return mode === 'manual' ? 'ask' : 'go';
     return mode === 'auto' && isSimpleCheck(command) ? 'go' : 'ask';
   }
@@ -237,16 +238,16 @@ export class CodeSession {
       return true;
     }
     const options =
-      kind === 'edit'
+      kind === 'edit' || kind === 'create'
         ? [{ label: 'Yes' }, { label: 'Yes, and don’t ask again for edits', detail: 'switches to Accept edits' }, { label: 'No' }]
         : [{ label: 'Yes' }, { label: 'No' }];
-    const choice = await this.ui.choose({ title: kind === 'edit' ? 'Make this change?' : 'Run this command?', options, accent: amber });
+    const choice = await this.ui.choose({ title: kind === 'edit' || kind === 'create' ? 'Make this change?' : 'Run this command?', options, accent: amber });
     this.ui.whileBusy(() => this.stop());
     if (choice === null) {
       this.stop();
       return false;
     }
-    if (kind === 'edit' && choice === 1) this.setMode('acceptEdits');
+    if ((kind === 'edit' || kind === 'create') && choice === 1) this.setMode('acceptEdits');
     return options[choice].label !== 'No';
   }
 
@@ -280,7 +281,7 @@ export class CodeSession {
     const info = await stat(full).catch(() => null);
     if (info?.isDirectory()) throw new ToolError(`${display} is a folder.`);
     const before = info ? await readFile(full, 'utf8') : '';
-    if (!(await this.allowed('edit', `${info ? 'Replace all of' : 'Create'} ${display}`, diffLines(before.replace(/\r\n/g, '\n'), content)))) {
+    if (!(await this.allowed(info ? 'edit' : 'create', `${info ? 'Replace all of' : 'Create'} ${display}`, diffLines(before.replace(/\r\n/g, '\n'), content)))) {
       return `The user did not allow writing ${display}.`;
     }
     await mkdir(dirname(full), { recursive: true });

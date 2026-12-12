@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
-  Animated,
   DevSettings,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  type LayoutChangeEvent,
   type PressableStateCallbackType,
   Share,
   ScrollView,
@@ -18,7 +18,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Image } from 'expo-image';
 import * as DocumentPicker from 'expo-document-picker';
 import { ImageManipulator as ImageManipulatorAPI, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
@@ -29,8 +28,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 
-import { AccountMenu } from '@/components/account-menu';
 import { CodeFolderNote } from '@/components/chat/code-folder-note';
+import { HomeHero } from '@/components/chat/home-hero';
+import { ProjectBanner } from '@/components/chat/project-banner';
 import { CodePanel, SessionInfoSheet, type SideTab } from '@/components/chat/code-panel';
 import { CodeStatusPill, CodeWorkSummary, CodeWorkView, type CodeStatus } from '@/components/chat/code-work';
 import { canOpenFolder, closeFolder, openFolder, pickFolder, subscribeToFolder } from '@/lib/code/folder';
@@ -50,24 +50,41 @@ import {
 import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
 import { isDesktopApp } from '@/lib/desktop-signin';
 import { ChatActionsSheet, type ChatActionsTarget } from '@/components/chat/chat-actions-sheet';
-import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
+import { MessageActionsSheet, type MessageSheetActions } from '@/components/chat/message-actions-sheet';
+import { PhoneTopBar } from '@/components/chat/phone-top-bar';
+import { useScreenReader } from '@/hooks/use-screen-reader';
+import { Sidebar, type SidebarProps } from '@/components/sidebar/sidebar';
+import { SidebarDrawer } from '@/components/sidebar/sidebar-drawer';
+import { useSidebarWidth } from '@/components/sidebar/sidebar-metrics';
+import { SidebarRail } from '@/components/sidebar/sidebar-rail';
+import { useChatNavHistory, type ChatPlace } from '@/hooks/use-chat-nav-history';
+import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed';
 import { personalInstructions, usePreferences, usePreferencesLoaded } from '@/lib/preferences';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
-import { PipPeekCard, useStableColorScheme } from '@/components/auth/auth-ui';
+import { useStableColorScheme } from '@/components/auth/auth-ui';
 import { ComposerOptions } from '@/components/chat/composer-options';
+import { CommandChip } from '@/components/composer/command-chip';
+import { CommandSheet } from '@/components/composer/command-sheet';
+import { Composer } from '@/components/composer/composer';
+import { SystemNote } from '@/components/chat/system-note';
+import { useChatCommands } from '@/hooks/use-chat-commands';
 import { ThinkingIndicator } from '@/components/chat/thinking-indicator';
+import { ThinkingRow } from '@/components/chat/thinking-row';
+import { ThreadFade } from '@/components/chat/thread-fade';
+import { UserMessage } from '@/components/chat/user-message';
 import { PlanCard, researchReplyText } from '@/components/chat/plan-card';
 import { SourcesButton } from '@/components/chat/sources-button';
 import { SourcesSheet } from '@/components/chat/sources-sheet';
 import { AUTO_MODEL_ID, getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
+import { JumpToLatest } from '@/components/chat/jump-to-latest';
+import { MessageActions } from '@/components/chat/message-actions';
 import { ReplyActionButton } from '@/components/chat/reply-action-button';
 import { ReplyIcon } from '@/components/chat/reply-icons';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
-import { GlassBackdrop, glassSurface, useGlassMode } from '@/components/glass';
-import { Surface } from '@/components/pip-surface';
+import { GlassBackdrop, GlassButton, GlassGroup, glassSurface, useGlassMode } from '@/components/glass';
 import { DotWave } from '@/components/voice/dot-wave';
 import { FONT, PALETTE, useHydrated } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
@@ -102,7 +119,6 @@ import { catchUpRun, stopResearchRun } from '@/lib/research-run';
 import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
 import { readPickedTextFile } from '@/lib/read-picked-text';
-import { LoadingDots } from '@/components/loading/loading-dots';
 
 /** React Native Web reports hover to Pressable styles; React Native's types leave it out */
 // true only on the web with a mouse or trackpad (CSS "hover: hover"); touch screens such as iPad can't hover
@@ -118,40 +134,22 @@ const subscribeHover = (onChange: () => void) => {
 const getCanHover = () => hoverQuery()?.matches ?? false;
 const getServerCanHover = () => false;
 
-/** "Thought for 6s" (or "Thought for a moment" under a second) */
-const thoughtLabel = (ms?: number) => {
-  const seconds = Math.round((ms ?? 0) / 1000);
-  return seconds < 1 ? 'Thought for a moment' : `Thought for ${seconds}s`;
-};
+/**
+ * The thread's layout (from the conversation spec): a centred column, 760 wide in Jarvis Chat and 800 in Jarvis Code,
+ * with 28 points of side padding on desktop (14 on phones); 20 points from your message to Jarvis's reply and 28 from
+ * a reply to your next message.
+ */
+const CHAT_COLUMN = 760;
+const CODE_COLUMN = 800;
+const USER_GAP = 28;
+const REPLY_GAP = 20;
+const THREAD_BOTTOM = 24;
 
 const isHovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
 type NavigationItem = 'New chat' | 'Search' | 'Projects' | 'Library' | 'Settings';
-type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null; updatedAt?: string };
+type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null; updatedAt?: string; mode?: Workspace };
 
-const DAY = 24 * 60 * 60 * 1000;
-
-/** Splits chats (newest first) into Today, Yesterday, Previous 7 days, Previous 30 days and Older */
-function groupByDate<T extends { updatedAt?: string }>(items: T[]): { label: string; items: T[] }[] {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const today = startOfToday.getTime();
-  const groups: { label: string; items: T[] }[] = [];
-  for (const item of items) {
-    const time = item.updatedAt ? Date.parse(item.updatedAt) : Date.now();
-    const label =
-      time >= today ? 'Today'
-        : time >= today - DAY ? 'Yesterday'
-          : time >= today - 7 * DAY ? 'Previous 7 days'
-            : time >= today - 30 * DAY ? 'Previous 30 days'
-              : 'Older';
-    const last = groups[groups.length - 1];
-    if (last?.label === label) last.items.push(item);
-    else groups.push({ label, items: [item] });
-  }
-  return groups;
-}
-const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 function conversationTitle(messages: ChatTurn[]) {
   const firstPrompt = messages.find((turn) => turn.role === 'user')?.content.trim();
   if (!firstPrompt) return 'New conversation';
@@ -175,7 +173,6 @@ type IconName =
   | 'wifi.slash'
   | 'chevron.right'
   | 'chevron.down'
-  | 'bubble.left'
   | 'eyeglasses'
   | 'checkmark.circle'
   | 'doc.on.doc'
@@ -214,7 +211,6 @@ const androidSymbolNames = {
   folder: 'folder',
   'chevron.right': 'chevron_right',
   'chevron.down': 'expand_more',
-  'bubble.left': 'chat_bubble_outline',
   eyeglasses: 'eyeglasses',
   'checkmark.circle': 'check_circle',
   'doc.on.doc': 'content_copy',
@@ -272,7 +268,20 @@ export default function HomeScreen() {
     && networkState.isInternetReachable !== false
     && !networkProbeFailed;
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
+  // phones and small windows: the thread's tighter padding and wider bubbles
+  const narrowThread = width < 768;
+  // phones and tablets in portrait (no persistent sidebar): the floating top bar [☰] title [⋯] [✎]
+  const floatingBar = width < 1024;
+  // phones: the top bar floats over the thread, which starts under it (measured, as the project banner adds to it)
+  const [phoneBarHeight, setPhoneBarHeight] = useState(0);
+  // phones: a long-pressed reply's actions, shown as a sheet
+  const [messageSheet, setMessageSheet] = useState<MessageSheetActions | null>(null);
+  // the phone apps: replies open their actions with a long press (the web, and screen readers, keep the row under every reply)
+  const screenReader = useScreenReader();
+  const longPressReplies = narrowThread && Platform.OS !== 'web' && !screenReader;
+  const threadTop = floatingBar ? (narrowThread ? 14 : 28) + phoneBarHeight : 28;
+  const threadPad = narrowThread ? 16 : 28;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [incognitoMode, setIncognitoMode] = useState(false);
   const [normalMessages, setNormalMessages] = useState<ChatTurn[]>([]);
@@ -322,21 +331,23 @@ export default function HomeScreen() {
   const [copiedReplyKey, setCopiedReplyKey] = useState<string | null>(null);
   const [chatQuery, setChatQuery] = useState('');
   const [hoveredReply, setHoveredReply] = useState<number | null>(null);
-  const [hoveredChat, setHoveredChat] = useState<string | null>(null);
   // the sidebar's search box, opened by its Search row (or Cmd/Ctrl+K on the web)
   const [searchOpen, setSearchOpen] = useState(false);
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  // wide windows: the sidebar collapsed to its 56-point rail (Cmd/Ctrl+B), remembered for each account
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
+  const sidebarWidth = useSidebarWidth();
   // the chat whose "⋯" menu is open (Rename, Move to project, Delete)
   const [chatActions, setChatActions] = useState<ChatActionsTarget | null>(null);
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
-  const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
-  const [attachmentMenuPosition, setAttachmentMenuPosition] = useState<{ left: number; bottom: number } | null>(null);
   const [isPreparingAttachment, setIsPreparingAttachment] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  // what the last "/" command did, as a centered note in the thread (until the next message)
+  const [commandNote, setCommandNote] = useState<string | null>(null);
   // a reply being written: the model's thinking, then its answer (see streamJarvisReply)
   const [liveReply, setLiveReply] = useState<ReplyProgress | null>(null);
   const [liveModelLabel, setLiveModelLabel] = useState('a free model');
@@ -353,11 +364,14 @@ export default function HomeScreen() {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const composerAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const messageListRef = useRef<FlatList<ChatTurn>>(null);
   // set when a saved chat opens: its rows lay out over a few frames, so keep jumping to the latest message until
   // they settle (a short window, so it never fights someone scrolling up)
   const jumpToLatest = useRef(false);
+  // whether the chat is scrolled to its end: a reply being written is only followed from there, and the round
+  // "jump to latest" button shows once you have scrolled up a little way
+  const atThreadEnd = useRef(true);
+  const [showJump, setShowJump] = useState(false);
   // After you send, your message moves to the top of the chat and Jarvis's reply grows below it (it isn't pushed out
   // of view). The space under the last exchange is filled so the message can sit at the top; heights are measured.
   const [pinned, setPinned] = useState<{ index: number; content: string } | null>(null);
@@ -370,7 +384,6 @@ export default function HomeScreen() {
   const pinScrollUntil = useRef(0);
   const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
-  const drawerProgress = useMemo(() => new Animated.Value(0), []);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
   // The menu lists this workspace's chats (Chat or Code); inside a project, only that project's.
   const workspaceConversations = chatHistory.conversations.filter((conversation) => (conversation.mode ?? 'chat') === workspace);
@@ -431,19 +444,6 @@ export default function HomeScreen() {
     setNetworkRecheck((count) => count + 1);
   };
 
-  const measureAttachmentMenu = useCallback(() => {
-    if (!attachmentMenuOpen) return;
-    requestAnimationFrame(() => {
-      composerAnchorRef.current?.measureInWindow((x, y) => {
-        const left = Math.round(Math.max(12, x));
-        const bottom = Math.round(Math.max(12, height - y + 12));
-        setAttachmentMenuPosition((current) =>
-          current?.left === left && current.bottom === bottom ? current : { left, bottom },
-        );
-      });
-    });
-  }, [attachmentMenuOpen, height]);
-
   // the Pip look (see src/theme/pip.ts); the keys are the screen's long-standing colour roles
   const colors = useMemo(() => {
     const p = dark ? PALETTE.dark : PALETTE.light;
@@ -482,22 +482,6 @@ export default function HomeScreen() {
   useEffect(() => {
     pip.setOffline(!isOnline);
   }, [pip, isOnline]);
-
-  useEffect(() => {
-    if (drawerOpen) {
-      Animated.timing(drawerProgress, {
-        toValue: 1,
-        duration: 240,
-        useNativeDriver: USE_NATIVE_DRIVER,
-      }).start();
-    } else {
-      drawerProgress.setValue(0);
-    }
-  }, [drawerOpen, drawerProgress]);
-
-  useEffect(() => {
-    if (attachmentMenuOpen) measureAttachmentMenu();
-  }, [attachmentMenuOpen, height, width, pendingAttachments.length, measureAttachmentMenu]);
 
   useEffect(() => {
     // Jarvis's own server answers /health (API_URL: on a phone in development, localhost is already swapped for the
@@ -566,10 +550,9 @@ export default function HomeScreen() {
       ? pinned.index
       : null;
   // room under the pinned exchange, so your message can sit at the top of the chat while the reply is short
-  const LIST_GAP = 16;
-  const LIST_PADDING = 14 + 20;
-  const pinnedTail =
-    pinnedHeights.user + LIST_GAP + (pinnedHeights.reply ? pinnedHeights.reply + LIST_GAP : 0) + pinnedHeights.live;
+  // (the live part measures its own 20-point gap above it)
+  const LIST_PADDING = threadTop + THREAD_BOTTOM;
+  const pinnedTail = pinnedHeights.user + (pinnedHeights.reply ? REPLY_GAP + pinnedHeights.reply : 0) + pinnedHeights.live;
   const pinSpace = pinnedIndex !== null && pinnedHeights.user > 0 && listHeight > 0 ? Math.max(0, listHeight - LIST_PADDING - pinnedTail) : 0;
 
   const pinReady = pinnedIndex !== null && pinnedHeights.user > 0 && listHeight > 0;
@@ -583,7 +566,8 @@ export default function HomeScreen() {
     }
     // scroll to the message itself (not the end), so it lines up with the top padding exactly like the first message
     if (now < pinScrollUntil.current && pinnedIndex !== null)
-      messageListRef.current?.scrollToIndex({ index: pinnedIndex, viewPosition: 0, viewOffset: 14, animated: false });
+      // (a message after the first has its gap above it, inside its row)
+      messageListRef.current?.scrollToIndex({ index: pinnedIndex, viewPosition: 0, viewOffset: threadTop - (pinnedIndex > 0 ? USER_GAP : 0), animated: false });
   };
 
   // Normal chats are saved to history as they happen; only incognito chats are
@@ -622,7 +606,6 @@ export default function HomeScreen() {
     requestGeneration.current += 1;
     setMessage('');
     setPendingAttachments([]);
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setIsSending(false);
     archiveConversation(activeMessages, incognitoMode);
@@ -635,8 +618,9 @@ export default function HomeScreen() {
     Keyboard.dismiss();
   };
 
-  // Cmd/Ctrl+K opens the chat search in the sidebar (the drawer on narrow windows) and puts the cursor in it; not
-  // while another screen (Settings) is open on top
+  // Cmd/Ctrl+K opens the chat search in the sidebar (the drawer on narrow windows, opening a collapsed sidebar) and puts
+  // the cursor in it; Cmd/Ctrl+B collapses or opens the sidebar (the drawer on narrow windows). Not while another screen
+  // (Settings) is open on top
   const screenFocused = useRef(true);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   useFocusEffect(
@@ -651,17 +635,24 @@ export default function HomeScreen() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (event: KeyboardEvent) => {
       if (!screenFocused.current) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
         event.preventDefault();
         setShowProjects(false);
         setSearchOpen(true);
         if (window.innerWidth < 1024) setDrawerOpen(true);
+        else setSidebarCollapsed(false);
         setTimeout(() => searchInputRef.current?.focus(), 0);
+      } else if (key === 'b') {
+        event.preventDefault();
+        if (window.innerWidth < 1024) setDrawerOpen((open) => !open);
+        else setSidebarCollapsed((collapsed) => !collapsed);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setSidebarCollapsed]);
 
   // Settings → Delete all chats: leave the open chat too, without saving it again
   useEffect(
@@ -704,7 +695,6 @@ export default function HomeScreen() {
     requestGeneration.current += 1;
     setMessage('');
     setPendingAttachments([]);
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setIsSending(false);
     if (incognitoMode) {
@@ -736,7 +726,6 @@ export default function HomeScreen() {
     }, 1500);
     setMessage('');
     setPendingAttachments([]);
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setIsSending(false);
     setDrawerOpen(false);
@@ -759,7 +748,6 @@ export default function HomeScreen() {
     }
     setMessage('');
     setPendingAttachments([]);
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setIsSending(false);
     inputRef.current?.focus();
@@ -984,7 +972,6 @@ export default function HomeScreen() {
   };
 
   const chooseCamera = async () => {
-    setAttachmentMenuOpen(false);
     setChatError(null);
     try {
       if (Platform.OS !== 'web') {
@@ -1002,7 +989,6 @@ export default function HomeScreen() {
   };
 
   const choosePhotos = async () => {
-    setAttachmentMenuOpen(false);
     setChatError(null);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -1017,7 +1003,6 @@ export default function HomeScreen() {
   };
 
   const chooseFiles = async () => {
-    setAttachmentMenuOpen(false);
     setChatError(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -1070,12 +1055,10 @@ export default function HomeScreen() {
   const openWebSearch = async () => {
     const query = message.trim().replace(/^search the web for:\s*/i, '');
     if (!query) {
-      setAttachmentMenuOpen(false);
       setMessage('');
       setChatError('Type what you want to search, then choose + → Plugins → Search the web.');
       return;
     }
-    setAttachmentMenuOpen(false);
     try {
       await Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(query)}`);
     } catch {
@@ -1141,7 +1124,6 @@ export default function HomeScreen() {
       setMessage('');
       setPendingAttachments([]);
     }
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setReplyError(null);
     setModelNotice(null);
@@ -1210,9 +1192,9 @@ export default function HomeScreen() {
     work.items.filter((item) => item.kind === 'change' && (item.state === 'allowed' || item.state === 'auto')).map((item) => item.id);
 
   /** Undo under a reply: puts its files back, marks its changes undone and saves the chat */
-  const undoReply = async (index: number) => {
+  const undoReply = async (index: number): Promise<number> => {
     const turn = activeMessages[index];
-    if (!turn?.work) return;
+    if (!turn?.work) return 0;
     const { undone, leftAlone, deleteYourself } = await undoChanges(madeChanges(turn.work));
     if (undone.length) {
       const work: CodeWork = {
@@ -1233,6 +1215,7 @@ export default function HomeScreen() {
     ].filter(Boolean);
     if (notes.length) setModelNotice(notes.join(' '));
     else if (!undone.length) setModelNotice('There was nothing left to undo.');
+    return undone.length;
   };
 
   const carryOutPlan = (mode: CodeMode | null) => {
@@ -1276,7 +1259,6 @@ export default function HomeScreen() {
       setMessage('');
       setPendingAttachments([]);
     }
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setReplyError(null);
     setModelNotice(null);
@@ -1492,7 +1474,6 @@ export default function HomeScreen() {
     }
     if (!isOnline) return;
     setChatError(null);
-    setAttachmentMenuOpen(false);
     Keyboard.dismiss();
     try {
       await voiceInput.start();
@@ -1511,19 +1492,10 @@ export default function HomeScreen() {
   const openVoiceMode = () => {
     if (!isOnline || voiceInput.isRecording || isTranscribing) return;
     Keyboard.dismiss();
-    setAttachmentMenuOpen(false);
     setChatError(null);
     setVoiceModeOpen(true);
   };
 
-  const voiceModeIcon = (name: 'close' | 'mic' | 'micOff', color: string, size: number) =>
-    name === 'close'
-      ? icon('xmark', '×', color, size)
-      : name === 'micOff'
-        ? icon('mic.slash', '⌀', color, size)
-        : icon('mic', '⌁', color, size);
-
-  const drawerWidth = Math.min(328, Math.max(280, width - 48));
   const wide = width >= 1024;
   const icon = (name: IconName, fallback: string, color = colors.icon, size = 21) => {
     const platformName: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } = {
@@ -1534,497 +1506,272 @@ export default function HomeScreen() {
     return (
       <SymbolView
         name={platformName}
-        fallback={<Text style={{ color, fontSize: size, lineHeight: size + 2 }}>{fallback}</Text>}
+        fallback={<Text style={{ color, fontFamily: FONT.regular, fontSize: size, lineHeight: size + 2 }}>{fallback}</Text>}
         tintColor={color}
         size={size}
       />
     );
   };
 
-  const navRow = (item: NavigationItem, symbol: IconName, fallback: string, active = false) => (
-    <Pressable
-      key={item}
-      accessibilityRole="button"
-      accessibilityLabel={item}
-      accessibilityState={{ selected: active }}
-      onPress={() => chooseNavigation(item)}
-      style={(state) => [
-        styles.navigationItem, isHovered(state) && { backgroundColor: colors.accentSoft },
-        active && { backgroundColor: colors.accentSoft },
-        state.pressed && styles.pressed,
-      ]}>
-      <View style={styles.navigationIcon}>
-        {icon(symbol, fallback, active ? colors.accentText : colors.icon, 19)}
-      </View>
-      <Text
-        style={[
-          styles.navigationLabel,
-          { color: active ? colors.accentText : colors.primaryText, fontFamily: active ? FONT.semibold : FONT.medium },
-        ]}>
-        {item}
-      </Text>
-    </Pressable>
-  );
+  // back and forward in the sidebar header: the chats opened in this visit (not in a temporary chat)
+  const chatNavHistory = useChatNavHistory({
+    current: { id: activeConversationId, workspace },
+    enabled: !incognitoMode,
+    exists: (id) => chatHistory.conversations.some((item) => item.id === id),
+  });
+  const goToPlace = (place: ChatPlace | null) => {
+    if (!place) return;
+    if (place.id) openChatById(place.id);
+    else {
+      startNewChat();
+      setWorkspace(place.workspace);
+    }
+  };
 
-  const toolMenuRow = (
-    title: string,
-    symbol: IconName,
-    fallback: string,
-    onPress: () => void,
-    options: { disabled?: boolean; chevron?: boolean; selected?: boolean; detail?: string } = {},
-  ) => (
-    <Pressable
-      key={title}
-      accessibilityRole="button"
-      accessibilityLabel={options.detail ? `${title}, ${options.detail}` : title}
-      accessibilityState={{ disabled: options.disabled, selected: options.selected }}
-      disabled={options.disabled}
-      onPress={onPress}
-      style={(state) => [styles.toolMenuItem, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && !options.disabled && styles.pressed, options.disabled && styles.disabledToolMenuItem]}>
-      <View style={[styles.toolMenuIcon, { backgroundColor: colors.accentSoft }]}>
-        {icon(symbol, fallback, options.disabled ? colors.tertiaryText : colors.accentText, 19)}
-      </View>
-      <View style={styles.toolMenuCopy}>
-        <Text style={[styles.toolMenuTitle, { color: options.disabled ? colors.secondaryText : colors.primaryText }]}>{title}</Text>
-        {options.detail ? <Text style={[styles.toolMenuDetail, { color: colors.tertiaryText }]}>{options.detail}</Text> : null}
-      </View>
-      {options.selected ? icon('checkmark.circle', '✓', colors.accent, 19) : null}
-      {options.chevron ? icon('chevron.right', '›', colors.tertiaryText, 17) : null}
-    </Pressable>
-  );
+  const openSidebarSearch = () => {
+    setSidebarCollapsed(false);
+    setShowProjects(false);
+    setSearchOpen(true);
+    setTimeout(() => searchInputRef.current?.focus(), 0);
+  };
+  const openSidebarProjects = () => {
+    setSidebarCollapsed(false);
+    setShowAllChats(false);
+    setShowProjects(true);
+    void projectStore.refresh();
+  };
 
-  const attachmentMenu = attachmentMenuOpen ? (
-    <View
-      accessibilityViewIsModal
-      style={[
-        styles.attachmentMenu,
-        {
-          left: attachmentMenuPosition?.left ?? 16,
-          bottom: attachmentMenuPosition?.bottom ?? 12,
-          shadowColor: colors.shadow,
-        },
-      ]}>
-      <Surface
-        dark={dark}
-        accent={colors.accent}
-        fallbackColor={colors.composer}
-        style={[StyleSheet.absoluteFill, { borderRadius: 26 }]}>
-        <View />
-      </Surface>
-      <View style={styles.attachmentMenuContents}>
-      {toolMenuRow('Camera', 'camera', '◉', () => void chooseCamera())}
-      {toolMenuRow('Photos', 'photo', '▧', () => void choosePhotos())}
-      {toolMenuRow('Files', 'doc.text', '▤', () => void chooseFiles())}
-      {toolMenuRow('Search the web', 'globe', '◎', () => void openWebSearch(), { detail: 'Opens Google with what you typed' })}
-      </View>
-    </View>
-  ) : null;
-
-  // the menu: a slide-in drawer on phones, always shown as a sidebar on wide (desktop / tablet landscape) windows
-  const menuContent = (
-    <>
-            {/* Jarvis Chat / Jarvis Code: each chat remembers which side it belongs to */}
-            <View style={styles.drawerHeader}>
-              <WorkspaceSwitch value={workspace} onChange={changeWorkspace} />
-            </View>
-
-            <View style={styles.primaryNavigation}>
-              {navRow('New chat', 'plus', '+')}
-              {navRow('Search', 'magnifyingglass', '⌕', searchOpen || Boolean(chatQuery))}
-              {navRow('Projects', 'folder', '▱', showProjects)}
-              {navRow('Library', 'books.vertical', '▤')}
-            </View>
-
-            {searchOpen || chatQuery ? (
-            <View style={[styles.chatSearch, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
-              {icon('magnifyingglass', '⌕', colors.tertiaryText, 16)}
-              <TextInput
-                ref={searchInputRef}
-                value={chatQuery}
-                onChangeText={(text) => {
-                  setChatQuery(text);
-                  setShowProjects(false);
-                }}
-                placeholder="Search chats"
-                placeholderTextColor={colors.tertiaryText}
-                accessibilityLabel="Search chats"
-                returnKeyType="search"
-                autoFocus
-                style={[styles.chatSearchInput, { color: colors.primaryText }]}
-              />
-              {chatQuery ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setChatQuery('')}>
-                  {icon('xmark', '×', colors.tertiaryText, 14)}
-                </Pressable>
-              ) : null}
-            </View>
-            ) : null}
-
-            {showProjects ? (
-              <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
-                <View style={styles.recentHeader}>
-                  <Text style={[styles.sectionHeading, styles.sectionHeadingPad, { color: colors.tertiaryText }]}>
-                    {`Projects · ${projectStore.projects.length}`}
-                  </Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="New project" hitSlop={8} onPress={() => openProjectEditor()}>
-                    <Text style={[styles.sectionLink, { color: colors.accentText }]}>New project</Text>
-                  </Pressable>
-                </View>
-                {projectStore.projects.length === 0 ? (
-                  <View style={styles.emptyHistory}>
-                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
-                      {icon('folder', '▱', colors.tertiaryText, 18)}
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>No projects yet</Text>
-                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
-                      Group related chats and give Jarvis instructions for them.
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => openProjectEditor()}
-                      style={({ pressed }) => [styles.newProjectButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
-                      <Text style={styles.newProjectButtonText}>Create project</Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  <ScrollView style={styles.conversationScroll} contentContainerStyle={styles.recentConversationList}>
-                    {projectStore.projects.map((project) => {
-                      const isActive = project.id === activeProjectId;
-                      const chatCount = workspaceConversations.filter((conversation) => conversation.projectId === project.id).length;
-                      return (
-                        <View key={project.id} style={[styles.projectRow, isActive && { backgroundColor: colors.accentSoft }]}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Open project ${project.name}`}
-                            accessibilityState={{ selected: isActive }}
-                            onPress={() => enterProject(project.id)}
-                            style={(state) => [styles.projectRowMain, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                            <View style={styles.navigationIcon}>
-                              {icon('folder', '▱', isActive ? colors.accentText : colors.secondaryText, 17)}
-                            </View>
-                            <View style={styles.projectRowCopy}>
-                              <Text numberOfLines={1} style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
-                                {project.name}
-                              </Text>
-                              <Text style={[styles.projectRowMeta, { color: colors.tertiaryText }]}>
-                                {chatCount === 1 ? '1 chat' : `${chatCount} chats`}
-                              </Text>
-                            </View>
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Edit project ${project.name}`}
-                            hitSlop={8}
-                            onPress={() => openProjectEditor(project)}
-                            style={({ pressed }) => [styles.projectEditButton, pressed && styles.pressed]}>
-                            {icon('pencil', '✎', colors.tertiaryText, 15)}
-                          </Pressable>
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-              </View>
-            ) : (
-            <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
-              <View style={styles.recentHeader}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: !recentsCollapsed || Boolean(searchQuery) }}
-                  disabled={Boolean(searchQuery)}
-                  onPress={() => setRecentsCollapsed((collapsed) => !collapsed)}
-                  style={(state) => [styles.sectionToggle, state.pressed && styles.pressed]}>
-                  <Text style={[styles.sectionHeading, { color: colors.tertiaryText }]}>
-                    {searchQuery
-                      ? `Results · ${searchedConversations.length}`
-                      : showAllChats
-                        ? `${activeProject ? 'Project chats' : 'All chats'} · ${visibleConversations.length}`
-                        : activeProject ? 'In this project' : 'Recents'}
-                  </Text>
-                  {searchQuery ? null : icon(recentsCollapsed ? 'chevron.right' : 'chevron.down', recentsCollapsed ? '›' : '⌄', colors.tertiaryText, 13)}
-                </Pressable>
-                {!searchQuery && !recentsCollapsed && (showAllChats || visibleConversations.length > 8) ? (
-                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats((all) => !all)}>
-                    <Text style={[styles.sectionLink, { color: colors.accentText }]}>{showAllChats ? 'Show less' : 'See all'}</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-                {recentsCollapsed && !searchQuery ? null : searchedConversations.length === 0 ? (
-                  <View style={styles.emptyHistory}>
-                    <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
-                      {icon(searchQuery ? 'magnifyingglass' : 'bubble.left', '◌', colors.tertiaryText, 18)}
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.primaryText }]}>
-                      {searchQuery ? 'No chats match' : 'No conversations yet'}
-                    </Text>
-                    <Text style={[styles.emptyDescription, { color: colors.secondaryText }]}>
-                      {searchQuery ? 'Try another word from the chat\u2019s title.' : 'Your recent chats will appear here.'}
-                    </Text>
-                  </View>
-                ) : (
-                  <ScrollView
-                    style={styles.conversationScroll}
-                    contentContainerStyle={styles.recentConversationList}
-                    showsVerticalScrollIndicator={showAllChats || Boolean(searchQuery)}>
-                    {groupByDate(showAllChats || searchQuery ? searchedConversations : searchedConversations.slice(0, 8)).map((group) => (
-                    <View key={group.label} style={styles.historyGroup}>
-                    <Text style={[styles.historyGroupLabel, { color: colors.tertiaryText }]}>{group.label}</Text>
-                    {group.items.map((conversation) => {
-                      const isActive = !incognitoMode && conversation.id === activeConversationId;
-                      // the "⋯" button shows on the open chat, and on desktop on the chat you point at
-                      const showMore = isActive || hoveredChat === conversation.id;
-                      const openActions = () =>
-                        setChatActions({ id: conversation.id, title: conversation.title, projectId: conversation.projectId ?? null });
-                      return (
-                        <View
-                          key={conversation.id}
-                          onPointerEnter={() => setHoveredChat(conversation.id)}
-                          onPointerLeave={() => setHoveredChat((current) => (current === conversation.id ? null : current))}
-                          style={[styles.chatRow, (isActive || hoveredChat === conversation.id) && { backgroundColor: colors.accentSoft }]}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open conversation ${conversation.title}`}
-                          accessibilityHint="Press and hold for more actions"
-                          accessibilityState={{ selected: isActive }}
-                          onPress={() => openConversation(conversation)}
-                          onLongPress={openActions}
-                          style={(state) => [styles.recentConversationItem, styles.chatRowMain, state.pressed && styles.pressed]}>
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
-                            {conversation.title}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`More actions for ${conversation.title}`}
-                          hitSlop={6}
-                          disabled={!showMore}
-                          onPress={openActions}
-                          style={(state) => [
-                            styles.chatDeleteButton,
-                            !showMore && styles.hiddenActions,
-                            isHovered(state) && { backgroundColor: colors.background },
-                            state.pressed && styles.pressed,
-                          ]}>
-                          {icon('ellipsis', '⋯', colors.secondaryText, 16)}
-                        </Pressable>
-                        </View>
-                      );
-                    })}
-                    </View>
-                    ))}
-                  </ScrollView>
-                )}
-            </View>
-            )}
-
-            {/* your photo and name; opens Settings, usage left and Log out */}
-            <View style={[styles.drawerUtilities, { borderTopColor: colors.border }]}>
-              <AccountMenu onNavigate={() => setDrawerOpen(false)} />
-            </View>
-    </>
-  );
+  // the sidebar's contents: the same in the wide column and in the phone drawer
+  const sidebarProps: Omit<SidebarProps, 'drawer' | 'onCollapse'> = {
+    history: {
+      canBack: chatNavHistory.canBack,
+      canForward: chatNavHistory.canForward,
+      back: () => goToPlace(chatNavHistory.back()),
+      forward: () => goToPlace(chatNavHistory.forward()),
+    },
+    workspace,
+    onWorkspace: changeWorkspace,
+    onNewChat: () => chooseNavigation('New chat'),
+    search: {
+      open: searchOpen,
+      query: chatQuery,
+      onToggle: () => chooseNavigation('Search'),
+      onQuery: (text) => {
+        setChatQuery(text);
+        setShowProjects(false);
+      },
+      inputRef: searchInputRef,
+    },
+    onLibrary: () => chooseNavigation('Library'),
+    projects: {
+      shown: showProjects,
+      onToggle: () => chooseNavigation('Projects'),
+      list: projectStore.projects,
+      active: activeProject,
+      chatCount: (projectId) => workspaceConversations.filter((conversation) => conversation.projectId === projectId).length,
+      onOpen: enterProject,
+      onEdit: openProjectEditor,
+      onNew: () => openProjectEditor(),
+      onNewChatInProject: () => {
+        if (activeProject) enterProject(activeProject.id);
+      },
+    },
+    chats: {
+      list: searchedConversations,
+      total: visibleConversations.length,
+      activeId: incognitoMode ? null : activeConversationId,
+      menuOpenId: chatActions?.id ?? null,
+      showAll: showAllChats,
+      onToggleShowAll: () => setShowAllChats((all) => !all),
+      collapsed: recentsCollapsed,
+      onToggleCollapsed: () => setRecentsCollapsed((collapsed) => !collapsed),
+      onOpen: (chat) => {
+        const conversation = searchedConversations.find((item) => item.id === chat.id);
+        if (conversation) openConversation(conversation);
+      },
+      onMenu: (chat) => setChatActions({ id: chat.id, title: chat.title, projectId: chat.projectId ?? null }),
+    },
+    onNavigate: () => setDrawerOpen(false),
+  };
 
   // on desktop an empty chat puts the message box right under Pip; it moves to the bottom once you send
   const centerComposer = wide && !hasConversation;
+  // a Jarvis Code change is waiting for Allow or Deny in the thread
+  const awaitingApproval = isSending && !!codeLive?.work.items.some((item) => item.kind === 'change' && item.state === 'asking');
+  // the thread's column, and the message box under it, are this wide at most
+  const threadColumn = workspace === 'code' ? CODE_COLUMN : CHAT_COLUMN;
+  // Shift+Tab in the message box, with a folder open: Manual → Accept edits → Auto → Plan → Manual
+  const cycleCodeMode = () => {
+    const index = CODE_MODES.findIndex((option) => option.id === codeModeRef.current);
+    const next = CODE_MODES[(index + 1) % CODE_MODES.length]!.id;
+    setCodeMode(next);
+    setModelNotice(`${codeModeInfo(next).label}: ${codeModeInfo(next).detail}`);
+  };
+  const codeFolderOpen = codeActive && !!codeFolder;
+  const composerPlaceholder = awaitingApproval
+    ? 'Answer the approval above'
+    : voiceInput.isRecording
+      ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
+      : isTranscribing
+        ? 'Transcribing…'
+        : !isOnline
+          ? 'Offline — reconnect to send a message'
+          : workspace === 'code'
+            ? 'Ask Jarvis to build, fix or explain…'
+            : hasConversation
+              ? 'Reply to Jarvis…'
+              : 'How can I help you today?';
+  // ---- the "/" commands (the list is shared with the terminal app: cli/lib/commands.js)
+  // a command's note fades out of the way after a while, so it isn't left under a chat it doesn't belong to
+  useEffect(() => {
+    if (!commandNote) return;
+    const timer = setTimeout(() => setCommandNote(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [commandNote]);
+  const lastAnswerIndex = activeMessages.findLastIndex((turn) => turn.role === 'assistant' && !!turn.content.trim());
+  const undoIndex = activeMessages.findLastIndex((turn) => !!turn.work && undoable(madeChanges(turn.work)).length > 0);
+  const undoWork = undoIndex >= 0 ? activeMessages[undoIndex]?.work : undefined;
+  const savedConversation =
+    !incognitoMode && activeConversationId ? chatHistory.conversations.find((item) => item.id === activeConversationId) : undefined;
+  const slash = useChatCommands({
+    message,
+    setMessage,
+    focusInput: () => setTimeout(() => inputRef.current?.focus(), 0),
+    side: workspace,
+    narrow: narrowThread,
+    note: setCommandNote,
+    onSendMessage: () => {
+      setCommandNote(null);
+      void sendMessage();
+    },
+    sendText: (text) => {
+      setCommandNote(null);
+      void sendMessage(text);
+    },
+    busy: isSending,
+    temporary: incognitoMode,
+    conversation: savedConversation ? { id: savedConversation.id, title: savedConversation.title } : null,
+    lastReplyIndex: lastAnswerIndex >= 0 ? lastAnswerIndex : null,
+    startNewChat,
+    changeWorkspace,
+    openVoiceMode,
+    voiceDisabledReason: !isOnline ? 'You are offline' : voiceInput.isRecording || isTranscribing ? 'Finish dictating first' : undefined,
+    chooseFiles: () => void chooseFiles(),
+    choosePhotos: () => void choosePhotos(),
+    attachDisabledReason: pendingAttachments.length >= 3 ? 'You can attach up to 3 items to one message' : undefined,
+    imagesDisabledReason: codeFolderOpen ? 'With a project folder open, Jarvis Code reads text only' : undefined,
+    searchWeb: (query) =>
+      void Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(query)}`).catch(() => setChatError('Jarvis could not open web search.')),
+    saveLastReply: (index) => {
+      if (!activeConversationId || savedReplies.isSaved(replySourceKey(activeConversationId, index))) return false;
+      toggleSavedReply(index, activeMessages[index]?.content ?? '');
+      return true;
+    },
+    branchFrom: branchFromReply,
+    rename: (id, title) => chatHistory.updateConversation(id, { title }),
+    deleteChat: () => {
+      if (savedConversation) confirmDeleteConversation(savedConversation);
+    },
+    openProjects: () => {
+      if (wide) openSidebarProjects();
+      else {
+        setShowAllChats(false);
+        setShowProjects(true);
+        void projectStore.refresh();
+        setDrawerOpen(true);
+      }
+    },
+    folderSupported: workspace === 'code' && folderSupported,
+    folderOpen: codeFolderOpen,
+    pickFolder: () => void pickCodeFolder(),
+    setPlanMode: () => setCodeMode('plan'),
+    showSide: workspace === 'code' && (codeActive || activeMessages.some((turn) => turn.work)) ? showSide : null,
+    undoTarget: undoWork ? { index: undoIndex, count: undoable(madeChanges(undoWork)).length } : null,
+    undo: undoReply,
+  });
+
   const composerBox = (
-          <View ref={composerAnchorRef} onLayout={measureAttachmentMenu} style={[styles.composerAnchor, wide && styles.wideColumn]}>
-            <Surface
-              dark={dark}
-              accent={colors.accent}
-              fallbackColor={colors.composer}
-              style={styles.composer}
-              interactive>
-              <View style={styles.composerContents}>
-                {pendingAttachments.length > 0 ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingAttachments}>
-                    {pendingAttachments.map((attachment, index) => (
-                      <View key={`${attachment.name}-${index}`} style={styles.pendingAttachmentChip}>
-                        {attachment.kind === 'image' ? (
-                          <Image source={{ uri: attachment.uri }} contentFit="cover" style={styles.pendingImageThumbnail} />
-                        ) : (
-                          <View style={[styles.pendingFileThumbnail, { backgroundColor: colors.accentSoft }]}>
-                            {icon('doc.text', '▤', colors.accentText, 19)}
-                          </View>
-                        )}
-                        {attachment.kind === 'text' ? (
-                          <Text numberOfLines={1} style={[styles.pendingAttachmentName, { color: colors.primaryText }]}>{attachment.name}</Text>
-                        ) : null}
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove ${attachment.name}`}
-                          hitSlop={12}
-                          onPress={() => removePendingAttachment(index)}
-                          style={({ pressed }) => [
-                            styles.removeAttachmentButton,
-                            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-                            pressed && styles.pressed,
-                          ]}>
-                          {icon('xmark', '×', colors.primaryText, 12)}
-                        </Pressable>
-                      </View>
-                    ))}
-                  </ScrollView>
-                ) : null}
-                <View style={styles.composerRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Attachments and tools"
-                    accessibilityState={{ expanded: attachmentMenuOpen }}
-                    onPress={() => {
-                      setChatError(null);
-                      if (attachmentMenuOpen) {
-                        setAttachmentMenuOpen(false);
-                        setAttachmentMenuPosition(null);
-                      } else {
-                        setAttachmentMenuPosition(null);
-                        setAttachmentMenuOpen(true);
-                      }
-                    }}
-                    style={({ pressed }) => [styles.composerToolButton, pressed && styles.pressed]}>
-                    {isPreparingAttachment ? <LoadingDots color={colors.accent} /> : icon('plus', '+', colors.secondaryText, 22)}
-                  </Pressable>
-                  {voiceInput.isRecording ? (
-                    <View style={styles.recordingWave} accessibilityLabel="Listening">
-                      <DotWave
-                        level={normalizeMicLevel(voiceInput.metering)}
-                        mode="listen"
-                        color={colors.primaryText}
-                        columns={14}
-                        rows={3}
-                        dot={4.5}
-                        gap={3}
-                      />
-                      <Text style={[styles.recordingTime, { color: colors.secondaryText }]}>
-                        {formatRecordingDuration(voiceInput.durationMillis)}
-                      </Text>
-                    </View>
-                  ) : (
-                    <TextInput
-                      ref={inputRef}
-                      value={message}
-                      onChangeText={(text) => {
-                        setMessage(text);
-                        pip.typed(text.length);
-                      }}
-                      onFocus={() => setComposerFocused(true)}
-                      onBlur={() => setComposerFocused(false)}
-                      editable={!voiceInput.isRecording && !isTranscribing}
-                      placeholder={
-                        voiceInput.isRecording
-                          ? `Listening… ${formatRecordingDuration(voiceInput.durationMillis)}`
-                          : isTranscribing
-                            ? 'Transcribing…'
-                            : !isOnline
-                              ? 'Offline — reconnect to send a message'
-                              : incognitoMode
-                                ? 'Temporary chat'
-                                : workspace === 'code'
-                                  ? codeActive && codeFolder
-                                    ? codeMode === 'plan'
-                                      ? `Ask Jarvis to plan a change in ${codeFolder.name}`
-                                      : `Describe what to change in ${codeFolder.name}`
-                                    : 'Ask Jarvis Code'
-                                  : 'Message Jarvis'
-                      }
-                      placeholderTextColor={colors.tertiaryText}
-                      multiline
-                      // a web textarea is two rows tall unless told otherwise, which pushed the text above the buttons
-                      numberOfLines={Platform.OS === 'web' ? 1 : undefined}
-                      maxLength={4000}
-                      returnKeyType="send"
-                      blurOnSubmit
-                      onSubmitEditing={() => void sendMessage()}
-                    onKeyPress={(event) => {
-                      const key = event.nativeEvent as { key: string; shiftKey?: boolean };
-                      // Shift+Tab switches Jarvis Code's permission mode while a folder is open
-                      if (Platform.OS === 'web' && key.key === 'Tab' && key.shiftKey && codeActive && codeFolder) {
-                        event.preventDefault();
-                        const index = CODE_MODES.findIndex((option) => option.id === codeModeRef.current);
-                        const next = CODE_MODES[(index + 1) % CODE_MODES.length]!.id;
-                        setCodeMode(next);
-                        setModelNotice(`${codeModeInfo(next).label}: ${codeModeInfo(next).detail}`);
-                        return;
-                      }
-                      // Enter sends (Shift+Enter: a new line), or, if chosen in Settings, Cmd/Ctrl+Enter sends
-                      const withModifier = (key as { metaKey?: boolean; ctrlKey?: boolean }).metaKey || (key as { ctrlKey?: boolean }).ctrlKey;
-                      if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey && (preferences.sendWith === 'enter' || withModifier)) {
-                        event.preventDefault();
-                        void sendMessage();
-                      }
-                    }}
-                      accessibilityLabel={incognitoMode ? 'Temporary chat' : 'Ask Jarvis'}
-                      style={[styles.messageInput, { color: colors.primaryText }]}
-                    />
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={voiceInput.isRecording ? 'Stop dictation' : 'Dictate a message'}
-                    accessibilityState={{ disabled: isTranscribing || (!isOnline && !voiceInput.isRecording) }}
-                    disabled={isTranscribing || (!isOnline && !voiceInput.isRecording)}
-                    onPress={() => void toggleVoiceInput()}
-                    style={({ pressed }) => [
-                      styles.composerToolButton,
-                      voiceInput.isRecording && { backgroundColor: colors.errorFill },
-                      pressed && styles.pressed,
-                    ]}>
-                    {isTranscribing
-                      ? <LoadingDots color={colors.accent} />
-                      : voiceInput.isRecording
-                        ? icon('stop.fill', '■', colors.error, 18)
-                        : icon('mic', '⌁', colors.secondaryText, 20)}
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    // while Jarvis thinks or writes, this is the Stop button
-                    accessibilityLabel={isSending ? 'Stop reply' : message.trim() || pendingAttachments.length > 0 ? 'Send message' : 'Start voice mode'}
-                    accessibilityState={{ disabled: !isSending && (!isOnline || voiceInput.isRecording || isTranscribing) }}
-                    disabled={!isSending && (!isOnline || voiceInput.isRecording || isTranscribing)}
-                    onPress={() =>
-                      isSending
-                        ? stopReply()
-                        : message.trim() || pendingAttachments.length > 0
-                          ? void sendMessage()
-                          : Date.now() - replyEndedAt.current > 800 && openVoiceMode()
-                    }
-                    style={({ pressed }) => [
-                      styles.sendButton,
-                      { backgroundColor: isOnline || isSending ? colors.accent : colors.sendDisabled },
-                      pressed && styles.pressed,
-                      !isSending && (!isOnline || voiceInput.isRecording || isTranscribing) && styles.disabledButton,
-                    ]}>
-                    {isSending
-                      ? icon('stop.fill', '■', colors.buttonText, 16)
-                      : message.trim() || pendingAttachments.length > 0
-                      ? icon('arrow.up', '↑', isOnline ? colors.buttonText : colors.sendDisabledIcon, 20)
-                      : icon('waveform', '▮', isOnline ? colors.buttonText : colors.sendDisabledIcon, 21)}
-                  </Pressable>
-                </View>
-              </View>
-            </Surface>
-            {/* project, model and Auto/Manual, under the message box */}
-            <ComposerOptions
-              projects={projectStore.projects}
-              projectId={activeProjectId}
-              showProject={!incognitoMode && !hasConversation}
-              // a new chat can change project without losing what you've typed
-              onPickProject={setActiveProjectId}
-              onNewProject={() => openProjectEditor()}
-              code={
-                codeActive
-                  ? {
-                      folder: codeFolder,
-                      mode: codeMode,
-                      busy: isSending,
-                      onPickFolder: () => void pickCodeFolder(),
-                      onCloseFolder: closeFolder,
-                      onMode: setCodeMode,
-                    }
-                  : undefined
-              }
-            />
+    <Composer
+      home={!hasConversation}
+      narrow={narrowThread}
+      modelInHeader={narrowThread}
+      maxWidth={narrowThread ? undefined : threadColumn}
+      message={message}
+      onChangeMessage={(text) => {
+        setMessage(text);
+        pip.typed(text.length);
+      }}
+      inputRef={inputRef}
+      onFocusChange={setComposerFocused}
+      placeholder={composerPlaceholder}
+      attachments={pendingAttachments}
+      onRemoveAttachment={removePendingAttachment}
+      preparingAttachment={isPreparingAttachment}
+      recordingView={
+        voiceInput.isRecording ? (
+          <View style={styles.recordingWave} accessibilityLabel="Listening">
+            <DotWave level={normalizeMicLevel(voiceInput.metering)} mode="listen" color={colors.primaryText} columns={14} rows={3} dot={4.5} gap={3} />
+            <Text style={[styles.recordingTime, { color: colors.secondaryText }]}>{formatRecordingDuration(voiceInput.durationMillis)}</Text>
           </View>
+        ) : null
+      }
+      transcribing={isTranscribing}
+      online={isOnline}
+      sending={isSending}
+      awaitingApproval={awaitingApproval}
+      sendWith={preferences.sendWith}
+      onSend={slash.send}
+      onStop={stopReply}
+      onToggleDictation={() => void toggleVoiceInput()}
+      // a reply that has only just ended: the tap was meant for Stop, not for voice mode
+      onVoiceMode={() => {
+        if (Date.now() - replyEndedAt.current > 800) openVoiceMode();
+      }}
+      code={codeFolderOpen ? { mode: codeMode, onMode: setCodeMode, onCycle: cycleCodeMode } : undefined}
+      renderSlashMenu={slash.chip ? undefined : slash.renderSlashMenu}
+      onSlashKey={slash.onSlashKey}
+      slashActiveId={slash.activeOptionId}
+      commandChip={slash.chip ? <CommandChip command={slash.chip} onRemove={slash.removeChip} /> : null}
+      onRemoveChip={slash.removeChip}
+      picker={slash.picker}
+      onClosePicker={slash.closePicker}
+      plus={{
+        onFiles: () => void chooseFiles(),
+        onPhotos: () => void choosePhotos(),
+        // phones only: on a computer's browser the camera just opens the file picker again
+        onCamera: Platform.OS !== 'web' || narrowThread ? () => void chooseCamera() : undefined,
+        imagesDisabledReason: codeFolderOpen ? 'With a project folder open, Jarvis Code reads text only' : undefined,
+        attachDisabledReason: pendingAttachments.length >= 3 ? 'You can attach up to 3 items to one message' : undefined,
+        onSearchWeb: () => void openWebSearch(),
+        code: codeFolderOpen ? { mode: codeMode, onMode: setCodeMode, onChangeFolder: isSending ? undefined : () => void pickCodeFolder() } : undefined,
+        showModel: !codeFolderOpen,
+        onVoiceMode: openVoiceMode,
+        voiceDisabledReason: !isOnline ? 'You are offline' : voiceInput.isRecording || isTranscribing ? 'Finish dictating first' : undefined,
+        // phones: the commands as a sheet to search; a computer: "/" typed in the box opens the menu
+        onCommands: narrowThread
+          ? slash.openSheet
+          : () => {
+              setMessage('/');
+              setTimeout(() => inputRef.current?.focus(), 0);
+            },
+      }}
+      footer={
+        // the project for a new chat, and Jarvis Code's folder, under the message box
+        <ComposerOptions
+          projects={projectStore.projects}
+          projectId={activeProjectId}
+          showProject={!incognitoMode && !hasConversation}
+          // a new chat can change project without losing what you've typed
+          onPickProject={setActiveProjectId}
+          onNewProject={() => openProjectEditor()}
+          code={
+            codeActive
+              ? { folder: codeFolder, busy: isSending, onPickFolder: () => void pickCodeFolder(), onCloseFolder: closeFolder }
+              : undefined
+          }
+        />
+      }
+    />
   );
 
   // ---- Jarvis Code's session panel and status
@@ -2054,6 +1801,33 @@ export default function HomeScreen() {
             ? 'idle'
             : null;
 
+  // the open project, under the top bar: tap to edit it, ✕ to leave it
+  const projectBanner = activeProject ? (
+    <ProjectBanner
+      name={activeProject.name}
+      hasInstructions={!!activeProject.instructions}
+      onEdit={() => openProjectEditor(activeProject)}
+      onLeave={() => enterProject(null)}
+      folderIcon={icon('folder', '▱', colors.accentText, 15)}
+      closeIcon={icon('xmark', '×', colors.secondaryText, 13)}
+    />
+  ) : null;
+
+  // the title in the top bar: the chat's, the project's, or the side's name
+  const openChat =
+    hasConversation && activeConversationId && !incognitoMode ? chatHistory.conversations.find((item) => item.id === activeConversationId) : undefined;
+  const screenTitle = incognitoMode
+    ? 'Temporary chat'
+    : (hasConversation && openChat?.title) || (activeProject ? activeProject.name : wide ? 'New chat' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis');
+  const openDrawer = () => {
+    Keyboard.dismiss();
+    setShowAllChats(false);
+    setShowProjects(false);
+    setDrawerOpen(true);
+    void chatHistory.refresh();
+    void projectStore.refresh();
+  };
+
   return (
     <View
       style={[
@@ -2066,21 +1840,35 @@ export default function HomeScreen() {
       <Head>
         <title>{incognitoMode ? 'Temporary chat · JarvisAI' : activeProject ? `${activeProject.name} · JarvisAI` : 'JarvisAI'}</title>
       </Head>
-      {wide ? (
+      {wide && sidebarCollapsed ? (
+        <SidebarRail
+          workspace={workspace}
+          onWorkspace={changeWorkspace}
+          onExpand={() => setSidebarCollapsed(false)}
+          newChatLabel={workspace === 'code' ? 'New code chat' : 'New chat'}
+          onNewChat={() => chooseNavigation('New chat')}
+          onSearch={openSidebarSearch}
+          onProjects={openSidebarProjects}
+          onLibrary={() => chooseNavigation('Library')}
+          topInset={insets.top}
+          bottomInset={insets.bottom}
+        />
+      ) : wide ? (
+        // the sidebar a step darker than the chat, with a hairline at most between them
         <View
-          accessibilityRole="menu"
           style={[
             styles.sidebar,
             {
+              width: sidebarWidth,
               backgroundColor: colors.sidebar,
-              borderColor: colors.border,
-              paddingTop: insets.top + 18,
-              paddingBottom: Math.max(insets.bottom, 12) + 16,
+              borderRightColor: colors.border,
+              paddingTop: insets.top + 4,
+              paddingBottom: Math.max(insets.bottom, 8),
             },
             glassSurface(glass, colors.sidebar, dark, 'strong'),
           ]}>
           <GlassBackdrop mode={glass} dark={dark} />
-          {menuContent}
+          <Sidebar {...sidebarProps} onCollapse={() => setSidebarCollapsed(true)} />
         </View>
       ) : null}
       <KeyboardAvoidingView
@@ -2088,146 +1876,109 @@ export default function HomeScreen() {
         // "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts the composer
         behavior="padding"
         keyboardVerticalOffset={0}>
-        <View style={[styles.headerSafeArea, { paddingTop: insets.top }]}>
-          <View style={styles.header}>
-            {wide ? null : (
-            <Surface
-              dark={dark}
-              accent={colors.accent}
-              fallbackColor={colors.surface}
-              style={styles.headerButtonSurface}
-              interactive>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open navigation"
-                hitSlop={8}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setAttachmentMenuOpen(false);
-                  setAttachmentMenuPosition(null);
-                  setShowAllChats(false);
-                  setShowProjects(false);
-                  setDrawerOpen(true);
-                  void chatHistory.refresh();
-                  void projectStore.refresh();
-                }}
-                style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-                {icon('line.3.horizontal', '☰', colors.icon, 20)}
-              </Pressable>
-            </Surface>
-            )}
-            {/* the Chat / Code switch lives at the top of the sidebar (the drawer on phones) */}
-            <View style={wide ? styles.headerTitleBlockWide : styles.headerTitleBlock}>
-              <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
-                {incognitoMode
-                  ? 'Temporary chat'
-                  : (hasConversation && chatHistory.conversations.find((item) => item.id === activeConversationId)?.title) ||
-                    (activeProject ? activeProject.name : wide ? 'New chat' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis')}
-              </Text>
-              {!wide && codeStatus && codeStatus !== 'idle' ? (
-                <Text numberOfLines={1} style={[styles.headerStatusLine, { color: codeStatus === 'needs' ? colors.warning : codeStatus === 'error' ? colors.error : colors.tertiaryText }]}>
-                  {codeStatus === 'needs' ? 'Needs you' : codeStatus === 'running' ? 'Running' : 'Error'}
+        {floatingBar ? (
+          // phones and tablets in portrait: [☰] · the title with the model under it · [⋯] [✎], floating over the thread
+          <PhoneTopBar
+            topInset={insets.top}
+            title={screenTitle}
+            showModel={!codeFolderOpen}
+            codeStatus={codeStatus}
+            renderIcon={icon}
+            onOpenDrawer={openDrawer}
+            sessionInfo={codeSideAvailable ? { open: sideOpen, onPress: () => showSide(sideTab) } : undefined}
+            // in a saved chat the ⋯ menu takes its place; a temporary chat keeps it, to turn it off again
+            incognito={!hasConversation || incognitoMode ? { on: incognitoMode, onToggle: toggleIncognito } : undefined}
+            onChatActions={openChat ? () => setChatActions({ id: openChat.id, title: openChat.title, projectId: openChat.projectId ?? null }) : undefined}
+            onNewChat={() => chooseNavigation('New chat')}
+            newChatLabel={workspace === 'code' ? 'New code chat' : 'New chat'}
+            onHeight={setPhoneBarHeight}>
+            {projectBanner}
+          </PhoneTopBar>
+        ) : (
+          <View style={[styles.headerSafeArea, { paddingTop: insets.top }]}>
+            <View style={styles.header}>
+              {wide ? null : (
+                <GlassButton accessibilityLabel="Open navigation" hitSlop={8} onPress={openDrawer}>
+                  {icon('line.3.horizontal', '☰', colors.icon, 20)}
+                </GlassButton>
+              )}
+              {/* the Chat / Code switch lives at the top of the sidebar (the drawer on phones) */}
+              <View style={wide ? styles.headerTitleBlockWide : styles.headerTitleBlock}>
+                <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
+                  {screenTitle}
                 </Text>
-              ) : null}
-            </View>
-            {wide && hasConversation && activeConversationId && !incognitoMode
-              ? (() => {
-                  const current = chatHistory.conversations.find((item) => item.id === activeConversationId);
-                  return current ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Chat actions"
-                      hitSlop={6}
-                      onPress={() => setChatActions({ id: current.id, title: current.title, projectId: current.projectId ?? null })}
-                      style={(state) => [styles.headerMoreButton, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                      {icon('ellipsis', '⋯', colors.secondaryText, 18)}
-                    </Pressable>
-                  ) : null;
-                })()
-              : null}
-            {wide && codeStatus ? <CodeStatusPill status={codeStatus} /> : null}
-            <View style={styles.headerActions}>
-            {codeSideAvailable ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={wide ? 'Session panel' : 'Session info'}
-                accessibilityHint={wide ? 'Shows or hides the folder, its files and the changes' : 'Shows the folder, its files and the changes'}
-                accessibilityState={{ expanded: width >= 1024 ? panelShown : sideOpen }}
-                hitSlop={8}
-                onPress={wide ? toggleSide : () => showSide(sideTab)}
-                style={(state) => [
-                  styles.headerButton,
-                  isHovered(state) && { backgroundColor: colors.accentSoft },
-                  width >= 1024 && panelShown && { backgroundColor: colors.accentSoft },
-                  state.pressed && styles.pressed,
-                ]}>
-                {wide ? icon('sidebar.right', '▥', colors.icon, 19) : icon('info.circle', 'ⓘ', colors.icon, 20)}
-              </Pressable>
-            ) : null}
-            <Surface
-              dark={dark}
-              accent={colors.accent}
-              fallbackColor={incognitoMode ? colors.primaryText : colors.surface}
-              tintColor={incognitoMode ? colors.primaryText : undefined}
-              style={styles.headerButtonSurface}
-              interactive>
-              <Pressable
-              accessibilityRole="button"
-                accessibilityLabel={incognitoMode ? 'Turn off incognito mode' : 'Turn on incognito mode'}
-                accessibilityState={{ selected: incognitoMode }}
-              hitSlop={8}
-                onPress={toggleIncognito}
-                style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
-                {icon('eyeglasses', '◉', incognitoMode ? colors.buttonText : colors.icon, 20)}
-              </Pressable>
-            </Surface>
-            {wide ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="New chat"
-                onPress={() => chooseNavigation('New chat')}
-                style={(state) => [
-                  styles.headerButton,
-                  isHovered(state) && { backgroundColor: colors.accentSoft },
-                  state.pressed && styles.pressed,
-                ]}>
-                {icon('square.and.pencil', '✎', colors.icon, 19)}
-              </Pressable>
-            ) : null}
-            </View>
-          </View>
-          {activeProject ? (
-            <View style={styles.projectBannerRow}>
-              <Surface
-                dark={dark}
-                accent={colors.accent}
-                fallbackColor={colors.surface}
-                style={styles.projectBanner}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Project ${activeProject.name}. Edit project`}
-                  onPress={() => openProjectEditor(activeProject)}
-                  style={({ pressed }) => [styles.projectBannerMain, pressed && styles.pressed]}>
-                  {icon('folder', '▱', colors.accentText, 15)}
-                  <Text numberOfLines={1} style={[styles.projectBannerName, { color: colors.primaryText }]}>
-                    {activeProject.name}
+                {!wide && codeStatus && codeStatus !== 'idle' ? (
+                  <Text numberOfLines={1} style={[styles.headerStatusLine, { color: codeStatus === 'needs' ? colors.warning : codeStatus === 'error' ? colors.error : colors.tertiaryText }]}>
+                    {codeStatus === 'needs' ? 'Needs you' : codeStatus === 'running' ? 'Running' : 'Error'}
                   </Text>
-                  {activeProject.instructions ? (
-                    <Text style={[styles.projectBannerMeta, { color: colors.tertiaryText }]}>· Instructions on</Text>
-                  ) : null}
-                </Pressable>
+                ) : null}
+              </View>
+              {wide && openChat ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Leave project"
-                  hitSlop={8}
-                  onPress={() => enterProject(null)}
-                  style={({ pressed }) => [styles.projectBannerClose, pressed && styles.pressed]}>
-                  {icon('xmark', '×', colors.secondaryText, 13)}
+                  accessibilityLabel="Chat actions"
+                  hitSlop={6}
+                  onPress={() => setChatActions({ id: openChat.id, title: openChat.title, projectId: openChat.projectId ?? null })}
+                  style={(state) => [styles.headerMoreButton, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                  {icon('ellipsis', '⋯', colors.secondaryText, 18)}
                 </Pressable>
-              </Surface>
+              ) : null}
+              {wide && codeStatus ? <CodeStatusPill status={codeStatus} /> : null}
+              {/* the right-hand buttons: one glass group (on a phone, each a glass circle) */}
+              <GlassGroup spacing={6} style={styles.headerActions}>
+              {codeSideAvailable && !wide ? (
+                <GlassButton
+                  accessibilityLabel="Session info"
+                  accessibilityHint="Shows the folder, its files and the changes"
+                  ariaExpanded={sideOpen}
+                  hitSlop={8}
+                  onPress={() => showSide(sideTab)}>
+                  {icon('info.circle', 'ⓘ', colors.icon, 20)}
+                </GlassButton>
+              ) : codeSideAvailable ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Session panel"
+                  accessibilityHint="Shows or hides the folder, its files and the changes"
+                  accessibilityState={{ expanded: panelShown }}
+                  hitSlop={8}
+                  onPress={toggleSide}
+                  style={(state) => [
+                    styles.headerButton,
+                    isHovered(state) && { backgroundColor: colors.accentSoft },
+                    panelShown && { backgroundColor: colors.accentSoft },
+                    state.pressed && styles.pressed,
+                  ]}>
+                  {icon('sidebar.right', '▥', colors.icon, 19)}
+                </Pressable>
+              ) : null}
+              {/* switched on it is a solid ink circle (only the primary action gets tinted glass) */}
+              <GlassButton
+                accessibilityLabel={incognitoMode ? 'Turn off incognito mode' : 'Turn on incognito mode'}
+                selected={incognitoMode}
+                solid={incognitoMode ? { fill: colors.primaryText } : undefined}
+                hitSlop={8}
+                onPress={toggleIncognito}>
+                {icon('eyeglasses', '◉', incognitoMode ? colors.buttonText : colors.icon, 20)}
+              </GlassButton>
+              {wide ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="New chat"
+                  onPress={() => chooseNavigation('New chat')}
+                  style={(state) => [
+                    styles.headerButton,
+                    isHovered(state) && { backgroundColor: colors.accentSoft },
+                    state.pressed && styles.pressed,
+                  ]}>
+                  {icon('square.and.pencil', '✎', colors.icon, 19)}
+                </Pressable>
+              ) : null}
+              </GlassGroup>
             </View>
-          ) : null}
-        </View>
+            {projectBanner}
+          </View>
+        )}
 
         {hasConversation ? (
           // only the messages near the screen are drawn, so long chats stay light
@@ -2235,46 +1986,62 @@ export default function HomeScreen() {
             ref={messageListRef}
             data={activeMessages}
             keyExtractor={(_, index) => `${incognitoMode ? 'incognito' : 'regular'}-${index}`}
-            extraData={[copiedReplyKey, hoveredReply, canHover, wide, dark, savedReplies, activeConversationId, pinnedIndex]}
+            extraData={[copiedReplyKey, hoveredReply, canHover, narrowThread, dark, savedReplies, activeConversationId, pinnedIndex, expandedThoughts]}
             initialNumToRender={12}
             maxToRenderPerBatch={8}
             windowSize={11}
             style={styles.contentScroll}
+            // the web: the thread is a log that screen readers follow politely as messages arrive; busy while a reply
+            // streams in, so it is read once it's written rather than word by word
+            {...(Platform.OS === 'web'
+              ? { role: 'log' as const, 'aria-live': 'polite' as const, 'aria-label': 'Conversation', 'aria-busy': isSending }
+              : {})}
             onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
             contentContainerStyle={[
               styles.contentContainer,
               styles.chatContentContainer,
               styles.messageList,
-              wide && styles.wideMessageList,
+              { maxWidth: threadColumn + threadPad * 2, paddingHorizontal: threadPad, paddingTop: threadTop },
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            scrollEventThrottle={32}
+            onScroll={(event) => {
+              const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+              const fromEnd = contentSize.height - layoutMeasurement.height - contentOffset.y;
+              atThreadEnd.current = fromEnd < 48;
+              const far = fromEnd > 160;
+              setShowJump((current) => (current === far ? current : far));
+            }}
             onScrollToIndexFailed={() => messageListRef.current?.scrollToEnd({ animated: false })}
             onContentSizeChange={() => {
               if (jumpToLatest.current) messageListRef.current?.scrollToEnd({ animated: false });
+              // a reply being written is followed only while you are at the end of the chat (scrolled up, it stays put),
+              // and not while your new message is being placed at the top
+              else if (isSending && atThreadEnd.current && pinSpace === 0 && Date.now() >= pinScrollUntil.current)
+                messageListRef.current?.scrollToEnd({ animated: false });
               keepPinnedMessageOnTop();
             }}
             ListFooterComponent={
               <>
-                <View onLayout={(event) => pinnedIndex !== null && measurePinned('live', event.nativeEvent.layout.height)}>
+                <View style={styles.liveReply} onLayout={(event) => pinnedIndex !== null && measurePinned('live', event.nativeEvent.layout.height)}>
                 {isSending && codeLive ? (
                   // a Jarvis Code task working in your folder: each step as it happens, then Jarvis's reply
-                  <View style={wide && styles.wideColumn}>
+                  <View style={styles.replyBlocks}>
                     <CodeWorkView work={codeLive.work} dark={dark} live onAnswer={answerChange} onAlwaysAllow={alwaysAllow} />
                     {codeLive.reply ? (
-                      <AssistantMarkdown content={codeLive.reply} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
+                      <View style={styles.replyText}>
+                        <AssistantMarkdown content={codeLive.reply} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
+                      </View>
                     ) : null}
                   </View>
                 ) : null}
                 {isSending && !codeLive && liveReply?.run ? (
-                  <View style={wide && styles.wideColumn}>
-                    <PlanCard run={liveReply.run} sources={liveReply.sources} dark={dark} reduceMotion={reduceMotion} />
-                  </View>
+                  <PlanCard run={liveReply.run} sources={liveReply.sources} dark={dark} reduceMotion={reduceMotion} />
                 ) : null}
                 {codeLive ? null : isSending && liveReply?.answer ? (
-                  // same as a finished reply: the card on phones, borderless on desktop (the plain style comes last so it wins)
-                  <View style={[styles.assistantReplyBubble, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }, !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'), wide && styles.assistantReplyPlain]}>
-                    {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
+                  // same as a finished reply: no bubble, the full width of the column
+                  <View style={styles.replyText}>
                     <AssistantMarkdown content={liveReply.answer} sources={liveReply.sources} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
                   </View>
                 ) : isSending && !liveReply?.run ? (
@@ -2294,6 +2061,7 @@ export default function HomeScreen() {
                   </Pressable>
                 ) : null}
                 {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
+                {commandNote && !isSending ? <SystemNote text={commandNote} /> : null}
                 </View>
                 {pinSpace > 0 ? <View style={{ height: pinSpace }} /> : null}
               </>
@@ -2304,147 +2072,135 @@ export default function HomeScreen() {
                   const replyKey = `${messageKey}-${turn.content}`;
                   const copied = copiedReplyKey === replyKey;
                   const answerCopied = copiedReplyKey === `${replyKey}-answer`;
-                  return (
-                    <View
-                      key={messageKey}
-                      onLayout={index === (pinnedIndex ?? -2) + 1 ? (event) => measurePinned('reply', event.nativeEvent.layout.height) : undefined}
-                      onPointerEnter={() => setHoveredReply(index)}
-                      onPointerLeave={() => setHoveredReply((current) => (current === index ? null : current))}
-                      style={[styles.messageRow, styles.assistantMessageRow]}>
-                      <View style={[styles.assistantMessageGroup, wide && styles.wideColumn]}>
-                        {turn.thinking ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{ expanded: expandedThoughts.has(index) }}
-                            accessibilityLabel={`${thoughtLabel(turn.thoughtMs)}. ${expandedThoughts.has(index) ? 'Hide' : 'Show'} what Jarvis was thinking`}
-                            onPress={() =>
-                              setExpandedThoughts((current) => {
-                                const next = new Set(current);
-                                if (next.has(index)) next.delete(index);
-                                else next.add(index);
-                                return next;
-                              })
-                            }
-                            style={(state) => [styles.thoughtToggle, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                            <Text style={[styles.thoughtLabel, { color: colors.secondaryText }]}>{thoughtLabel(turn.thoughtMs)}</Text>
-                            {icon(expandedThoughts.has(index) ? 'chevron.down' : 'chevron.right', '›', colors.secondaryText, 12)}
-                          </Pressable>
-                        ) : null}
-                        {turn.thinking && expandedThoughts.has(index) ? (
-                          <Text selectable style={[styles.thoughtText, { color: colors.secondaryText, backgroundColor: colors.accentSoft }]}>
-                            {turn.thinking}
-                          </Text>
-                        ) : null}
-                        {turn.run ? <PlanCard run={turn.run} sources={turn.sources} dark={dark} reduceMotion={reduceMotion} /> : null}
-                        {turn.work ? (
-                          <CodeWorkView
-                            work={turn.work}
-                            dark={dark}
-                            live={false}
-                            onAnswer={answerChange}
-                            onAlwaysAllow={alwaysAllow}
-                          />
-                        ) : null}
-                        {turn.content ? (
-                        <View
-                          style={[
-                            styles.assistantReplyBubble,
-                            {
-                              backgroundColor: colors.surfaceElevated,
-                              borderColor: colors.border,
-                            },
-                            !wide && glassSurface(glass, colors.surfaceElevated, dark, 'strong'),
-                            // on desktop replies sit on the page; only your messages get a bubble
-                            wide && styles.assistantReplyPlain,
-                          ]}>
-                          {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
-                          {turn.run ? (
-                            // a research answer sits apart from its steps, so its box gets a Copy of its own, in the corner
-                            <View style={[styles.answerBoxActions, wide && styles.answerBoxActionsPlain]}>
-                              <ReplyActionButton
-                                label={answerCopied ? 'Copied' : 'Copy the answer'}
-                                tipSide="left"
-                                onPress={() => void copyReply(`${replyKey}-answer`, turn.content)}>
-                                <ReplyIcon name={answerCopied ? 'check' : 'copy'} color={answerCopied ? colors.primaryText : colors.secondaryText} />
-                              </ReplyActionButton>
-                            </View>
-                          ) : null}
-                          <AssistantMarkdown
-                            content={turn.content}
-                            sources={turn.sources}
-                            dark={dark}
-                            textColor={colors.primaryText}
-                            accent={colors.accent}
-                            border={colors.border}
-                          />
-                        </View>
-                        ) : turn.run?.status === 'running' ? (
-                          // research that carried on while the app was away: it updates here until it's done
-                          <View style={styles.runAway}>
-                            <Text style={[styles.runAwayText, { color: colors.secondaryText }]}>Jarvis is still researching this. The answer appears here when it&apos;s done.</Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Stop this research"
-                              onPress={() => void stopResearchRun(turn.run!.id).catch(() => setChatError('Jarvis couldn\u2019t stop the research. Try again.'))}
-                              style={(state) => [styles.retryButton, { borderColor: colors.border, backgroundColor: isHovered(state) ? colors.accentSoft : colors.surfaceElevated }, state.pressed && styles.pressed]}>
-                              <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Stop</Text>
-                            </Pressable>
+                  const saveKey = !incognitoMode && activeConversationId ? replySourceKey(activeConversationId, index) : null;
+                  const replyActions: MessageSheetActions = {
+                    onCopy: () => void copyReply(replyKey, turn.run?.updates.length ? researchReplyText(turn.run, turn.content) : turn.content),
+                    saved: saveKey ? savedReplies.isSaved(saveKey) : undefined,
+                    onToggleSaved: saveKey ? () => toggleSavedReply(index, turn.content) : undefined,
+                    onShare: () => void shareReply(turn.content),
+                    onBranch: () => branchFromReply(index),
+                    onSearchWeb: () => void searchWebForReply(turn.content),
+                  };
+                  const replyLayout =
+                    index === (pinnedIndex ?? -2) + 1 ? (event: LayoutChangeEvent) => measurePinned('reply', event.nativeEvent.layout.height) : undefined;
+                  const replyStyle = [styles.replyBlocks, index > 0 && { marginTop: REPLY_GAP }];
+                  const replyBody = (
+                    <>
+                      {turn.thinking ? (
+                        <ThinkingRow
+                          thinking={turn.thinking}
+                          thoughtMs={turn.thoughtMs}
+                          expanded={expandedThoughts.has(index)}
+                          onToggle={() =>
+                            setExpandedThoughts((current) => {
+                              const next = new Set(current);
+                              if (next.has(index)) next.delete(index);
+                              else next.add(index);
+                              return next;
+                            })
+                          }
+                        />
+                      ) : null}
+                      {turn.run ? <PlanCard run={turn.run} sources={turn.sources} dark={dark} reduceMotion={reduceMotion} /> : null}
+                      {turn.work ? (
+                        <CodeWorkView
+                          work={turn.work}
+                          dark={dark}
+                          live={false}
+                          onAnswer={answerChange}
+                          onAlwaysAllow={alwaysAllow}
+                        />
+                      ) : null}
+                      {turn.content ? (
+                      <View style={styles.replyText}>
+                        {turn.run ? (
+                          // a research answer sits apart from its steps, so it gets a Copy of its own, at its top right
+                          <View style={styles.answerBoxActions}>
+                            <ReplyActionButton
+                              label={answerCopied ? 'Copied' : 'Copy the answer'}
+                              tipSide="left"
+                              onPress={() => void copyReply(`${replyKey}-answer`, turn.content)}>
+                              <ReplyIcon name={answerCopied ? 'check' : 'copy'} size={16} color={answerCopied ? colors.primaryText : colors.secondaryText} />
+                            </ReplyActionButton>
                           </View>
                         ) : null}
-                        {turn.work ? (
-                          <CodeWorkSummary
-                            work={turn.work}
-                            compact={!wide}
-                            canUndo={undoable(madeChanges(turn.work)).length > 0}
-                            onUndo={() => undoReply(index)}
-                            onKeep={() => {
-                              keepChanges(madeChanges(turn.work!));
-                              setKeptCount((count) => count + 1);
-                            }}
-                            onOpenFile={codeActive && codeFolder ? (path) => showSide('files', path) : undefined}
-                            onViewChanges={() => showSide('changes')}
-                            // a plan can be carried out from the latest reply, while its folder is open
-                            onPlanChoice={index === activeMessages.length - 1 && !isSending && codeActive && codeFolder ? carryOutPlan : undefined}
-                          />
-                        ) : null}
-                        {turn.content && turn.sources?.length ? <SourcesButton sources={turn.sources} onPress={() => setSourcesShown(turn.sources ?? null)} /> : null}
-                        {turn.content ? (
-                        <View
-                          style={[
-                            styles.assistantReplyActions,
-                            // with a mouse on desktop the actions show when you point at a reply (always on the latest one);
-                            // on touch screens they always show
-                            wide && canHover && hoveredReply !== index && index !== lastReplyIndex && styles.hiddenActions,
-                          ]}>
-                          {/* a research reply's Copy takes its step updates too; the answer box has its own Copy for the answer alone */}
-                          <ReplyActionButton
-                            label={copied ? 'Copied' : 'Copy'}
-                            onPress={() => void copyReply(replyKey, turn.run?.updates.length ? researchReplyText(turn.run, turn.content) : turn.content)}>
-                            <ReplyIcon name={copied ? 'check' : 'copy'} color={copied ? colors.primaryText : colors.secondaryText} />
-                          </ReplyActionButton>
-                          {!incognitoMode && activeConversationId ? (() => {
-                            const saved = savedReplies.isSaved(replySourceKey(activeConversationId, index));
-                            return (
-                              <ReplyActionButton
-                                label={saved ? 'Remove from Library' : 'Save to Library'}
-                                selected={saved}
-                                onPress={() => toggleSavedReply(index, turn.content)}>
-                                <ReplyIcon name={saved ? 'bookmarkFilled' : 'bookmark'} color={saved ? colors.primaryText : colors.secondaryText} />
-                              </ReplyActionButton>
-                            );
-                          })() : null}
-                          <ReplyActionButton label="Share" onPress={() => void shareReply(turn.content)}>
-                            <ReplyIcon name="share" color={colors.secondaryText} />
-                          </ReplyActionButton>
-                          <ReplyActionButton label="Branch into a new chat" onPress={() => branchFromReply(index)}>
-                            <ReplyIcon name="branch" color={colors.secondaryText} />
-                          </ReplyActionButton>
-                          <ReplyActionButton label="Search the web" onPress={() => void searchWebForReply(turn.content)}>
-                            <ReplyIcon name="globe" color={colors.secondaryText} />
-                          </ReplyActionButton>
-                        </View>
-                        ) : null}
+                        <AssistantMarkdown
+                          content={turn.content}
+                          sources={turn.sources}
+                          dark={dark}
+                          textColor={colors.primaryText}
+                          accent={colors.accent}
+                          border={colors.border}
+                        />
                       </View>
+                      ) : turn.run?.status === 'running' ? (
+                        // research that carried on while the app was away: it updates here until it's done
+                        <View style={styles.runAway}>
+                          <Text style={[styles.runAwayText, { color: colors.secondaryText }]}>Jarvis is still researching this. The answer appears here when it&apos;s done.</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Stop this research"
+                            onPress={() => void stopResearchRun(turn.run!.id).catch(() => setChatError('Jarvis couldn\u2019t stop the research. Try again.'))}
+                            style={(state) => [styles.retryButton, { borderColor: colors.border, backgroundColor: isHovered(state) ? colors.accentSoft : colors.surfaceElevated }, state.pressed && styles.pressed]}>
+                            <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Stop</Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                      {turn.work ? (
+                        <CodeWorkSummary
+                          work={turn.work}
+                          compact={narrowThread}
+                          canUndo={undoable(madeChanges(turn.work)).length > 0}
+                          onUndo={async () => {
+                            await undoReply(index);
+                          }}
+                          onKeep={() => {
+                            keepChanges(madeChanges(turn.work!));
+                            setKeptCount((count) => count + 1);
+                          }}
+                          onOpenFile={codeActive && codeFolder ? (path) => showSide('files', path) : undefined}
+                          onViewChanges={() => showSide('changes')}
+                          // a plan can be carried out from the latest reply, while its folder is open
+                          onPlanChoice={index === activeMessages.length - 1 && !isSending && codeActive && codeFolder ? carryOutPlan : undefined}
+                        />
+                      ) : null}
+                      {turn.content && turn.sources?.length ? <SourcesButton sources={turn.sources} onPress={() => setSourcesShown(turn.sources ?? null)} /> : null}
+                      {turn.content && (!longPressReplies || index === lastReplyIndex) ? (
+                        // a research reply's Copy takes its step updates too; the answer has its own Copy for the answer alone.
+                        // Phones: only under the latest reply; a long press on any reply opens the same actions as a sheet
+                        <MessageActions
+                          hidden={canHover && hoveredReply !== index && index !== lastReplyIndex}
+                          copied={copied}
+                          onCopy={replyActions.onCopy}
+                          saved={replyActions.saved}
+                          onToggleSaved={replyActions.onToggleSaved}
+                          onShare={replyActions.onShare}
+                          onBranch={replyActions.onBranch}
+                          onSearchWeb={replyActions.onSearchWeb}
+                        />
+                      ) : null}
+                    </>
+                  );
+                  // a reply: no bubble, the column's full width, its blocks 12 points apart
+                  return longPressReplies && turn.content ? (
+                    // phones: a long press opens the reply's actions (the reply itself isn't a button to screen readers)
+                    <Pressable
+                      key={messageKey}
+                      accessible={false}
+                      delayLongPress={350}
+                      onLongPress={() => setMessageSheet(replyActions)}
+                      onLayout={replyLayout}
+                      style={replyStyle}>
+                      {replyBody}
+                    </Pressable>
+                  ) : (
+                    <View
+                      key={messageKey}
+                      onLayout={replyLayout}
+                      onPointerEnter={() => setHoveredReply(index)}
+                      onPointerLeave={() => setHoveredReply((current) => (current === index ? null : current))}
+                      style={replyStyle}>
+                      {replyBody}
                     </View>
                   );
                 }
@@ -2453,43 +2209,8 @@ export default function HomeScreen() {
                   <View
                     key={messageKey}
                     onLayout={index === pinnedIndex ? (event) => measurePinned('user', event.nativeEvent.layout.height) : undefined}
-                    style={[styles.messageRow, styles.userMessageRow]}>
-                    <View
-                      style={[
-                        styles.messageBubble,
-                        styles.userMessageBubble,
-                        {
-                          backgroundColor: colors.accentSoft,
-                          borderColor: colors.border,
-                        },
-                        glassSurface(glass, colors.accentSoft, dark, 'strong'),
-                      ]}>
-                      <GlassBackdrop mode={glass} dark={dark} />
-                      {turn.attachments?.length ? (
-                        <View style={styles.userAttachmentList}>
-                          {turn.attachments.map((attachment, attachmentIndex) =>
-                            attachment.kind === 'image' && attachment.uri ? (
-                              <Image
-                                key={`${messageKey}-attachment-${attachmentIndex}`}
-                                source={{ uri: attachment.uri }}
-                                contentFit="cover"
-                                style={styles.userImageAttachment}
-                                accessibilityLabel={`Attached image ${attachment.name}`}
-                              />
-                            ) : (
-                              // files, and photos from synced chats (history keeps a photo's name, not the photo)
-                              <View key={`${messageKey}-attachment-${attachmentIndex}`} style={[styles.userFileAttachment, { backgroundColor: colors.border }]}>
-                                {attachment.kind === 'image' ? icon('photo', '▣', colors.accentText, 17) : icon('doc.text', '▤', colors.accentText, 17)}
-                                <Text numberOfLines={1} style={[styles.userFileAttachmentName, { color: colors.accentText }]}>
-                                  {attachment.name}
-                                </Text>
-                              </View>
-                            ),
-                          )}
-                        </View>
-                      ) : null}
-                      {turn.content ? <Text style={[styles.messageText, { color: colors.accentText }]}>{turn.content}</Text> : null}
-                    </View>
+                    style={index > 0 && { marginTop: USER_GAP }}>
+                    <UserMessage content={turn.content} attachments={turn.attachments} narrow={narrowThread} />
                   </View>
                 );
             }}
@@ -2497,55 +2218,22 @@ export default function HomeScreen() {
         ) : (
           <ScrollView
             style={styles.contentScroll}
-            contentContainerStyle={[styles.contentContainer, styles.homeContentContainer]}
+            contentContainerStyle={[styles.contentContainer, styles.homeContentContainer, floatingBar && { paddingTop: phoneBarHeight }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             <View style={styles.heroArea}>
-              <PipPeekCard
+              <HomeHero
                 pip={pip}
+                phone={narrowThread}
                 width={Math.min(width - 32, 520)}
-                cardStyle={styles.heroCard}
->
-                <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
-                  {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis'}
-                </Text>
-                <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.primaryText }]}>
-                  {incognitoMode
-                    ? 'Jarvis isn\u2019t looking'
-                    : !isOnline
-                      ? 'Jarvis is offline'
-                      : workspace === 'code'
-                        ? 'What are we building?'
-                        : greeting(dayPart, firstName)}
-                </Text>
-                {incognitoMode ? (
-                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                    This chat isn’t saved and disappears when you leave it. Messages are still sent to the AI for
-                    replies.
-                  </Text>
-                ) : !isOnline ? (
-                  <>
-                    <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                      Reconnect to the internet to chat. Your saved chats are still in the menu.
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Reload Jarvis"
-                      onPress={reloadJarvis}
-                      style={(state) => [styles.reloadButton, { borderColor: colors.border }, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                      {icon('wifi.slash', '⚠', colors.primaryText, 16)}
-                      <Text style={[styles.reloadButtonText, { color: colors.primaryText }]}>Try again</Text>
-                    </Pressable>
-                  </>
-                ) : workspace === 'code' ? (
-                  <>
-                    <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                      Paste your code or error, or describe what to build.
-                    </Text>
-                    <CodeFolderNote folderName={codeActive ? (codeFolder?.name ?? null) : undefined} onPickFolder={() => void pickCodeFolder()} />
-                  </>
-                ) : null}
-              </PipPeekCard>
+                incognito={incognitoMode}
+                online={isOnline}
+                workspace={workspace}
+                greeting={greeting(dayPart, firstName)}
+                onReload={reloadJarvis}
+                reloadIcon={icon('wifi.slash', '⚠', colors.primaryText, 16)}
+                codeNote={<CodeFolderNote folderName={codeActive ? (codeFolder?.name ?? null) : undefined} onPickFolder={() => void pickCodeFolder()} />}
+              />
               {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}
             </View>
           </ScrollView>
@@ -2556,9 +2244,21 @@ export default function HomeScreen() {
             styles.composerArea,
             {
               paddingBottom: Math.max(insets.bottom, 12) + 8,
+              paddingHorizontal: threadPad,
               backgroundColor: colors.background,
             },
           ]}>
+          {hasConversation ? <ThreadFade /> : null}
+          {hasConversation && showJump ? (
+            <JumpToLatest
+              size={narrowThread ? 40 : 36}
+              onPress={() => {
+                atThreadEnd.current = true;
+                setShowJump(false);
+                messageListRef.current?.scrollToEnd({ animated: !reduceMotion });
+              }}
+            />
+          ) : null}
           {workspace === 'code' && hydrated && !folderSupported && !isDesktopApp() && activeMessages.some((turn) => turn.work) ? (
             // this device can't open a project folder, so the chat stays readable but the work continues elsewhere
             <Text style={[styles.codeElsewhereNote, wide && styles.wideColumn, { color: colors.secondaryText, borderColor: colors.border }]}>
@@ -2567,6 +2267,11 @@ export default function HomeScreen() {
           ) : null}
           {centerComposer ? null : composerBox}
           {chatError && !hasConversation ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
+          {commandNote && !hasConversation ? (
+            <View style={styles.emptyNote}>
+              <SystemNote text={commandNote} />
+            </View>
+          ) : null}
           <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>
             Jarvis is AI and can make mistakes. Verify responses.
           </Text>
@@ -2579,21 +2284,6 @@ export default function HomeScreen() {
       ) : null}
       {codeSideAvailable && !wide ? (
         <SessionInfoSheet {...codeSideProps} visible={sideOpen} tab={sideTab} onTab={setSideTab} onClose={() => setSideOpen(false)} />
-      ) : null}
-
-      {attachmentMenuOpen ? (
-        <View style={[StyleSheet.absoluteFill, styles.attachmentOverlay]} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close attachments menu"
-            onPress={() => {
-              setAttachmentMenuOpen(false);
-              setAttachmentMenuPosition(null);
-            }}
-            style={StyleSheet.absoluteFill}
-          />
-          {attachmentMenuPosition ? attachmentMenu : null}
-        </View>
       ) : null}
 
       {projectDraft ? (
@@ -2610,6 +2300,7 @@ export default function HomeScreen() {
       <ChatActionsSheet
         key={chatActions?.id ?? 'none'}
         chat={chatActions}
+        sheet={narrowThread}
         projects={projectStore.projects}
         onClose={() => setChatActions(null)}
         onRename={(title) => {
@@ -2630,7 +2321,12 @@ export default function HomeScreen() {
         }}
       />
 
+      <MessageActionsSheet actions={messageSheet} onClose={() => setMessageSheet(null)} />
+
       <SourcesSheet sources={sourcesShown ?? []} visible={sourcesShown !== null} wide={wide} onClose={() => setSourcesShown(null)} />
+
+      {/* phones: the "/" commands as a sheet to search, from + → Commands or /help */}
+      <CommandSheet visible={slash.sheetOpen} onClose={slash.closeSheet} itemsFor={slash.itemsFor} onPick={slash.pickFromSheet} />
 
       {voiceModeOpen ? (
         <VoiceModeOverlay
@@ -2639,45 +2335,20 @@ export default function HomeScreen() {
           onSubmit={(text) => sendMessage(text)}
           toSpeech={markdownToPlainText}
           onClose={() => setVoiceModeOpen(false)}
-          renderIcon={voiceModeIcon}
         />
       ) : null}
 
-      {drawerOpen && !wide ? (
-        <View style={[StyleSheet.absoluteFill, styles.drawerOverlay]} pointerEvents="box-none">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close navigation"
-            onPress={() => setDrawerOpen(false)}
-            style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
-          />
-          <Animated.View
-            accessibilityViewIsModal
-            style={[
-              styles.drawer,
-              {
-                width: drawerWidth,
-                backgroundColor: colors.sidebar,
-                borderColor: colors.border,
-                shadowColor: colors.shadow,
-                paddingTop: insets.top + 12,
-                paddingBottom: Math.max(insets.bottom, 12) + 16,
-                transform: [
-                  {
-                    translateX: drawerProgress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [-drawerWidth, 0],
-                    }),
-                  },
-                ],
-              },
-              glassSurface(glass, colors.sidebar, dark, 'strong'),
-            ]}>
-            <GlassBackdrop mode={glass} dark={dark} />
-            {menuContent}
-          </Animated.View>
-        </View>
-      ) : null}
+      {wide ? null : (
+        <SidebarDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          reduceMotion={reduceMotion}
+          topInset={insets.top}
+          bottomInset={insets.bottom}
+          dismissable={!chatActions && !projectDraft}>
+          <Sidebar {...sidebarProps} drawer onCollapse={() => setDrawerOpen(false)} />
+        </SidebarDrawer>
+      )}
     </View>
   );
 }
@@ -2686,7 +2357,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   headerSafeArea: { width: '100%' },
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16 },
-  headerButtonSurface: { width: 44, height: 44, borderRadius: 22 },
   headerButton: {
     width: 44,
     height: 44,
@@ -2697,131 +2367,27 @@ const styles = StyleSheet.create({
   contentScroll: { flex: 1 },
   contentContainer: { flexGrow: 1, justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 0, paddingBottom: 20 },
   homeContentContainer: { justifyContent: 'center', paddingBottom: 12 },
-  chatContentContainer: { justifyContent: 'flex-start', paddingHorizontal: 18, paddingTop: 14 },
-  messageList: { width: '100%', maxWidth: 716, alignSelf: 'center', gap: 16 },
-  wideMessageList: { maxWidth: 796 },
-  messageRow: { width: '100%', flexDirection: 'row' },
-  userMessageRow: { justifyContent: 'flex-end' },
-  assistantMessageRow: { justifyContent: 'flex-start' },
-  assistantMessageGroup: { width: '100%', maxWidth: 680, alignItems: 'flex-start', gap: 3 },
-  assistantReplyBubble: { width: '94%', alignSelf: 'flex-start', borderRadius: 26, borderCurve: 'continuous', borderWidth: 1, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 15 },
-  // 44 × 36 buttons plus 4 pt of tap area above and below: 44 × 44 targets that don't overlap
-  assistantReplyActions: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 0, marginLeft: -2, zIndex: 2 },
-  assistantActionButton: { width: 44, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  // a research answer's own Copy: its circle 8 points in from the box's top-right corner (the box pads 15 and 18), and
-  // the answer starting just under it
-  answerBoxActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: -9, marginRight: -12, marginBottom: -6, zIndex: 2 },
-  // on desktop the answer has no box: the Copy sits at the top right of its column
-  answerBoxActionsPlain: { marginTop: 0, marginRight: -2 },
-  messageBubble: { maxWidth: '88%', borderRadius: 27, paddingHorizontal: 16, paddingVertical: 12 },
-  userMessageBubble: { borderRadius: 24, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 18, paddingVertical: 13, gap: 8 },
-  userAttachmentList: { gap: 7 },
-  userImageAttachment: { width: 190, height: 136, maxWidth: '100%', borderRadius: 20 },
-  userFileAttachment: {
-    maxWidth: 230,
-    minHeight: 38,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    borderRadius: 15,
-  },
-  userFileAttachmentName: { fontFamily: FONT.regular, flexShrink: 1, fontSize: 13, lineHeight: 18 },
-  messageText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
-  thinkingRow: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 8 },
-  thinkingText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
+  chatContentContainer: { justifyContent: 'flex-start', paddingBottom: THREAD_BOTTOM },
+  messageList: { width: '100%', alignSelf: 'center' },
+  // a reply's parts (thinking, research or code work, the answer, cards, actions), 12 points apart
+  replyBlocks: { width: '100%', alignItems: 'stretch', gap: 12 },
+  // the answer's last paragraph keeps its 12-point margin; the thread's gap already spaces what follows
+  replyText: { width: '100%', marginBottom: -12 },
+  // what is being written now, 20 points under your message (measured with it, for the pinned message)
+  liveReply: { paddingTop: REPLY_GAP, gap: 12 },
+  // a research answer's own Copy, at the top right of its column, the answer starting just under it
+  answerBoxActions: { flexDirection: 'row', justifyContent: 'flex-end', marginRight: -2, marginBottom: -6, zIndex: 2 },
   chatError: { fontFamily: FONT.regular, width: '100%', maxWidth: 560, alignSelf: 'center', fontSize: 12, lineHeight: 18, paddingHorizontal: 8 },
+  emptyNote: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 8 },
   retryButton: { alignSelf: 'center', minHeight: 36, borderRadius: 18, borderWidth: 1, paddingHorizontal: 16, justifyContent: 'center', marginTop: 8 },
   retryLabel: { fontFamily: FONT.medium, fontSize: 13 },
   runAway: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 4 },
   runAwayText: { flexShrink: 1, fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
   composerArea: { width: '100%', paddingHorizontal: 16, paddingTop: 12, alignItems: 'center', gap: 9, zIndex: 2 },
-  composerAnchor: { width: '100%', maxWidth: 680, position: 'relative', zIndex: 10, overflow: 'visible' },
-  composerContents: { width: '100%' },
-  attachmentOverlay: { zIndex: 80, elevation: 80 },
-  drawerOverlay: { zIndex: 100, elevation: 100 },
-  attachmentMenu: { position: 'absolute', width: 284, maxWidth: '100%', borderRadius: 26, borderCurve: 'continuous', zIndex: 81, elevation: 81, shadowOpacity: 0.16, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } },
-  attachmentMenuContents: { width: '100%', padding: 8, gap: 2 },
-  toolMenuItem: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 18 },
-  disabledToolMenuItem: { opacity: 0.62 },
-  toolMenuIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  toolMenuCopy: { flex: 1, minWidth: 0, gap: 1 },
-  toolMenuTitle: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
-  toolMenuDetail: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14 },
-  composer: { width: '100%', minHeight: 60, borderRadius: 30, paddingHorizontal: 6, paddingVertical: 6 },
-  pendingAttachments: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 8 },
-  pendingAttachmentChip: {
-    minWidth: 56,
-    maxWidth: 176,
-    height: 56,
-    position: 'relative',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    borderRadius: 16,
-    overflow: 'visible',
-  },
-  pendingImageThumbnail: { width: 56, height: 56, borderRadius: 15 },
-  pendingFileThumbnail: { width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  pendingAttachmentName: { fontFamily: FONT.regular, maxWidth: 105, fontSize: 12, lineHeight: 16, paddingRight: 12 },
-  removeAttachmentButton: { position: 'absolute', top: -5, right: -5, width: 21, height: 21, borderRadius: 11, alignItems: 'center', justifyContent: 'center', zIndex: 3 },
-  // every item is 46 tall and pinned to the bottom, so one line of text sits level with the + and send buttons
-  // and a growing message keeps the buttons on its last line
-  composerRow: { width: '100%', minHeight: 46, flexDirection: 'row', alignItems: 'flex-end', gap: 5 },
-  messageInput: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 46,
-    maxHeight: 112,
-    fontFamily: FONT.regular,
-    fontSize: 16,
-    lineHeight: 20,
-    paddingHorizontal: 3,
-    paddingTop: 13,
-    paddingBottom: 13,
-    textAlignVertical: 'top',
-    includeFontPadding: false,
-  },
-  composerToolButton: { width: 44, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  sendButton: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  disabledButton: { opacity: 0.7 },
   disclaimer: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, paddingHorizontal: 14, overflow: 'hidden', borderTopRightRadius: 32, borderBottomRightRadius: 32, borderCurve: 'continuous', borderRightWidth: 1, shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 8, height: 0 }, zIndex: 101, elevation: 101 },
-  drawerHeader: { width: '100%', minHeight: 52, flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingHorizontal: 2 },
-  drawerBrand: { flexDirection: 'row', alignItems: 'center' },
-  drawerWordmark: { fontFamily: FONT.medium, fontSize: 26, lineHeight: 32, letterSpacing: -0.8 },
-  drawerSectionLabel: { fontFamily: FONT.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 10, marginLeft: 12 },
-  primaryNavigation: { width: '100%', gap: 2 },
-  navigationItem: { minHeight: 40, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 10 },
-  navigationIcon: { width: 28, alignItems: 'center', justifyContent: 'center' },
-  navigationLabel: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
-  recentChats: { flex: 1, minHeight: 120, paddingTop: 4, marginTop: 16 },
-  recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  emptyHistory: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 16 },
-  recentConversationList: { gap: 2, paddingTop: 2, paddingBottom: 8 },
-  conversationScroll: { flex: 1 },
-  projectBannerRow: { alignItems: 'center', paddingHorizontal: 16, paddingBottom: 6 },
-  projectBanner: { maxWidth: 360, borderRadius: 20, flexDirection: 'row', alignItems: 'center' },
-  projectBannerMain: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingLeft: 13, paddingRight: 4, paddingVertical: 8 },
-  projectBannerName: { fontFamily: FONT.medium, flexShrink: 1, fontSize: 13 },
-  projectBannerMeta: { fontFamily: FONT.regular, fontSize: 12 },
-  projectBannerClose: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', marginRight: 3 },
-  projectRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, borderCurve: 'continuous' },
-  projectRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingLeft: 4 },
-  projectRowCopy: { flex: 1, gap: 1 },
-  projectRowMeta: { fontFamily: FONT.regular, fontSize: 11 },
-  projectEditButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  newProjectButton: { marginTop: 14, paddingHorizontal: 18, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  newProjectButtonText: { fontFamily: FONT.medium, fontSize: 14 },
-  recentConversationItem: { width: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
-  recentConversationTitle: { fontFamily: FONT.regular, flex: 1, fontSize: 14, lineHeight: 19 },
-  emptyIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
-  emptyTitle: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  emptyDescription: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4 },
-  drawerUtilities: { width: '100%', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   pressed: { opacity: 0.68 },
   wideScreen: { flexDirection: 'row' },
-  sidebar: { width: 260, borderRightWidth: 1, paddingHorizontal: 10 },
+  sidebar: { borderRightWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8 },
   recordingWave: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
   recordingTime: { fontFamily: FONT.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
   headerTitleBlock: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
@@ -2832,29 +2398,7 @@ const styles = StyleSheet.create({
   headerStatusLine: { fontFamily: FONT.medium, fontSize: 12, lineHeight: 15, marginTop: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   wideColumn: { maxWidth: 760 },
-  assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
-  hiddenActions: { opacity: 0 },
-  thoughtToggle: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: 16, marginLeft: -6, marginBottom: 2 },
-  thoughtLabel: { fontFamily: FONT.medium, fontSize: 13 },
-  thoughtText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 20, borderRadius: 14, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 10, marginBottom: 6 },
-  chatRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderCurve: 'continuous' },
-  chatRowMain: { flex: 1, width: 'auto', minWidth: 0 },
-  chatDeleteButton: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
   centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
-  chatSearch: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, marginTop: 8 },
-  chatSearchInput: { flex: 1, minWidth: 0, minHeight: 40, paddingVertical: 8, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },
-  historyGroup: { gap: 2, marginBottom: 10 },
-  sectionToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 12 },
-  sectionHeading: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 18 },
-  sectionHeadingPad: { paddingHorizontal: 12, paddingVertical: 7 },
   codeElsewhereNote: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, textAlign: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, alignSelf: 'center' },
-  reloadButton: { alignSelf: 'flex-start', minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, marginTop: 14 },
-  reloadButtonText: { fontFamily: FONT.medium, fontSize: 14 },
-  sectionLink: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 18, marginRight: 12 },
-  historyGroupLabel: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14, marginLeft: 12, marginTop: 4, marginBottom: 4 },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
-  heroCard: { padding: 26 },
-  heroCaption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
-  heroTitle: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
-  heroText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },
 });

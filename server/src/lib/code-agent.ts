@@ -22,8 +22,8 @@ export const TOOL_NAMES = ['list_files', 'read_file', 'search', 'edit_file', 'wr
 
 /**
  * How much Jarvis may do on its own, chosen in the Code window (the window enforces it; this only tells the model):
- * manual asks before every edit and command, acceptEdits edits without asking, auto also runs simple checks without
- * asking, and plan only looks around and presents a plan.
+ * manual asks before every edit and command, acceptEdits edits without asking, auto edits existing files and runs
+ * simple checks without asking (new files still ask), and plan only looks around and presents a plan.
  */
 export const CODE_MODES = ['manual', 'acceptEdits', 'auto', 'plan'] as const;
 export type CodeMode = (typeof CODE_MODES)[number];
@@ -31,7 +31,7 @@ export type CodeMode = (typeof CODE_MODES)[number];
 const MODE_RULES: Record<CodeMode, string> = {
   manual: 'The user must allow every edit and every command. If they say no, do not try the same thing again: explain or ask what they want instead.',
   acceptEdits: 'Your file edits are applied straight away, and the user sees each one. The user must allow every command; if they say no, do not try it again.',
-  auto: 'Your file edits are applied straight away, and simple checks (tests, builds, lint, git status, diff and log) run straight away. Any other command needs the user\'s OK; if they say no, do not try it again.',
+  auto: 'Your edits to existing files are applied straight away, and simple checks (tests, builds, lint, git status, diff and log) run straight away. Creating a new file and any other command need the user\'s OK; if they say no, do not try it again.',
   plan: 'PLAN MODE: only look around with list_files, read_file and search. Do not call edit_file, write_file or run_command, even if asked: they are refused in plan mode. Once you understand the task, reply with a short numbered plan of the changes you would make (which files, and what changes) and how you would check them, then stop. The user switches mode to let you carry it out.',
 };
 

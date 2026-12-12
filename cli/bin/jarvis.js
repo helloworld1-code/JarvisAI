@@ -11,6 +11,7 @@ import { basename, join } from 'node:path';
 import { argv, cwd, env, exit, stderr, stdin, stdout } from 'node:process';
 
 import { CodeSession, MODES, modeInfo } from '../lib/agent.js';
+import { commandPrompt, findCommand, parseCommandLine } from '../lib/commands.js';
 import { MODELS, modelLabel } from '../lib/models.js';
 import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, red, shortPath, spinner, Terminal } from '../lib/tui.js';
 
@@ -284,7 +285,7 @@ async function once(question, { workspace, model }) {
 const HELP_TEXT = () =>
   [
     bold('Commands'),
-    ...COMMANDS.map(([name, description]) => `  ${mint(name.padEnd(10))}${description}`),
+    ...COMMANDS.map(([name, description, command]) => `  ${mint(`${name}${command.args ? ` ${command.args}` : ''}`.padEnd(24))}${description}`),
     '',
     bold('Keys'),
     `  ${mint('Shift+Tab'.padEnd(12))}switch modes: Manual, Accept edits, Auto, Plan (in Jarvis Chat: start Jarvis Code)`,
@@ -431,9 +432,42 @@ async function interactive(start) {
     }
   };
 
+  /** Sends a message to Jarvis Chat or Jarvis Code, whichever you're in */
+  const send = async (text) => {
+    try {
+      if (state.workspace === 'code') await sendCode(text);
+      else await sendChat(text);
+    } catch (error) {
+      // something unexpected: say so and keep the conversation going
+      stdout.write(red(`Something went wrong: ${error instanceof Error ? error.message : String(error)}\n\n`));
+    }
+    void refreshUsage().then(() => ui.redraw?.());
+  };
+
   /** Runs a / command; false to quit */
   const command = async (line) => {
     const name = line.split(/\s+/)[0];
+    const typed = parseCommandLine(line);
+    const shared = typed ? findCommand(typed.name) : undefined;
+    const args = typed?.args ?? '';
+    if (shared && shared.devices.includes('terminal') && (shared.type === 'prompt' || shared.name === 'plan')) {
+      // a ready-made message (/summarize, /review…) or a task to plan first: sent like one you typed
+      if (shared.args && !args) {
+        stdout.write(dim(`Type /${shared.name} ${shared.args}, for example /${shared.name} ${shared.name === 'plan' ? 'add a dark mode' : 'Spanish'}.\n\n`));
+        return true;
+      }
+      // a Jarvis Code command from Jarvis Chat: switch to Jarvis Code first (it asks the first time)
+      if (!shared.sides.includes(state.workspace) && shared.sides.includes('code') && !(await enterCode())) {
+        stdout.write('\n');
+        return true;
+      }
+      if (shared.name === 'plan') {
+        state.permission = 'plan';
+        void saveSettings();
+        await send(args);
+      } else await send(commandPrompt(shared, args));
+      return true;
+    }
     if (name === '/help') stdout.write(`${HELP_TEXT()}\n`);
     else if (name === '/model') {
       const choice = await ui.choose({
@@ -505,14 +539,7 @@ async function interactive(start) {
         if (!(await command(input.text))) break;
         continue;
       }
-      try {
-        if (state.workspace === 'code') await sendCode(input.text);
-        else await sendChat(input.text);
-      } catch (error) {
-        // something unexpected: say so and keep the conversation going
-        stdout.write(red(`Something went wrong: ${error instanceof Error ? error.message : String(error)}\n\n`));
-      }
-      void refreshUsage().then(() => ui.redraw?.());
+      await send(input.text);
     }
   } finally {
     ui.close();

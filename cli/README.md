@@ -43,6 +43,9 @@ jarvis usage                              # how much of your 5-hour limit is lef
 
 Type `/` to see the commands: `/model` picks the AI model, `/mode` picks how much Jarvis Code asks first, `/code` and
 `/chat` switch between Jarvis Code and Jarvis Chat, `/new` starts a new conversation, and `/help` lists the keys.
+`/plan <task>` asks Jarvis Code for a plan before it changes anything. `/summarize`, `/explain`, `/translate <language>`,
+`/review`, `/test` and `/explain-code` send a ready-made request. Typing part of a name is enough: `/ec` finds
+`/explain-code`.
 
 | Key | What it does |
 |---|---|

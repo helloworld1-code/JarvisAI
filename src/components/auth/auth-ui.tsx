@@ -187,7 +187,7 @@ export function PipPeekCard({
   bubble?: ReactNode;
 }) {
   const c = useColors();
-  // the card is glass on Apple devices (see components/glass.tsx); Pip's body shows softly through it
+  // the card is glass on Apple devices (see components/glass/material.tsx); Pip's body shows softly through it
   const glass = useGlassMode();
   const dark = useIsDark();
   // Pip is drawn in his design's units; on a phone he is a little larger relative to the card than in the design
@@ -213,6 +213,24 @@ export function PipPeekCard({
       {canDrawPip ? (
         <Suspense fallback={null}>
           <PipHands pip={pip} scale={scale} style={[styles.pip, { left: pipLeft, top: pipTop }]} />
+        </Suspense>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Pip on his own, about `size` points wide (the phone's empty chat uses 60): his head and screen with no card, so no
+ * hands resting on its edge. The canvas reaches past his box for the antenna and ears, so leave room above him.
+ */
+export function PipMark({ pip, size }: { pip: PipController; size: number }) {
+  const scale = size / 200;
+  // his head is a 200 × 172 box; the antenna reaches about 40 units above it
+  return (
+    <View style={{ width: size, height: 172 * scale, marginTop: 40 * scale }}>
+      {canDrawPip ? (
+        <Suspense fallback={null}>
+          <PipBody pip={pip} scale={scale} onPoke={pip.poke} style={[styles.pip, { left: BOX.x * scale, top: BOX.y * scale }]} />
         </Suspense>
       ) : null}
     </View>

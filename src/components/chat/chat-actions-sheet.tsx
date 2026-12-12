@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableStateCallbackType } from 'react-native';
 
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { FONT, usePipColors } from '@/theme/pip';
 
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
@@ -14,13 +15,16 @@ type Props = {
   onRename: (title: string) => void;
   onMove: (projectId: string | null) => void;
   onDelete: () => void;
+  /** phones: a bottom sheet (drag down or tap the scrim to close) instead of a card in the middle */
+  sheet?: boolean;
 };
 
 /**
- * The "⋯" menu of a chat in the sidebar (and a long press on phones): Rename, Move to project, Delete. Rendered with
- * key={chat.id} so each chat opens on the first step with its own title in the rename box.
+ * The "⋯" menu of a chat (in the sidebar, and the chat's top bar on phones): Rename, Move to project, Delete. A card
+ * in the middle on a computer, a bottom sheet on a phone. Rendered with key={chat.id} so each chat opens on the first
+ * step with its own title in the rename box.
  */
-export function ChatActionsSheet({ chat, projects, onClose, onRename, onMove, onDelete }: Props) {
+export function ChatActionsSheet({ chat, projects, onClose, onRename, onMove, onDelete, sheet = false }: Props) {
   const c = usePipColors();
   const [step, setStep] = useState<'menu' | 'rename' | 'move'>('menu');
   const [title, setTitle] = useState(chat?.title ?? '');
@@ -47,6 +51,79 @@ export function ChatActionsSheet({ chat, projects, onClose, onRename, onMove, on
     onClose();
   };
 
+  const content = (
+    <>
+      <Text numberOfLines={1} style={[styles.heading, { color: c.muted }]}>
+        {step === 'rename' ? 'Rename chat' : step === 'move' ? 'Move to project' : chat.title}
+      </Text>
+
+      {step === 'menu' ? (
+        <>
+          {row('Rename', () => setStep('rename'))}
+          {row('Move to project', () => setStep('move'), { detail: projects.length === 0 ? 'No projects yet' : undefined })}
+          {row('Delete', () => {
+            onClose();
+            onDelete();
+          }, { danger: true })}
+        </>
+      ) : null}
+
+      {step === 'rename' ? (
+        <View style={styles.renameBox}>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            autoFocus
+            maxLength={200}
+            accessibilityLabel="Chat name"
+            selectTextOnFocus
+            returnKeyType="done"
+            onSubmitEditing={saveTitle}
+            style={[styles.input, { color: c.ink, backgroundColor: c.field, borderColor: c.fieldRim }]}
+          />
+          <View style={styles.buttons}>
+            <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+              <Text style={[styles.buttonText, { color: c.ink }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={saveTitle}
+              style={({ pressed }) => [styles.button, { backgroundColor: c.button }, pressed && styles.pressed]}>
+              <Text style={[styles.buttonText, { color: c.buttonText }]}>Save</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {step === 'move' ? (
+        <ScrollView style={styles.moveList}>
+          {row('No project', () => {
+            if (chat.projectId !== null) onMove(null);
+            onClose();
+          }, { selected: chat.projectId === null })}
+          {projects.map((project) =>
+            row(project.name, () => {
+              if (chat.projectId !== project.id) onMove(project.id);
+              onClose();
+            }, { selected: chat.projectId === project.id }),
+          )}
+        </ScrollView>
+      ) : null}
+    </>
+  );
+
+  if (sheet) {
+    return (
+      <BottomSheet
+        visible
+        onClose={onClose}
+        label={step === 'rename' ? 'Rename chat' : step === 'move' ? 'Move to project' : `Chat actions: ${chat.title}`}
+        size={step === 'move' ? 'medium' : 'small'}>
+        {content}
+      </BottomSheet>
+    );
+  }
+
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel="Close" style={[styles.scrim, { backgroundColor: c.scrim }]} onPress={onClose} />
@@ -54,62 +131,7 @@ export function ChatActionsSheet({ chat, projects, onClose, onRename, onMove, on
         <View
           accessibilityViewIsModal
           style={[styles.card, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }]}>
-          <Text numberOfLines={1} style={[styles.heading, { color: c.muted }]}>
-            {step === 'rename' ? 'Rename chat' : step === 'move' ? 'Move to project' : chat.title}
-          </Text>
-
-          {step === 'menu' ? (
-            <>
-              {row('Rename', () => setStep('rename'))}
-              {row('Move to project', () => setStep('move'), { detail: projects.length === 0 ? 'No projects yet' : undefined })}
-              {row('Delete', () => {
-                onClose();
-                onDelete();
-              }, { danger: true })}
-            </>
-          ) : null}
-
-          {step === 'rename' ? (
-            <View style={styles.renameBox}>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                autoFocus
-                maxLength={200}
-                accessibilityLabel="Chat name"
-                selectTextOnFocus
-                returnKeyType="done"
-                onSubmitEditing={saveTitle}
-                style={[styles.input, { color: c.ink, backgroundColor: c.field, borderColor: c.fieldRim }]}
-              />
-              <View style={styles.buttons}>
-                <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
-                  <Text style={[styles.buttonText, { color: c.ink }]}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={saveTitle}
-                  style={({ pressed }) => [styles.button, { backgroundColor: c.button }, pressed && styles.pressed]}>
-                  <Text style={[styles.buttonText, { color: c.buttonText }]}>Save</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-
-          {step === 'move' ? (
-            <ScrollView style={styles.moveList}>
-              {row('No project', () => {
-                if (chat.projectId !== null) onMove(null);
-                onClose();
-              }, { selected: chat.projectId === null })}
-              {projects.map((project) =>
-                row(project.name, () => {
-                  if (chat.projectId !== project.id) onMove(project.id);
-                  onClose();
-                }, { selected: chat.projectId === project.id }),
-              )}
-            </ScrollView>
-          ) : null}
+          {content}
         </View>
       </View>
     </Modal>

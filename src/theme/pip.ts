@@ -73,8 +73,9 @@ export const PALETTE = {
 export type PipPalette = typeof PALETTE.light;
 
 /**
- * Inter and Geist Mono, every weight loaded in the root layout (none is synthesised). All of the app's text is Inter,
- * one plain sans-serif; Geist Mono is only for code itself: code blocks, file paths, commands and a diff's line counts.
+ * Inter, every weight loaded in the root layout and named by its own family (none is synthesised, so never set
+ * fontWeight: pick the family). All of the app's text is Inter, on the web, Android and the desktop app, file paths and
+ * numbers included; Geist Mono (`code`) is only for the inside of code blocks and diffs, where columns must line up.
  */
 export const FONT = {
   regular: 'Inter_400Regular',
@@ -82,7 +83,6 @@ export const FONT = {
   medium: 'Inter_500Medium',
   semibold: 'Inter_600SemiBold',
   bold: 'Inter_700Bold',
-  mono: 'GeistMono_500Medium',
   code: 'GeistMono_400Regular',
 };
 

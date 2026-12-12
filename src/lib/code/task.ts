@@ -31,10 +31,11 @@ const MAX_ITEMS = 60; // work items kept with one reply (the server accepts up t
 
 // ---- permission modes: how much Jarvis may do without asking. The folder limit and the secret-file block apply in
 // every mode. Commands never run on the website, so there is no Auto mode here.
-export type CodeMode = 'manual' | 'acceptEdits' | 'plan';
+export type CodeMode = 'manual' | 'acceptEdits' | 'auto' | 'plan';
 export const CODE_MODES: { id: CodeMode; label: string; detail: string }[] = [
   { id: 'manual', label: 'Manual', detail: 'Asks before every edit.' },
   { id: 'acceptEdits', label: 'Accept edits', detail: 'Changes files without asking.' },
+  { id: 'auto', label: 'Auto', detail: 'Edits files without asking, asks before creating new ones.' },
   { id: 'plan', label: 'Plan', detail: 'Only looks around, then shows a plan. Changes nothing until you say go.' },
 ];
 export const codeModeInfo = (id: CodeMode) => CODE_MODES.find((mode) => mode.id === id) ?? CODE_MODES[0]!;
@@ -297,7 +298,8 @@ export async function runCodeTask({
   /** Shows a change and waits for Allow, or goes ahead when the mode allows it. True to save it. */
   const decide = async (change: PlannedChange) => {
     const { lines, added, removed } = diffLines(change.before, change.after);
-    const asks = mode() === 'manual';
+    // Manual asks about every change; Auto only about new files; Accept edits never
+    const asks = mode() === 'manual' || (mode() === 'auto' && change.created);
     const item: Change = {
       id: nextId(),
       kind: 'change',

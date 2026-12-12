@@ -4,6 +4,8 @@
 import { homedir } from 'node:os';
 import { env, stdin, stdout } from 'node:process';
 
+import { commandsFor, describeCommand, filterCommands } from './commands.js';
+
 export const COLOR = Boolean(stdout.isTTY) && !env.NO_COLOR && env.TERM !== 'dumb';
 const sgr = (open, close) => (text) => (COLOR ? `\x1b[${open}m${text}\x1b[${close}m` : String(text));
 export const dim = sgr('2', '22');
@@ -46,19 +48,9 @@ export function header({ version, line2, cwd }) {
   return `\x1b[2J\x1b[H${lines}\n${'\n'.repeat(room)}`;
 }
 
-// ---- commands you can type after /
-export const COMMANDS = [
-  ['/help', 'Show the commands and keys'],
-  ['/model', 'Choose the AI model'],
-  ['/mode', 'Choose how much Jarvis Code asks first'],
-  ['/code', 'Work on the files in this folder (Jarvis Code)'],
-  ['/chat', 'Just chat, no file access (Jarvis Chat)'],
-  ['/new', 'Start a new conversation'],
-  ['/usage', 'See how much of your 5-hour limit is left'],
-  ['/clear', 'Clear the screen'],
-  ['/logout', 'Sign out of Jarvis in this terminal'],
-  ['/exit', 'Quit (or press Ctrl+C)'],
-];
+// ---- commands you can type after /: the terminal's share of the list the app uses too (commands.js)
+/** [name, description, command] for each command the terminal has, in the shared list's order */
+export const COMMANDS = commandsFor('terminal').map((command) => [`/${command.name}`, describeCommand(command, 'terminal'), command]);
 const HINTS = ['Try “explain this error”', 'Try “write a function that…”', 'Ask Jarvis anything', 'Try “review this code”'];
 
 /**
@@ -203,9 +195,16 @@ export class Terminal {
         if (paste !== undefined) this.insert(paste.replace(/\r\n?/g, '\n').replace(/\t/g, '  '));
         else if (key === '\r') {
           if (menu.length && this.text.trim() !== menu[this.menuIndex][0]) {
-            // Enter on the command menu runs the highlighted command
-            this.text = menu[this.menuIndex][0];
+            // Enter on the command menu runs the highlighted command; one that needs more text (/plan <task>) waits
+            // for it instead
+            const [name, , command] = menu[this.menuIndex];
+            this.text = command.args ? `${name} ` : name;
             this.cursor = this.text.length;
+            if (command.args) {
+              this.menuIndex = 0;
+              this.redraw();
+              return;
+            }
           }
           if (this.text[this.cursor - 1] === '\\') {
             // a \ right before Enter makes a new line instead of sending
@@ -275,11 +274,14 @@ export class Terminal {
     });
   }
 
-  /** The commands that match what you've typed after / */
+  /** The commands that match what you've typed after /, best first (letters in order: /ec finds /explain-code) */
   menu() {
     if (!this.text.startsWith('/') || /\s/.test(this.text)) return [];
     // a command typed in full comes first, so /mode isn't taken for /model
-    const matches = COMMANDS.filter(([name]) => name.startsWith(this.text));
+    const matches = filterCommands(
+      COMMANDS.map((item) => item[2]),
+      this.text.slice(1),
+    ).map(({ command }) => COMMANDS.find((item) => item[2] === command));
     return matches.sort((a, b) => Number(b[0] === this.text) - Number(a[0] === this.text));
   }
 
@@ -357,9 +359,11 @@ export class Terminal {
     const below = [];
     const menu = this.menu();
     if (menu.length) {
-      // the command menu, in place of the status line
-      menu.slice(0, 10).forEach(([name, description], index) => {
-        const line = `${name.padEnd(10)}${description}`;
+      // the command menu, in place of the status line: 10 rows at most, moving along with the highlighted one
+      const first = Math.max(0, Math.min(this.menuIndex - 9, menu.length - 10));
+      menu.slice(first, first + 10).forEach(([name, description, command], row) => {
+        const index = first + row;
+        const line = `${`${name}${command.args ? ` ${command.args}` : ''}`.padEnd(24)}${description}`;
         below.push(index === this.menuIndex ? `  ${accentFor(this.workspace)(fit(line, width - 3))}` : `  ${dim(fit(line, width - 3))}`);
       });
     } else if (this.text.startsWith('/') && !/\s/.test(this.text)) below.push(dim('  No command like that. Type / to see them all.'));

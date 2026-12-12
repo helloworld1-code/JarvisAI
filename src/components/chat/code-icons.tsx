@@ -1,6 +1,8 @@
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { Text, View } from 'react-native';
 
+import { FONT } from '@/theme/pip';
+
 /** Jarvis Code's line icons: [SF Symbol, Material Symbol (Android and the web), a character if neither draws] */
 const NAMES = {
   file: ['doc.text', 'description', '▤'],
@@ -36,7 +38,7 @@ export function CodeIcon({ name, color, size = 16 }: { name: CodeIconName; color
         name={{ ios: ios as SFSymbol, android: material as AndroidSymbol, web: material as AndroidSymbol }}
         tintColor={color}
         size={size}
-        fallback={<Text style={{ color, fontSize: size * 0.9, lineHeight: size + 2 }}>{fallback}</Text>}
+        fallback={<Text style={{ color, fontFamily: FONT.regular, fontSize: size * 0.9, lineHeight: size + 2 }}>{fallback}</Text>}
       />
     </View>
   );

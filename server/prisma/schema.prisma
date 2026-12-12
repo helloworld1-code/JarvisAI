@@ -196,6 +196,9 @@ model UsageWindow {
   userId    String   @id @map("user_id")
   startedAt DateTime @default(now()) @map("started_at")
   tokens    Int      @default(0)
+  /// The rolling week: starts with the first reply after the last week ended and resets in full 7 days later
+  weekStartedAt DateTime @default(now()) @map("week_started_at")
+  weekTokens    Int      @default(0) @map("week_tokens")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("usage_windows")

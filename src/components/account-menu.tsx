@@ -1,36 +1,45 @@
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
-import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type PressableStateCallbackType } from 'react-native';
+import { ChevronsUpDown, FileText, LogOut, Settings, Shield, type LucideIcon } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { appAlert } from '@/components/app-dialog';
+import { useCanHover } from '@/components/sidebar/sidebar-metrics';
+import { UsageMeter } from '@/components/sidebar/usage-meter';
+import { focusRingStyle, useFocusRing, useWebTitle } from '@/components/ui/focus-ring';
 import { fetchProfile } from '@/lib/profile';
 import { authClient } from '@/lib/auth-client';
-import { fetchUsage, formatTimeLeft, type Usage } from '@/lib/usage';
+import { fetchUsage, type Usage } from '@/lib/usage';
 import { FONT, usePipColors } from '@/theme/pip';
 
 /**
- * The account button at the foot of the sidebar (and the phone menu): your photo and name. It opens a menu above
- * it with your email, Settings, how much of your 5-hour usage is left, and Log out.
+ * The account row at the foot of the sidebar (and the phone menu): your photo and name. The whole row opens a menu
+ * above it: your email, the usage meter, Settings, Terms of Use, Privacy Policy and Log out. In the collapsed rail
+ * (`compact`) only the photo shows.
  */
 
-const SYMBOLS: Record<'settings' | 'logout' | 'usage', { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }> = {
-  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
-  logout: { ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' },
-  usage: { ios: 'gauge.with.dots.needle.33percent', android: 'speed', web: 'speed' },
-};
+const MENU_WIDTH = 260;
 
-const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
-
-export function AccountMenu({ onNavigate }: { /** called before leaving the screen, e.g. to close the phone menu */ onNavigate?: () => void }) {
+export function AccountMenu({
+  onNavigate,
+  compact = false,
+}: {
+  /** called before leaving the screen, e.g. to close the phone menu */
+  onNavigate?: () => void;
+  compact?: boolean;
+}) {
   const c = usePipColors();
   const glass = useGlassMode();
   const dark = useIsDark();
-  const { height } = useWindowDimensions();
+  const canHover = useCanHover();
+  const { width: windowWidth, height } = useWindowDimensions();
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
+  const buttonRef = useRef<ComponentRef<typeof View>>(null);
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const { focusVisible, onFocus, onBlur } = useFocusRing();
   const [position, setPosition] = useState<{ left: number; bottom: number; width: number } | null>(null);
   const [profile, setProfile] = useState<{ name: string; email: string; avatar: string | null }>({ name: '', email: '', avatar: null });
   // null while loading; 'unavailable' when the usage can't be read (e.g. offline)
@@ -59,10 +68,13 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
 
   const displayName = profile.name || profile.email.split('@')[0] || 'Your account';
   const initial = (displayName.trim()[0] ?? 'J').toUpperCase();
+  useWebTitle(buttonRef, compact ? displayName : undefined);
 
   const openMenu = () => {
     anchorRef.current?.measureInWindow((x, y, width) => {
-      setPosition({ left: x, bottom: height - y + 8, width: Math.max(width, 248) });
+      // as wide as the row (at least 260), and kept inside the window
+      const menuWidth = Math.min(Math.max(width, MENU_WIDTH), windowWidth - 16);
+      setPosition({ left: Math.max(8, Math.min(x, windowWidth - menuWidth - 8)), bottom: height - y + 8, width: menuWidth });
       setOpen(true);
     });
     setUsage(null);
@@ -81,10 +93,10 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
     return () => clearInterval(timer);
   }, [open]);
 
-  const goToSettings = () => {
+  const goTo = (path: '/settings' | '/terms' | '/privacy') => {
     close();
     onNavigate?.();
-    router.push('/settings');
+    router.push(path);
   };
 
   const confirmLogOut = () => {
@@ -103,47 +115,43 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
     ]);
   };
 
-  const left = usage && usage !== 'unavailable' ? Math.max(0, 1 - usage.used / usage.cap) : null;
-  const usageDetail =
-    usage === null
-      ? 'Checking…'
-      : usage === 'unavailable'
-        ? 'Usage isn’t available right now'
-        : usage.resetsAt
-          ? `${Math.round((left ?? 0) * 100)}% left · resets in ${formatTimeLeft(usage.resetsAt)}`
-          : `${Math.round((left ?? 1) * 100)}% left · Resets every 5 hours`;
-
-  const row = (label: string, leading: ReactNode, onPress?: () => void, detail?: ReactNode) => (
-    <Pressable
-      accessibilityRole={onPress ? 'button' : 'text'}
-      disabled={!onPress}
-      onPress={onPress}
-      style={(state) => [styles.row, onPress && hovered(state) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
-      <View style={styles.rowIcon}>{leading}</View>
-      <View style={styles.rowCopy}>
-        <Text style={[styles.rowLabel, { color: c.ink }]}>{label}</Text>
-        {detail}
-      </View>
-    </Pressable>
+  const avatar = (
+    <View style={[styles.avatar, { backgroundColor: c.ink }]}>
+      {/* your initial underneath, the photo on top: if the photo can't load, the initial still shows */}
+      <Text style={[styles.initial, { color: c.buttonText }]}>{initial}</Text>
+      {profile.avatar ? <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
+    </View>
   );
 
   return (
     <>
-      <View ref={anchorRef} collapsable={false}>
+      <View ref={anchorRef} collapsable={false} style={compact && styles.compactAnchor}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${displayName}. Account menu`}
-          accessibilityState={{ expanded: open }}
+          ref={buttonRef}
+          role="button"
+          aria-label={`${displayName}. Account menu`}
+          aria-expanded={open}
+          aria-haspopup="menu"
           onPress={openMenu}
-          style={(state) => [styles.account, (hovered(state) || open) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
-          <View style={[styles.avatar, { backgroundColor: c.ink }]}>
-            {/* your initial underneath, the photo on top: if the photo can't load, the initial still shows */}
-            <Text style={[styles.initial, { color: c.buttonText }]}>{initial}</Text>
-            {profile.avatar ? <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
-          </View>
-          <Text numberOfLines={1} style={[styles.name, { color: c.ink }]}>
-            {displayName}
-          </Text>
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          style={({ pressed }) => [
+            compact ? styles.compact : styles.account,
+            hovered && { backgroundColor: c.rim },
+            (open || pressed) && { backgroundColor: c.field },
+            focusVisible && focusRingStyle(c.ink),
+          ]}>
+          {avatar}
+          {compact ? null : (
+            <>
+              <Text numberOfLines={1} style={[styles.name, { color: c.ink }]}>
+                {displayName}
+              </Text>
+              <ChevronsUpDown size={16} color={c.muted} strokeWidth={1.75} />
+            </>
+          )}
         </Pressable>
       </View>
 
@@ -151,30 +159,31 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
         <Pressable accessibilityRole="button" accessibilityLabel="Close account menu" onPress={close} style={StyleSheet.absoluteFill} />
         {position ? (
           <View
+            role="menu"
             accessibilityViewIsModal
             style={[
               styles.menu,
-              { left: position.left, bottom: position.bottom, width: position.width, backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow },
+              {
+                left: position.left,
+                bottom: position.bottom,
+                width: position.width,
+                backgroundColor: c.card,
+                borderColor: c.rim,
+                shadowColor: c.shadow,
+              },
               glassSurface(glass, c.card, dark, 'strong'),
             ]}>
             <GlassBackdrop mode={glass} dark={dark} />
             <Text numberOfLines={1} style={[styles.email, { color: c.muted }]}>
               {profile.email || 'Your Jarvis account'}
             </Text>
-            {row('Settings', <SymbolView name={SYMBOLS.settings} tintColor={c.ink} size={18} />, goToSettings)}
-            {row(
-              'Usage',
-              <SymbolView name={SYMBOLS.usage} tintColor={c.ink} size={18} />,
-              undefined,
-              <View style={styles.usage}>
-                <View style={[styles.track, { backgroundColor: c.field }]}>
-                  <View style={[styles.fill, { backgroundColor: c.ink, width: `${Math.round((left ?? 1) * 100)}%` }]} />
-                </View>
-                <Text style={[styles.usageText, { color: c.muted }]}>{usageDetail}</Text>
-              </View>,
-            )}
+            <UsageMeter usage={usage} />
             <View style={[styles.divider, { backgroundColor: c.rim }]} />
-            {row('Log out', <SymbolView name={SYMBOLS.logout} tintColor={c.ink} size={18} />, confirmLogOut)}
+            <MenuRow label="Settings" icon={Settings} touch={!canHover} onPress={() => goTo('/settings')} />
+            <MenuRow label="Terms of Use" icon={FileText} touch={!canHover} onPress={() => goTo('/terms')} />
+            <MenuRow label="Privacy Policy" icon={Shield} touch={!canHover} onPress={() => goTo('/privacy')} />
+            <View style={[styles.divider, { backgroundColor: c.rim }]} />
+            <MenuRow label="Log out" icon={LogOut} touch={!canHover} onPress={confirmLogOut} />
           </View>
         ) : null}
       </Modal>
@@ -182,16 +191,42 @@ export function AccountMenu({ onNavigate }: { /** called before leaving the scre
   );
 }
 
+function MenuRow({ label, icon: Icon, onPress, touch }: { label: string; icon: LucideIcon; onPress: () => void; touch: boolean }) {
+  const c = usePipColors();
+  const [hovered, setHovered] = useState(false);
+  const { focusVisible, onFocus, onBlur } = useFocusRing();
+  return (
+    <Pressable
+      role="menuitem"
+      aria-label={label}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      style={({ pressed }) => [
+        styles.row,
+        { minHeight: touch ? 44 : 36 },
+        (hovered || pressed) && { backgroundColor: c.field },
+        focusVisible && focusRingStyle(c.ink),
+      ]}>
+      <Icon size={18} color={c.ink} strokeWidth={1.75} />
+      <Text style={[styles.rowLabel, { color: c.ink }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  account: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, borderRadius: 26 },
-  avatar: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  initial: { fontFamily: FONT.medium, fontSize: 15 },
-  name: { flex: 1, minWidth: 0, fontFamily: FONT.medium, fontSize: 15 },
-  pressed: { opacity: 0.7 },
+  account: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, borderRadius: 8, borderCurve: 'continuous' },
+  compactAnchor: { alignSelf: 'center' },
+  compact: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  initial: { fontFamily: FONT.medium, fontSize: 14 },
+  name: { flex: 1, minWidth: 0, fontFamily: FONT.medium, fontSize: 14, lineHeight: 19 },
   menu: {
     position: 'absolute',
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 14,
     borderCurve: 'continuous',
     padding: 6,
     shadowOpacity: 0.16,
@@ -199,14 +234,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 12,
   },
-  email: { fontFamily: FONT.regular, fontSize: 13, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6 },
-  row: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12 },
-  rowIcon: { width: 22, alignItems: 'center', justifyContent: 'center' },
-  rowCopy: { flex: 1, minWidth: 0, gap: 6 },
-  rowLabel: { fontFamily: FONT.medium, fontSize: 15 },
-  usage: { gap: 5 },
-  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  fill: { height: 6, borderRadius: 3 },
-  usageText: { fontFamily: FONT.regular, fontSize: 12 },
-  divider: { height: 1, marginVertical: 4, marginHorizontal: 6 },
+  email: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderRadius: 8, borderCurve: 'continuous' },
+  rowLabel: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 19 },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 6 },
 });

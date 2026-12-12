@@ -51,7 +51,7 @@ const run = z.object({
 /** What Jarvis Code did in a project folder for an answer: files it looked at, and changes with their lines */
 const work = z.object({
   folder: z.string().max(120),
-  mode: z.enum(['manual', 'acceptEdits', 'plan']),
+  mode: z.enum(['manual', 'acceptEdits', 'auto', 'plan']),
   status: z.enum(['working', 'done', 'stopped', 'failed']),
   items: z
     .array(

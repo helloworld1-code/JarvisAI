@@ -16,8 +16,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
+import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { DotGrid } from '@/components/dot-grid';
+import { ScreenTopBar } from '@/components/screen-top-bar';
 import { appAlert } from '@/components/app-dialog';
 import { BirthdatePickerSheet, CountryPickerSheet, formatBirthdate } from '@/components/profile/pickers';
 import { useKeyboardReveal } from '@/hooks/use-keyboard-reveal';
@@ -143,29 +144,21 @@ export default function ProfileScreen() {
       <Head>
         <title>Edit profile · JarvisAI</title>
       </Head>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={10}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
-          style={({ pressed }) => [styles.round, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark), pressed && (glass === 'none' ? styles.pressed : glassPressed)]}>
-          <GlassBackdrop mode={glass} dark={dark} />
-          <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
-          Edit profile
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Save profile"
-          disabled={saving || loading}
-          onPress={() => void save()}
-          style={({ pressed }) => [styles.saveButton, { backgroundColor: c.button }, (pressed || saving) && styles.pressed]}>
-          {saving ? <LoadingDots color={c.buttonText} /> : <Text style={[styles.saveLabel, { color: c.buttonText }]}>Save</Text>}
-        </Pressable>
-      </View>
-
+      <ScreenTopBar
+        title="Edit profile"
+        topInset={insets.top}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
+        right={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save profile"
+            disabled={saving || loading}
+            onPress={() => void save()}
+            style={({ pressed }) => [styles.saveButton, { backgroundColor: c.button }, (pressed || saving) && styles.pressed]}>
+            {saving ? <LoadingDots color={c.buttonText} /> : <Text style={[styles.saveLabel, { color: c.buttonText }]}>Save</Text>}
+          </Pressable>
+        }
+      />
       {loading ? (
         <View style={styles.loading}>
           <LoadingDots color={c.ink} />
@@ -333,10 +326,6 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { minHeight: 58, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  backIcon: { fontSize: 30, lineHeight: 32, marginTop: -3 },
-  headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
   saveButton: { minWidth: 72, height: 40, borderRadius: 20, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   saveLabel: { fontFamily: FONT.medium, fontSize: 15 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -358,8 +347,8 @@ const styles = StyleSheet.create({
   pillRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   input: { fontFamily: FONT.regular, fontSize: 16, ...(Platform.OS === 'web' ? { outlineWidth: 0, outlineColor: 'transparent' } : {}) },
   value: { fontFamily: FONT.regular, fontSize: 16 },
-  chevron: { fontSize: 22 },
-  chevronSmall: { fontSize: 14, marginTop: -4 },
+  chevron: { fontFamily: FONT.regular, fontSize: 22 },
+  chevronSmall: { fontFamily: FONT.regular, fontSize: 14, marginTop: -4 },
   phoneRow: { flexDirection: 'row', gap: 8 },
   countryButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 },
   flag: { fontSize: 20 },

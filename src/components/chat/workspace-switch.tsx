@@ -1,72 +1,104 @@
-import { Pressable, StyleSheet, View, type PressableStateCallbackType } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Code } from 'lucide-react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { ChatBubbleIcon } from '@/components/ui/chat-bubble-icon';
+import { focusRingStyle, useFocusRing, useWebTitle } from '@/components/ui/focus-ring';
 import type { Workspace } from '@/lib/chat-history';
 import { usePipColors } from '@/theme/pip';
 
-const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
-
-/** A speech bubble: Jarvis Chat */
-function ChatIcon({ color }: { color: string }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7.5L7 21v-3.5H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"
-        stroke={color}
-        strokeWidth={1.75}
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-/** </>: Jarvis Code */
-function CodeIcon({ color }: { color: string }) {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" stroke={color} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
-const OPTIONS: { value: Workspace; label: string; Icon: typeof ChatIcon }[] = [
-  { value: 'chat', label: 'Jarvis Chat', Icon: ChatIcon },
-  { value: 'code', label: 'Jarvis Code', Icon: CodeIcon },
+const OPTIONS: { value: Workspace; label: string }[] = [
+  { value: 'chat', label: 'Jarvis Chat' },
+  { value: 'code', label: 'Jarvis Code' },
 ];
 
-/** The two buttons at the top of the screen that switch between Jarvis Chat and Jarvis Code */
-export function WorkspaceSwitch({ value, onChange }: { value: Workspace; onChange: (next: Workspace) => void }) {
+/**
+ * The small Chat / Code pair at the right end of the sidebar header: two icon-only buttons joined like one pill, the
+ * side you are on filled. In the collapsed rail it stands upright (`vertical`).
+ */
+export function WorkspaceSwitch({
+  value,
+  onChange,
+  vertical = false,
+}: {
+  value: Workspace;
+  onChange: (next: Workspace) => void;
+  vertical?: boolean;
+}) {
   const c = usePipColors();
   return (
-    <View accessibilityRole="tablist" style={[styles.track, { backgroundColor: c.field, borderColor: c.rim }]}>
-      {OPTIONS.map(({ value: option, label, Icon }) => {
-        const selected = option === value;
-        return (
-          <Pressable
-            key={option}
-            accessibilityRole="tab"
-            accessibilityLabel={label}
-            accessibilityState={{ selected }}
-            onPress={() => {
-              if (!selected) onChange(option);
-            }}
-            style={(state) => [
-              styles.option,
-              selected && [styles.selected, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }],
-              !selected && hovered(state) && { opacity: 0.75 },
-              state.pressed && { opacity: 0.6 },
-            ]}>
-            <Icon color={selected ? c.ink : c.muted} />
-          </Pressable>
-        );
-      })}
+    <View
+      role="tablist"
+      aria-label="Workspace"
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
+      style={[styles.track, vertical && styles.vertical, { backgroundColor: c.field }]}>
+      {OPTIONS.map((option) => (
+        <SwitchOption
+          key={option.value}
+          label={option.label}
+          kind={option.value}
+          selected={option.value === value}
+          vertical={vertical}
+          onPress={() => onChange(option.value)}
+        />
+      ))}
     </View>
   );
 }
 
+function SwitchOption({
+  label,
+  kind,
+  selected,
+  vertical,
+  onPress,
+}: {
+  label: string;
+  kind: Workspace;
+  selected: boolean;
+  vertical: boolean;
+  onPress: () => void;
+}) {
+  const c = usePipColors();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const [hovered, setHovered] = useState(false);
+  const { focusVisible, onFocus, onBlur } = useFocusRing();
+  useWebTitle(ref, label);
+  const color = selected || hovered ? c.ink : c.muted;
+  // phones: the 24-point buttons still answer taps across 44 points
+  const slop = Platform.OS === 'web' ? 2 : vertical ? { left: 8, right: 8, top: 2, bottom: 2 } : { top: 10, bottom: 10, left: 2, right: 2 };
+
+  return (
+    <Pressable
+      ref={ref}
+      role="tab"
+      aria-label={label}
+      aria-selected={selected}
+      onPress={() => {
+        if (!selected) onPress();
+      }}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      hitSlop={slop}
+      style={({ pressed }) => [
+        styles.option,
+        vertical && styles.optionVertical,
+        selected && [styles.selected, { backgroundColor: c.card, shadowColor: c.shadow }],
+        pressed && !selected && { backgroundColor: c.rim },
+        focusVisible && focusRingStyle(c.ink),
+      ]}>
+      {kind === 'chat' ? <ChatBubbleIcon color={color} size={16} /> : <Code size={16} color={color} strokeWidth={1.75} />}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  track: { flexDirection: 'row', alignItems: 'center', padding: 3, gap: 2, borderRadius: 14, borderWidth: 1 },
-  // 44 pt wide and 36 pt tall inside the 3 pt track: a comfortable target without crowding the header
-  option: { width: 44, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent' },
-  selected: { shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  // 28 tall in all: two 24-point buttons inside a 2-point track
+  track: { flexDirection: 'row', alignItems: 'center', padding: 2, gap: 2, borderRadius: 8, borderCurve: 'continuous' },
+  vertical: { flexDirection: 'column' },
+  option: { width: 30, height: 24, borderRadius: 6, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  optionVertical: { width: 32, height: 28 },
+  selected: { shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
 });

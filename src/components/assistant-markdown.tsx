@@ -1,12 +1,12 @@
 import Markdown, { type MarkdownStyleMap, type RenderRules } from '@ronradtke/react-native-markdown-display';
-import * as Clipboard from 'expo-clipboard';
 import * as Linking from 'expo-linking';
 import { useMemo } from 'react';
-import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View, type TextProps, type TextStyle } from 'react-native';
 import { appAlert } from '@/components/app-dialog';
+import { CodeBlock } from '@/components/chat/code-block';
 import type { CitedSource } from '@/lib/jarvis-chat';
 import { openWebPage } from '@/lib/open-web-page';
-import { FONT } from '@/theme/pip';
+import { FONT, usePipColors } from '@/theme/pip';
 
 type AssistantMarkdownProps = {
   content: string;
@@ -94,6 +94,11 @@ function CitationLink({ source, color, fill }: { source: CitedSource; color: str
   );
 }
 
+const tableStyles = StyleSheet.create({
+  scroll: { width: '100%', marginVertical: 6 },
+  content: { minWidth: '100%' },
+});
+
 const citationStyles = StyleSheet.create({
   chip: { fontFamily: FONT.medium, fontSize: 11.5, textDecorationLine: 'none' },
   webChip: { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 1 } as TextStyle,
@@ -118,15 +123,36 @@ function confirmLink(url: string) {
 }
 
 export function AssistantMarkdown({ content, dark, textColor, accent, border, sources }: AssistantMarkdownProps) {
+  const c = usePipColors();
   const cited = useMemo(() => new Map((sources ?? []).map((source) => [source.id, source])), [sources]);
   const text = useMemo(() => {
     const fixed = fixMarkerSpaces(content);
     return cited.size ? markCitations(fixed, new Set(cited.keys())) : fixed;
   }, [cited, content]);
-  const rules = useMemo<RenderRules | null>(() => {
-    if (!cited.size) return null;
-    const fill = dark ? 'rgba(255,255,255,0.09)' : 'rgba(30,28,25,0.07)';
+  const rules = useMemo<RenderRules>(() => {
+    const fill = c.field;
+    const blocks: RenderRules = {
+      // code blocks: Jarvis's own block, with the language and Copy in its header and Expand for long ones
+      fence: (node) => {
+        const language = typeof node.sourceInfo === 'string' ? (node.sourceInfo.trim().split(/\s+/)[0] ?? '') : '';
+        const code = node.content.endsWith('\n') ? node.content.slice(0, -1) : node.content;
+        return <CodeBlock key={node.key} code={code} language={language} />;
+      },
+      // tables take the reply's full width and scroll sideways when they are wider
+      table: (node, children, _parent, styles) => (
+        <ScrollView
+          key={node.key}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={tableStyles.scroll}
+          contentContainerStyle={tableStyles.content}>
+          <View style={styles._VIEW_SAFE_table}>{children}</View>
+        </ScrollView>
+      ),
+    };
+    if (!cited.size) return blocks;
     return {
+      ...blocks,
       text: (node, _children, _parent, styles, inheritedStyles = {}) => {
         const style = [StyleSheet.flatten(inheritedStyles as TextStyle), styles.text];
         const value = node.content;
@@ -149,104 +175,80 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border, so
         );
       },
     };
-  }, [cited, dark, textColor]);
+  }, [c.field, cited, textColor]);
   const markdownStyles = useMemo<MarkdownStyleMap>(() => {
-    const mutedSurface = dark ? '#20232D' : '#EEF1F7';
-    const codeSurface = dark ? '#15171E' : '#F6F7FA';
-    // Jarvis's replies use the app's own type: Inter for text, Geist Mono for code
-    const monoFont = FONT.code;
+    // the reply is Inter at 15 / 24; headings step up to 20 (H2) and 17 (H3) with room above them. Only the code inside
+    // a code block is the code font (see CodeBlock).
+    const body = { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 24 };
 
     return {
-      body: { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
-      text: { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
-      textgroup: { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
-      paragraph: {
-        color: textColor,
-        fontFamily: FONT.regular,
-        fontSize: 15,
-        lineHeight: 23,
-        marginTop: 0,
-        marginBottom: 8,
-        flexWrap: 'wrap',
-        width: '100%',
-      },
+      body,
+      text: body,
+      textgroup: body,
+      paragraph: { ...body, marginTop: 0, marginBottom: 12, flexWrap: 'wrap', width: '100%' },
       strong: { color: textColor, fontFamily: FONT.semibold },
       // the real italic face (fontStyle stays normal so the web doesn't slant it a second time)
       em: { color: textColor, fontFamily: FONT.italic, fontStyle: 'normal' },
       s: { color: textColor, textDecorationLine: 'line-through' },
-      heading1: { color: textColor, fontSize: 22, lineHeight: 29, fontFamily: FONT.semibold, marginTop: 8, marginBottom: 5 },
-      heading2: { color: textColor, fontSize: 19, lineHeight: 26, fontFamily: FONT.semibold, marginTop: 7, marginBottom: 4 },
-      heading3: { color: textColor, fontSize: 17, lineHeight: 24, fontFamily: FONT.semibold, marginTop: 6, marginBottom: 3 },
-      heading4: { color: textColor, fontSize: 16, lineHeight: 23, fontFamily: FONT.semibold },
-      heading5: { color: textColor, fontSize: 15, lineHeight: 22, fontFamily: FONT.semibold },
-      heading6: { color: textColor, fontSize: 14, lineHeight: 21, fontFamily: FONT.semibold },
-      link: { color: accent, textDecorationLine: 'underline' },
+      heading1: { color: textColor, fontSize: 22, lineHeight: 30, fontFamily: FONT.semibold, marginTop: 16, marginBottom: 8 },
+      heading2: { color: textColor, fontSize: 20, lineHeight: 28, fontFamily: FONT.semibold, marginTop: 16, marginBottom: 8 },
+      heading3: { color: textColor, fontSize: 17, lineHeight: 25, fontFamily: FONT.semibold, marginTop: 16, marginBottom: 8 },
+      heading4: { color: textColor, fontSize: 16, lineHeight: 24, fontFamily: FONT.semibold, marginTop: 12, marginBottom: 6 },
+      heading5: { color: textColor, fontSize: 15, lineHeight: 23, fontFamily: FONT.semibold, marginTop: 12, marginBottom: 6 },
+      heading6: { color: textColor, fontSize: 14, lineHeight: 22, fontFamily: FONT.semibold, marginTop: 12, marginBottom: 6 },
+      link: { color: accent, fontFamily: FONT.regular, textDecorationLine: 'underline' },
       blockquote: {
-        backgroundColor: dark ? 'rgba(255,255,255,0.045)' : 'rgba(30,50,90,0.045)',
-        borderColor: accent,
+        backgroundColor: 'transparent',
+        borderColor: c.fieldRim,
         borderLeftWidth: 3,
-        borderRadius: 8,
         marginLeft: 0,
         marginVertical: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
+        paddingLeft: 12,
+        paddingVertical: 2,
       },
-      bullet_list_icon: { color: textColor, fontFamily: FONT.regular, marginLeft: 1, marginRight: 8 },
-      ordered_list_icon: { color: textColor, fontFamily: FONT.regular, marginLeft: 1, marginRight: 8 },
+      // the marker and its gap make a 20-point indent
+      bullet_list_icon: { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 24, marginLeft: 4, marginRight: 9 },
+      ordered_list_icon: { color: textColor, fontFamily: FONT.regular, fontSize: 15, lineHeight: 24, marginLeft: 2, marginRight: 7 },
+      list_item: { marginBottom: 5 },
       code_inline: {
         color: textColor,
-        backgroundColor: mutedSurface,
+        backgroundColor: c.field,
         borderColor: border,
         borderRadius: 5,
         borderWidth: 0,
-        fontFamily: monoFont,
-        fontSize: 13,
-        paddingHorizontal: 4,
+        fontFamily: FONT.regular,
+        fontSize: 13.5,
+        paddingHorizontal: 5,
         paddingVertical: 1,
       },
+      // indented code (no fence): the same look as a code block, without its header
       code_block: {
         color: textColor,
-        backgroundColor: codeSurface,
+        backgroundColor: c.fieldFocus,
         borderColor: border,
-        borderRadius: 9,
-        fontFamily: monoFont,
+        borderWidth: 1,
+        borderRadius: 12,
+        fontFamily: FONT.code,
         fontSize: 13,
-        lineHeight: 19,
-        padding: 10,
+        lineHeight: 20,
+        padding: 14,
+        marginVertical: 6,
       },
-      // the dark colour is on the whole block: the code itself sits in a sideways scroller that is only as wide as its
-      // longest line, so colouring just that left a narrow dark strip inside a wider box
-      fence: { borderColor: border, borderRadius: 12, marginVertical: 10, backgroundColor: codeSurface, overflow: 'hidden' },
-      fence_header: {
-        backgroundColor: mutedSurface,
-        borderBottomColor: border,
-        paddingHorizontal: 14,
-        paddingVertical: 7,
-      },
-      fence_language_label: { color: textColor, fontFamily: monoFont, fontSize: 12 },
-      // the copy button on the right of each code block's header, opposite the language name
-      fence_copy_button: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-      fence_copy_text: { color: textColor, fontFamily: FONT.medium, fontSize: 12 },
-      fence_code: { backgroundColor: codeSurface, paddingHorizontal: 14, paddingVertical: 12 },
-      // plain code text (titles, values, strings in HTML) gets no colour from the highlighter, so give it the
-      // theme's normal text colour; otherwise it falls back to black and vanishes on the dark code block
-      fence_token: { fontFamily: monoFont, fontSize: 13, lineHeight: 21, color: dark ? '#ABB2BF' : '#383A42' },
-      hr: { backgroundColor: border, height: 1, marginVertical: 8 },
-      table: { borderColor: border, borderRadius: 8 },
-      tr: { borderColor: border },
-      th: { padding: 6 },
-      td: { padding: 6 },
-      bullet_list: { marginBottom: 6 },
-      ordered_list: { marginBottom: 6 },
+      hr: { backgroundColor: border, height: 1, marginVertical: 12 },
+      table: { borderColor: border, borderWidth: 1, borderRadius: 10, overflow: 'hidden', minWidth: '100%' },
+      thead: { backgroundColor: c.field },
+      tr: { borderColor: border, flexDirection: 'row' },
+      th: { flex: 1, padding: 8, minWidth: 96 },
+      td: { flex: 1, padding: 8, minWidth: 96 },
+      bullet_list: { marginBottom: 12 },
+      ordered_list: { marginBottom: 12 },
     };
-  }, [accent, border, dark, textColor]);
+  }, [accent, border, c.field, c.fieldFocus, c.fieldRim, textColor]);
 
   return (
     <Markdown
       style={markdownStyles}
       colorScheme={dark ? 'dark' : 'light'}
-      // every code block gets a copy button that copies just its code
-      onCopyCode={(code) => void Clipboard.setStringAsync(code)}
       onLinkPress={confirmLink}
       rules={rules}
       allowedImageHandlers={[]}

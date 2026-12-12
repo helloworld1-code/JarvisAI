@@ -16,7 +16,6 @@ const DOT = 3;
 const GAP = 2;
 const FRAME_SECONDS = 1 / 20;
 
-
 /** How lit one dot is (0 or 1) at time t: two eyes that glance left and right and blink now and then */
 function eyeValue(c: number, r: number, t: number) {
   'worklet';
@@ -83,26 +82,28 @@ export function ThinkingIndicator({
 
   return (
     <View style={styles.wrap}>
-    <View accessibilityRole="progressbar" accessibilityLabel={`Jarvis is ${caption.charAt(0).toLowerCase()}${caption.slice(1)}`} style={styles.row}>
-      <View style={[styles.screen, { backgroundColor: dark ? '#050506' : '#161616', borderColor: c.rim }]}>
-        {Array.from({ length: ROWS }, (_, r) => (
-          <View key={r} style={styles.screenRow}>
-            {Array.from({ length: COLS }, (_, col) => (
-              <Led key={col} levels={levels} index={r * COLS + col} />
-            ))}
-          </View>
-        ))}
+      <View accessibilityRole="progressbar" accessibilityLabel={`Jarvis is ${caption.charAt(0).toLowerCase()}${caption.slice(1)}`} style={styles.row}>
+        <View style={[styles.screen, { backgroundColor: dark ? '#050506' : '#161616', borderColor: c.rim }]}>
+          {Array.from({ length: ROWS }, (_, r) => (
+            <View key={r} style={styles.screenRow}>
+              {Array.from({ length: COLS }, (_, col) => (
+                <Led key={col} levels={levels} index={r * COLS + col} />
+              ))}
+            </View>
+          ))}
+        </View>
+        <View style={styles.copy}>
+          <Text numberOfLines={1} style={[styles.caption, { color: c.ink }]}>
+            {caption}…
+          </Text>
+          {seconds >= 2 ? <Text style={[styles.timer, { color: c.faint }]}>{`${seconds}s`}</Text> : null}
+        </View>
       </View>
-      <View style={styles.copy}>
-        <Text numberOfLines={1} style={[styles.caption, { color: c.ink }]}>{caption}…</Text>
-        {seconds >= 2 ? <Text style={[styles.timer, { color: c.faint }]}>{`${seconds}s`}</Text> : null}
-      </View>
-    </View>
-    {recent ? (
-      <Text accessibilityLiveRegion="polite" style={[styles.thinking, { color: c.muted, backgroundColor: c.field }]}>
-        {recent.trim()}
-      </Text>
-    ) : null}
+      {recent ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.thinking, { color: c.muted, borderLeftColor: c.fieldRim }]}>
+          {recent.trim()}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -114,7 +115,8 @@ function Led({ levels, index }: { levels: SharedValue<number[]>; index: number }
 
 const styles = StyleSheet.create({
   wrap: { gap: 10, maxWidth: 640 },
-  thinking: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19, borderRadius: 14, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 10 },
+  // the reasoning so far, indented under a thin rule (like a finished reply's "Thought for …")
+  thinking: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 20, borderLeftWidth: 2, paddingLeft: 12, marginLeft: 2, paddingVertical: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingHorizontal: 2 },
   screen: { borderRadius: 9, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 5, gap: GAP },
   screenRow: { flexDirection: 'row', gap: GAP },

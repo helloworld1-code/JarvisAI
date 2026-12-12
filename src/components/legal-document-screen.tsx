@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: 16, paddingBottom: 8 },
   backButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  backIcon: { fontSize: 30, lineHeight: 32, marginTop: -3 },
+  backIcon: { fontFamily: FONT.regular, fontSize: 30, lineHeight: 32, marginTop: -3 },
   pressed: { opacity: 0.7 },
   scroll: { flexGrow: 1, paddingHorizontal: 16, alignItems: 'center' },
   page: { width: '100%', maxWidth: 720, borderWidth: 1, borderRadius: 26, borderCurve: 'continuous', paddingHorizontal: 24, paddingVertical: 28, gap: 12 },
@@ -77,6 +77,6 @@ const styles = StyleSheet.create({
   heading: { fontFamily: FONT.semibold, fontSize: 17, lineHeight: 23 },
   paragraph: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
   point: { flexDirection: 'row', gap: 8, paddingRight: 4 },
-  bullet: { fontSize: 15, lineHeight: 23 },
+  bullet: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
   pointText: { flex: 1 },
 });

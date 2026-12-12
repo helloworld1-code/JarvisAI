@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View, type PressableStateCallbackType } from 'react-native';
+import { ChevronDown, ChevronRight } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type PressableStateCallbackType } from 'react-native';
 
 import { AssistantMarkdown } from '@/components/assistant-markdown';
 import { CodeIcon, type CodeIconName } from '@/components/chat/code-icons';
+import { Button as UIButton } from '@/components/ui/button';
 import type { DiffLine } from '@/lib/code/folder';
 import { codeModeInfo, type CodeItem, type CodeMode, type CodeWork } from '@/lib/code/task';
 import { FONT, usePipColors } from '@/theme/pip';
@@ -11,7 +13,9 @@ type Change = Extract<CodeItem, { kind: 'change' }>;
 
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 /** a diff shows this many lines before "Show all" */
-const LINES_SHOWN = 14;
+const LINES_SHOWN = 12;
+/** this many tool rows in a row fold into one "Used N tools" line */
+const FOLD_AT = 3;
 /** the changed-files card lists this many files before "Show more" */
 const FILES_SHOWN = 3;
 
@@ -65,55 +69,76 @@ export function NewBadge() {
   return <Text style={[styles.badge, { color: c.success, borderColor: c.success }]}>NEW</Text>;
 }
 
+/** The cards' buttons: Jarvis's shared button, primary for the one main choice */
 function Button({
   label,
   onPress,
   primary,
   hint,
   disabled,
+  large,
+  stretch,
 }: {
   label: string;
   onPress: () => void;
   primary?: boolean;
   hint?: string;
   disabled?: boolean;
+  /** 44 points tall, for phones */
+  large?: boolean;
+  /** shares the row with the others (phones: two buttons 50/50) */
+  stretch?: boolean;
 }) {
-  const c = usePipColors();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityHint={hint}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+    <UIButton
+      label={label}
       onPress={onPress}
-      style={(state) =>
-        primary
-          ? [styles.button, { backgroundColor: state.pressed ? c.buttonPressed : c.button }, disabled && styles.disabled]
-          : [
-              styles.button,
-              styles.secondary,
-              { borderColor: c.fieldRim },
-              hovered(state) && { backgroundColor: c.field },
-              disabled && styles.disabled,
-            ]
-      }>
-      <Text style={[styles.buttonText, { color: primary ? c.buttonText : c.ink }]}>{label}</Text>
-    </Pressable>
+      variant={primary ? 'primary' : 'secondary'}
+      size={large ? 'lg' : 'md'}
+      disabled={disabled}
+      accessibilityHint={hint}
+      style={stretch ? styles.stretch : undefined}
+    />
   );
 }
 
-/** One line of what Jarvis looked at: an icon, what it did, and (in the code font) what it looked at */
+/** One line of what Jarvis looked at: an icon, what it did, and what it looked at */
 function ToolRow({ icon, label, detail, title }: { icon: CodeIconName; label: string; detail?: string; title?: string }) {
   const c = usePipColors();
   return (
     <View accessible accessibilityLabel={title ?? (detail ? `${label} ${detail}` : label)} style={styles.toolRow}>
-      <CodeIcon name={icon} color={c.faint} size={15} />
+      <CodeIcon name={icon} color={c.faint} size={16} />
       <Text style={[styles.toolLabel, { color: c.muted }]}>{label}</Text>
       {detail ? (
         <Text numberOfLines={1} style={[styles.toolDetail, { color: c.faint }]}>
           {detail}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Three or more tool rows in a row fold into one line, "Used 4 tools ›", that opens to show them. Fewer stay as they
+ * are.
+ */
+function ToolGroup({ count, children }: { count: number; children: ReactNode }) {
+  const c = usePipColors();
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Used ${count} tools. ${open ? 'Hide' : 'Show'} them`}
+        onPress={() => setOpen(!open)}
+        style={(state) => [styles.changeRow, hovered(state) && { backgroundColor: c.field }]}>
+        <CodeIcon name="terminal" color={c.faint} size={16} />
+        <Text style={[styles.toolLabel, { color: c.muted }]}>{`Used ${count} tools`}</Text>
+        <Chevron size={14} color={c.faint} strokeWidth={1.75} />
+      </Pressable>
+      {open ? <View style={[styles.groupBody, { borderLeftColor: c.rim }]}>{children}</View> : null}
     </View>
   );
 }
@@ -151,7 +176,7 @@ function ChangeRow({ change }: { change: Change }) {
         accessibilityLabel={`${verb} ${change.path}, ${plural(change.added, 'line')} added, ${change.removed} removed${result ? `. ${result}` : ''}. ${open ? 'Hide' : 'Show'} the lines`}
         onPress={() => setOpen(!open)}
         style={(state) => [styles.changeRow, hovered(state) && { backgroundColor: c.field }]}>
-        <CodeIcon name="code" color={c.faint} size={15} />
+        <CodeIcon name="code" color={c.faint} size={16} />
         <Text style={[styles.toolLabel, { color: c.muted }]}>{verb}</Text>
         <Text numberOfLines={1} style={[styles.changePath, { color: change.state === 'undone' || !made ? c.muted : c.ink }]}>
           {change.path}
@@ -181,6 +206,7 @@ function ApprovalCard({
   onAlwaysAllow: (note?: string) => void;
 }) {
   const c = usePipColors();
+  const phone = useWindowDimensions().width < 768;
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const what = change.created ? 'create' : change.title.startsWith('Replace') ? 'replace all of' : 'edit';
@@ -212,30 +238,40 @@ function ApprovalCard({
             style={[styles.noteInput, { color: c.ink, backgroundColor: c.fieldFocus, borderColor: c.fieldRim }]}
           />
         ) : null}
-        <View style={styles.actions}>
-          <Button label="Deny" onPress={() => onAnswer(false, note)} />
-          <Button primary label="Allow once" onPress={() => onAnswer(true, note)} />
-          <Button
-            label="Always allow"
-            hint="Allows this change and switches to Accept edits mode, so Jarvis changes files without asking"
-            onPress={() => onAlwaysAllow(note)}
-          />
-          <View style={styles.grow} />
-          {noteOpen ? null : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setNoteOpen(true)}
-              style={(state) => [styles.textButton, hovered(state) && { backgroundColor: c.field }]}>
-              <Text style={[styles.textButtonLabel, { color: c.muted }]}>+ Add a note</Text>
-            </Pressable>
-          )}
-        </View>
+        {phone ? (
+          // phones: Deny and Allow once side by side, 44 points tall; Always allow and the note as text buttons below
+          <>
+            <View style={styles.actions}>
+              <Button large stretch label="Deny" onPress={() => onAnswer(false, note)} />
+              <Button large stretch primary label="Allow once" onPress={() => onAnswer(true, note)} />
+            </View>
+            <View style={styles.phoneLinks}>
+              <UIButton variant="ghost" label="Always allow" accessibilityHint={ALWAYS_HINT} onPress={() => onAlwaysAllow(note)} />
+              {noteOpen ? null : <UIButton variant="ghost" label="+ Add a note to Jarvis" onPress={() => setNoteOpen(true)} />}
+            </View>
+          </>
+        ) : (
+          // desktop: the note on the left, the answers on the right
+          <View style={styles.actions}>
+            {noteOpen ? null : <UIButton variant="ghost" label="+ Add a note to Jarvis" onPress={() => setNoteOpen(true)} />}
+            <View style={styles.grow} />
+            <Button label="Deny" onPress={() => onAnswer(false, note)} />
+            <Button primary label="Allow once" onPress={() => onAnswer(true, note)} />
+            <Button label="Always allow" hint={ALWAYS_HINT} onPress={() => onAlwaysAllow(note)} />
+          </View>
+        )}
       </View>
     </View>
   );
 }
 
+const ALWAYS_HINT = 'Allows this change and switches to Accept edits mode, so Jarvis changes files without asking';
+
 type Row = { kind: 'reads'; id: string; targets: string[] } | { kind: 'item'; item: CodeItem };
+
+/** A row that is one tool call (reading, listing, searching, a command), which can fold into "Used N tools" */
+const isToolRow = (row: Row) =>
+  row.kind === 'reads' || (row.item.kind === 'activity' && (row.item.tool === 'list' || row.item.tool === 'search' || row.item.tool === 'command'));
 
 /** Files read one after another become one line ("Read 3 files") */
 function rowsOf(items: CodeItem[]): Row[] {
@@ -250,6 +286,19 @@ function rowsOf(items: CodeItem[]): Row[] {
     } else rows.push({ kind: 'item', item });
   }
   return rows;
+}
+
+const rowKey = (row: Row) => (row.kind === 'reads' ? row.id : row.item.id);
+
+/** Rows in runs: tool rows next to each other share a run, every other row is a run of its own */
+function groupTools(rows: Row[]): Row[][] {
+  const groups: Row[][] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last && isToolRow(row) && isToolRow(last[0]!)) last.push(row);
+    else groups.push([row]);
+  }
+  return groups;
 }
 
 /**
@@ -271,59 +320,68 @@ export function CodeWorkView({
   onAlwaysAllow: (itemId: string, note?: string) => void;
 }) {
   const c = usePipColors();
+  const renderRow = (row: Row) => {
+    if (row.kind === 'reads') {
+      const [first, second] = row.targets;
+      const more = row.targets.length - 2;
+      return (
+        <ToolRow
+          key={row.id}
+          icon="file"
+          label={`Read ${plural(row.targets.length, 'file')}`}
+          detail={`${[first, second].filter(Boolean).join(', ')}${more > 0 ? ` +${more}` : ''}`}
+          title={`Read ${row.targets.join(', ')}`}
+        />
+      );
+    }
+    const item = row.item;
+    switch (item.kind) {
+      case 'activity':
+        if (item.tool === 'list') return <ToolRow key={item.id} icon="folder" label="Listed" detail={item.target ?? '.'} />;
+        if (item.tool === 'search') return <ToolRow key={item.id} icon="search" label="Searched for" detail={`“${item.target ?? ''}”`} />;
+        if (item.tool === 'command') return <ToolRow key={item.id} icon="terminal" label={item.text} />;
+        return (
+          <Text key={item.id} style={[styles.note, { color: c.muted }]}>
+            {item.text}
+          </Text>
+        );
+      case 'note':
+        return (
+          <Text key={item.id} style={[styles.note, { color: item.tone === 'error' ? c.error : c.muted }]}>
+            {item.text}
+          </Text>
+        );
+      case 'reply':
+        return (
+          <View key={item.id} style={styles.reply}>
+            <AssistantMarkdown content={item.text} dark={dark} textColor={c.ink} accent={c.ink} border={c.rim} />
+          </View>
+        );
+      case 'change':
+        return item.state === 'asking' && live ? (
+          <ApprovalCard
+            key={item.id}
+            change={item}
+            onAnswer={(allowed, note) => onAnswer(item.id, allowed, note)}
+            onAlwaysAllow={(note) => onAlwaysAllow(item.id, note)}
+          />
+        ) : (
+          <ChangeRow key={item.id} change={item} />
+        );
+    }
+  };
   return (
     <View style={styles.wrap}>
       <Text style={[styles.folder, { color: c.faint }]}>{`${work.folder} · ${codeModeInfo(work.mode).label}`}</Text>
-      {rowsOf(work.items).map((row) => {
-        if (row.kind === 'reads') {
-          const [first, second] = row.targets;
-          const more = row.targets.length - 2;
-          return (
-            <ToolRow
-              key={row.id}
-              icon="file"
-              label={`Read ${plural(row.targets.length, 'file')}`}
-              detail={`${[first, second].filter(Boolean).join(', ')}${more > 0 ? ` +${more}` : ''}`}
-              title={`Read ${row.targets.join(', ')}`}
-            />
-          );
-        }
-        const item = row.item;
-        switch (item.kind) {
-          case 'activity':
-            if (item.tool === 'list') return <ToolRow key={item.id} icon="folder" label="Listed" detail={item.target ?? '.'} />;
-            if (item.tool === 'search') return <ToolRow key={item.id} icon="search" label="Searched for" detail={`“${item.target ?? ''}”`} />;
-            if (item.tool === 'command') return <ToolRow key={item.id} icon="terminal" label={item.text} />;
-            return (
-              <Text key={item.id} style={[styles.note, { color: c.muted }]}>
-                {item.text}
-              </Text>
-            );
-          case 'note':
-            return (
-              <Text key={item.id} style={[styles.note, { color: item.tone === 'error' ? c.error : c.muted }]}>
-                {item.text}
-              </Text>
-            );
-          case 'reply':
-            return (
-              <View key={item.id} style={styles.reply}>
-                <AssistantMarkdown content={item.text} dark={dark} textColor={c.ink} accent={c.ink} border={c.rim} />
-              </View>
-            );
-          case 'change':
-            return item.state === 'asking' && live ? (
-              <ApprovalCard
-                key={item.id}
-                change={item}
-                onAnswer={(allowed, note) => onAnswer(item.id, allowed, note)}
-                onAlwaysAllow={(note) => onAlwaysAllow(item.id, note)}
-              />
-            ) : (
-              <ChangeRow key={item.id} change={item} />
-            );
-        }
-      })}
+      {groupTools(rowsOf(work.items)).map((group) =>
+        group.length >= FOLD_AT && isToolRow(group[0]!) ? (
+          <ToolGroup key={`group-${rowKey(group[0]!)}`} count={group.length}>
+            {group.map(renderRow)}
+          </ToolGroup>
+        ) : (
+          group.map(renderRow)
+        ),
+      )}
       {work.activity ? (
         <Text accessibilityLiveRegion="polite" style={[styles.note, { color: c.faint }]}>
           {work.activity}
@@ -438,7 +496,7 @@ export function CodeWorkSummary({
               disabled={!onOpenFile}
               onPress={() => onOpenFile?.(file.path)}
               style={(state) => [styles.fileRow, onOpenFile && hovered(state) && { backgroundColor: c.field }]}>
-              <CodeIcon name="code" color={c.faint} size={15} />
+              <CodeIcon name="code" color={c.faint} size={16} />
               <Text numberOfLines={1} style={[styles.filePath, { color: c.ink }]}>
                 {file.path}
               </Text>
@@ -463,9 +521,7 @@ export function CodeWorkSummary({
             </Pressable>
             <Counts added={added} removed={removed} />
           </View>
-          {canUndo ? (
-            <Text style={[styles.cardHint, { color: c.muted }]}>Undo leaves alone files you edited since.</Text>
-          ) : null}
+          {canUndo ? <Text style={[styles.cardHint, { color: c.muted }]}>Undo leaves alone files you edited since.</Text> : null}
         </View>
       ) : null}
       {undone ? <Text style={[styles.note, { color: c.muted }]}>{`Undid ${plural(undone, 'change')}.`}</Text> : null}
@@ -519,24 +575,27 @@ export function CodeStatusPill({ status }: { status: CodeStatus }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 6, marginBottom: 10, maxWidth: 760 },
-  summary: { gap: 8, marginTop: 4, marginBottom: 6, maxWidth: 760 },
+  // the thread spaces a reply's blocks; inside, tool rows sit close together
+  wrap: { gap: 4 },
+  summary: { gap: 8 },
   folder: { fontFamily: FONT.semibold, fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 },
-  toolRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 26 },
+  toolRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
+  groupBody: { borderLeftWidth: 1, marginLeft: 7, paddingLeft: 14, gap: 2 },
   toolLabel: { fontFamily: FONT.medium, fontSize: 13 },
-  toolDetail: { flexShrink: 1, fontFamily: FONT.code, fontSize: 12 },
+  toolDetail: { flexShrink: 1, fontFamily: FONT.regular, fontSize: 12 },
   note: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
   cardHint: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 16, paddingHorizontal: 14, paddingBottom: 10 },
   reply: { marginVertical: 2 },
   changeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30, borderRadius: 6, paddingHorizontal: 4, marginHorizontal: -4 },
-  changePath: { flexShrink: 1, fontFamily: FONT.code, fontSize: 12 },
+  changePath: { flexShrink: 1, fontFamily: FONT.regular, fontSize: 12 },
   outcome: { fontFamily: FONT.medium, fontSize: 12 },
   yourNote: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 17, marginLeft: 23 },
   counts: { flexDirection: 'row', gap: 6 },
-  count: { fontFamily: FONT.code },
+  // fixed-width counts, so the numbers line up from row to row
+  count: { minWidth: 32, textAlign: 'right', fontFamily: FONT.regular, fontVariant: ['tabular-nums'] },
   badge: { fontFamily: FONT.semibold, fontSize: 10, letterSpacing: 0.4, borderWidth: 1, borderRadius: 4, paddingHorizontal: 4, overflow: 'hidden' },
   card: { borderWidth: 1, borderRadius: 12, borderCurve: 'continuous', overflow: 'hidden' },
-  cardHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
+  cardHead: { minHeight: 46, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingVertical: 6 },
   cardTitle: { flexGrow: 1, fontFamily: FONT.semibold, fontSize: 14 },
   headButtons: { flexDirection: 'row', gap: 8 },
   cardFoot: {
@@ -544,16 +603,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    minHeight: 44,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingRight: 14,
     marginTop: 4,
   },
-  fileRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingHorizontal: 14 },
-  filePath: { flexShrink: 1, flexGrow: 1, fontFamily: FONT.code, fontSize: 13 },
-  approvalHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  fileRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 38, paddingHorizontal: 14 },
+  filePath: { flexShrink: 1, flexGrow: 1, fontFamily: FONT.regular, fontSize: 13 },
+  approvalHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
   approvalTitle: { flex: 1, fontFamily: FONT.semibold, fontSize: 14, lineHeight: 20 },
-  approvalPath: { fontFamily: FONT.code, fontSize: 13 },
+  approvalPath: { fontFamily: FONT.regular, fontSize: 13 },
   approvalBody: { padding: 12, gap: 10 },
   why: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
   noteInput: {
@@ -572,11 +632,8 @@ const styles = StyleSheet.create({
   moreText: { fontFamily: FONT.medium, fontSize: 12 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   grow: { flexGrow: 1 },
-  // 40 pt tall, wide enough for a finger
-  button: { minHeight: 40, paddingHorizontal: 16, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  secondary: { borderWidth: 1 },
-  disabled: { opacity: 0.5 },
-  buttonText: { fontFamily: FONT.medium, fontSize: 14 },
+  stretch: { flex: 1 },
+  phoneLinks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
   textButton: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 6 },
   textButtonLabel: { fontFamily: FONT.medium, fontSize: 13 },
   compactWrap: { gap: 8 },

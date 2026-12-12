@@ -4,7 +4,7 @@ import { Stack, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
-import { GeistMono_400Regular, GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
+import { GeistMono_400Regular } from "@expo-google-fonts/geist-mono";
 import { PALETTE, useHydrated } from "@/theme/pip";
 import { AppDialogHost, appAlert } from "@/components/app-dialog";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
@@ -40,7 +40,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (sessionReady) setPreferencesUser(sessionUserId);
   }, [sessionReady, sessionUserId]);
-  // the app's type (Inter, and Geist Mono for code); if a font fails, the app still opens with the system font
+  // the app's type (Inter, and Geist Mono inside code blocks and diffs); if a font fails, the app still opens with the system font
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_400Regular_Italic,
@@ -48,7 +48,6 @@ export default function RootLayout() {
     Inter_600SemiBold,
     Inter_700Bold,
     GeistMono_400Regular,
-    GeistMono_500Medium,
   });
   const fontsReady = fontsLoaded || Boolean(fontError);
 
@@ -178,8 +177,12 @@ export default function RootLayout() {
                 <Stack.Screen name="register" />
                 <Stack.Screen name="forgot-password" />
                 <Stack.Screen name="reset-password" />
-                {/* on wide screens Settings is a window over the app, so the app stays drawn behind it */}
-                <Stack.Screen name="settings" options={{ presentation: "transparentModal", animation: "fade" }} />
+                {/* on wide screens Settings is a window over the app, so the app stays drawn behind it (its own content
+                    background is see-through, or the page colour would hide the chat; phones draw their own page) */}
+                <Stack.Screen
+                  name="settings"
+                  options={{ presentation: "transparentModal", animation: "fade", contentStyle: { backgroundColor: "transparent" } }}
+                />
                 <Stack.Screen name="library" />
                 <Stack.Screen name="profile" />
                 <Stack.Screen name="terms" />

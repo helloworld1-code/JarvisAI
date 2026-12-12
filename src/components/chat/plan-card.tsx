@@ -37,9 +37,7 @@ export function runSummary(run: ResearchRun) {
     return `${total} steps planned`;
   }
   const failed = run.steps.filter((step) => step.status === 'failed').length;
-  return [`${done} of ${total} completed`, failed ? `${failed} failed` : '', run.status === 'stopped' ? 'Stopped' : '']
-    .filter(Boolean)
-    .join(' · ');
+  return [`${done} of ${total} completed`, failed ? `${failed} failed` : '', run.status === 'stopped' ? 'Stopped' : ''].filter(Boolean).join(' · ');
 }
 
 /**
@@ -86,10 +84,11 @@ export function PlanCard({
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`Research checklist: ${summary}. ${open ? 'Hide' : 'Show'} the steps`}
+          accessibilityLabel={`Research plan: ${summary}. ${open ? 'Hide' : 'Show'} the steps`}
           onPress={toggle}
           style={(state) => [styles.header, hovered(state) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
-          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.summary, { color: c.ink }]}>
+          <Text style={[styles.title, { color: c.ink }]}>Research plan</Text>
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.summary, { color: c.muted }]}>
             {summary}
           </Text>
           <Chevron open={open} color={c.muted} />
@@ -153,7 +152,13 @@ function StepMark({ status, reduceMotion }: { status: RunStepStatus; reduceMotio
             { backgroundColor: c.ink },
             reduceMotion
               ? null
-              : { animationName: PULSE, animationDuration: '800ms', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite' },
+              : {
+                  animationName: PULSE,
+                  animationDuration: '800ms',
+                  animationDirection: 'alternate',
+                  animationTimingFunction: 'ease-in-out',
+                  animationIterationCount: 'infinite',
+                },
           ]}
         />
       </View>
@@ -177,12 +182,15 @@ function Chevron({ open, color }: { open: boolean; color: string }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 10, marginBottom: 10 },
-  card: { borderWidth: 1, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', maxWidth: 640 },
+  wrap: { gap: 12 },
+  card: { borderWidth: 1, borderRadius: 12, borderCurve: 'continuous', overflow: 'hidden', maxWidth: 640 },
+  // "Research plan" on the left, where it stands ("Step 2 of 4 · …") after it
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10 },
-  summary: { flex: 1, fontFamily: FONT.medium, fontSize: 14 },
-  steps: { paddingHorizontal: 14, paddingBottom: 12, gap: 10 },
-  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  title: { fontFamily: FONT.semibold, fontSize: 14 },
+  summary: { flex: 1, fontFamily: FONT.regular, fontSize: 13 },
+  steps: { paddingHorizontal: 14, paddingBottom: 8 },
+  // 32-point rows
+  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 32, paddingVertical: 6 },
   mark: { width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   glow: { width: 6, height: 6, borderRadius: 3 },
   dash: { width: 7, height: 1.5, borderRadius: 1 },

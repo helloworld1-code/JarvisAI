@@ -131,7 +131,7 @@ function readWork(value: unknown): CodeWork | undefined {
   });
   return {
     folder: clip(work.folder, 120),
-    mode: work.mode === 'acceptEdits' || work.mode === 'plan' ? work.mode : 'manual',
+    mode: work.mode === 'acceptEdits' || work.mode === 'auto' || work.mode === 'plan' ? work.mode : 'manual',
     // a task still working when the chat was saved stopped when the page closed
     status: work.status === 'working' ? 'stopped' : (work.status as CodeWork['status']),
     items,

@@ -10,11 +10,12 @@ const PAGE_LIGHT = '#E9E5DD';
 const PAGE_DARK = '#262522';
 
 // The web page around the app (web only), matching Expo's default page plus a few rules: the page behind the app is
-// the canvas colour (seen while loading and when overscrolling), text fields draw their own focus look, so the
+// the canvas colour (seen while loading and when overscrolling), its default type is Inter (the browser's default is a
+// serif, which anything without its own font would otherwise get), text fields draw their own focus look, so the
 // browser's blue focus box is turned off for them, and the loaders' animations (so the loading Pip in the page the
 // server sends moves before any script runs).
 const GLOBAL_CSS = `
-html, body { background-color: ${PAGE_LIGHT}; }
+html, body { background-color: ${PAGE_LIGHT}; font-family: Inter_400Regular, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 @media (prefers-color-scheme: dark) {
   html, body { background-color: ${PAGE_DARK}; }
 }

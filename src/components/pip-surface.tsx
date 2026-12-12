@@ -19,7 +19,7 @@ type SurfaceProps = {
 
 /**
  * A floating control's surface (message bar, header buttons, bubbles): Liquid Glass on iOS 26+, frosted glass in
- * browsers on Apple devices, the flat Pip card elsewhere (see components/glass.tsx).
+ * browsers on Apple devices, the flat Pip card elsewhere (see components/glass/material.tsx).
  */
 export function Surface({ children, fallbackColor, style, dark, tintColor, interactive }: SurfaceProps) {
   const c = usePipColors();

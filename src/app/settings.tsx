@@ -1,62 +1,68 @@
 import Constants from 'expo-constants';
-import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ChevronRight, X } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { appAlert, isDialogOpen } from '@/components/app-dialog';
-import { PipPeekCard } from '@/components/auth/auth-ui';
 import { DotGrid } from '@/components/dot-grid';
-import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
-import { LoadingDots } from '@/components/loading/loading-dots';
 import { usePip } from '@/components/pip/use-pip';
+import { ScreenTopBar } from '@/components/screen-top-bar';
+import { AboutYou } from '@/components/settings/about-you';
+import { ChangePassword } from '@/components/settings/change-password';
+import { CodeModeSetting } from '@/components/settings/code-mode-setting';
+import { ProfileCard, type ProfileSummary } from '@/components/settings/profile-card';
+import { SettingsBlock, SettingsPageTitle, SettingsRow, SettingsSection, useSettingsCompact } from '@/components/settings/settings-section';
+import { ThemeTiles } from '@/components/settings/theme-tiles';
+import { UsageSetting } from '@/components/settings/usage-setting';
+import { YourData } from '@/components/settings/your-data';
+import { Button } from '@/components/ui/button';
+import { focusRingStyle, useFocusRing } from '@/components/ui/focus-ring';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Select, isSelectOpen } from '@/components/ui/select';
 import { VoicePickerSheet } from '@/components/voice/voice-picker-sheet';
 import { useAppearancePreferences, type ThemePreference } from '@/context/appearance-preferences';
 import { deleteAccount } from '@/lib/account';
 import { authClient } from '@/lib/auth-client';
-import { deleteAllHistory, fetchRemoteHistory } from '@/lib/chat-history';
-import { CODE_MODES, saveCodeMode, savedCodeMode, type CodeMode } from '@/lib/code/task';
 import { FREE_MODELS, setModelChoice, useModelChoice } from '@/lib/jarvis-models';
-import { passwordHint, passwordOk } from '@/lib/password-rules';
-import { ABOUT_YOU_MAX, REPLY_LANGUAGES, setPreference, usePreferences, type ResponseStyle } from '@/lib/preferences';
+import { REPLY_LANGUAGES, setPreference, usePreferences, type ResponseStyle } from '@/lib/preferences';
 import { fetchProfile } from '@/lib/profile';
 import { TONES, accentName, useSpeakingVoice } from '@/lib/speaking-voice';
-import { fetchUsage, formatTimeLeft, type Usage } from '@/lib/usage';
 import { FONT, usePipColors } from '@/theme/pip';
 
 type SectionId = 'account' | 'general' | 'appearance' | 'chat' | 'code' | 'voice' | 'data' | 'usage' | 'about';
 const SECTIONS: { id: SectionId; label: string; detail: string }[] = [
-  { id: 'account', label: 'Account', detail: 'Profile, password, log out' },
+  { id: 'account', label: 'Account', detail: 'Password' },
   { id: 'general', label: 'General', detail: 'Where Jarvis opens, sending, reply language' },
   { id: 'appearance', label: 'Appearance', detail: 'Light or dark' },
   { id: 'chat', label: 'Jarvis Chat', detail: 'Model, about you, reply length' },
   { id: 'code', label: 'Jarvis Code', detail: 'Permission mode' },
   { id: 'voice', label: 'Voice', detail: 'Jarvis’s voice' },
   { id: 'data', label: 'Your data', detail: 'Export or delete your chats' },
-  { id: 'usage', label: 'Usage', detail: 'Your 5-hour budget' },
+  { id: 'usage', label: 'Usage', detail: 'Your usage budget' },
   { id: 'about', label: 'About', detail: 'Version, terms, privacy' },
 ];
 
-const THEME_CHOICES: { id: ThemePreference; label: string }[] = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-];
 const STYLE_CHOICES: { id: ResponseStyle; label: string }[] = [
   { id: 'concise', label: 'Concise' },
   { id: 'balanced', label: 'Balanced' },
   { id: 'detailed', label: 'Detailed' },
 ];
 
-/** Settings: sections listed on the left (wide screens) or as a list that opens each one (phones) */
+// the Settings window on wide screens: at most 960 wide, a 180 tab column, and a content column of at most 680
+const WINDOW_MAX_WIDTH = 960;
+const TAB_COLUMN = 180;
+const CONTENT_MAX = 680;
+const CONTENT_PADDING = 32;
+
+/** Settings: a window with tabs on the left (wide screens), or a list that opens each section (phones) */
 export default function SettingsScreen() {
   const c = usePipColors();
-  const glass = useGlassMode();
-  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const compact = useSettingsCompact();
   const pip = usePip();
   const { theme, setTheme } = useAppearancePreferences();
   const { data: session } = authClient.useSession();
@@ -68,19 +74,41 @@ export default function SettingsScreen() {
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [profile, setProfile] = useState<{ name: string; avatar: string | null; cover: string | null }>({ name: '', avatar: null, cover: null });
+  const [profile, setProfile] = useState<ProfileSummary>({ name: '', avatar: null, cover: null });
 
-  // wide: the section list beside the open section; phones: the list, or one section
+  // wide: the tabs beside the open section; phones: the list, or one section. /settings?section=usage opens that
+  // section first (the "/" commands /theme and /usage)
   const wide = width >= 960;
-  const [section, setSection] = useState<SectionId | null>(null);
+  const { section: askedFor } = useLocalSearchParams<{ section?: string }>();
+  const [section, setSection] = useState<SectionId | null>(() => SECTIONS.find((item) => item.id === askedFor)?.id ?? null);
   const shown: SectionId | null = wide ? (section ?? 'account') : section;
 
+  const windowWidth = Math.min(width - 64, WINDOW_MAX_WIDTH);
+  // the content column's width, measured once it is laid out (the profile card fills it)
+  const [columnWidth, setColumnWidth] = useState(Math.min(CONTENT_MAX, windowWidth - TAB_COLUMN - CONTENT_PADDING * 2));
+  const phoneWidth = Math.min(width - 32, 560);
+
+  // Web, wide: opened straight from the address bar (or reloaded), Settings has no screen under it. Put the home
+  // screen beneath it, so the chat shows dimmed behind the window and closing it lands there. Signed in only: a
+  // signed-out visit is sent to the sign-in page instead.
+  const placedHome = useRef(false);
+  const signedIn = Boolean(session);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !wide || !signedIn || placedHome.current) return;
+    placedHome.current = true;
+    if (router.canGoBack()) return;
+    // go to the home screen, then open Settings over it, keeping the section asked for
+    const query = askedFor ? `?section=${encodeURIComponent(askedFor)}` : '';
+    router.replace('/');
+    setTimeout(() => router.push(`/settings${query}` as never), 0);
+  }, [wide, signedIn, askedFor]);
+
   // the Settings window takes keyboard focus when it opens (web), starting on its × button
-  const closeRef = useRef<{ focus?: () => void } | null>(null);
+  const closeRef = useRef<ComponentRef<typeof View> | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'web' || !wide) return;
     // after the window has appeared (focusing during the opening click or fade doesn't stick)
-    const timer = setTimeout(() => closeRef.current?.focus?.(), 50);
+    const timer = setTimeout(() => (closeRef.current as unknown as { focus?: () => void } | null)?.focus?.(), 50);
     return () => clearTimeout(timer);
   }, [wide]);
 
@@ -88,8 +116,8 @@ export default function SettingsScreen() {
   useEffect(() => {
     if (Platform.OS !== 'web' || !wide) return;
     const onKey = (event: KeyboardEvent) => {
-      // a confirm dialog or the voice picker takes Escape first
-      if (event.key !== 'Escape' || voicePickerOpen || isDialogOpen()) return;
+      // a confirm dialog, the voice picker or an open select takes Escape first
+      if (event.key !== 'Escape' || voicePickerOpen || isDialogOpen() || isSelectOpen()) return;
       if (router.canGoBack()) router.back();
       else router.replace('/');
     };
@@ -185,220 +213,186 @@ export default function SettingsScreen() {
   };
 
   const version = Constants.expoConfig?.version ?? '1.0.0';
-  const card = [styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')];
-  const cardWidth = wide ? 380 : Math.min(width - 32, 560);
+  // buttons hug their text on wide screens; on phones they are large and fill the row
+  const buttonSize = compact ? 'lg' : 'md';
+  const sendKey = Platform.OS === 'web' && typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter';
 
-  const accountCard = (
-    <PipPeekCard pip={pip} width={wide ? Math.min(cardWidth, 520) : cardWidth} cardStyle={styles.accountCard}>
-      <View style={[styles.cover, { backgroundColor: c.field }]}>
-        {profile.cover ? <Image source={{ uri: profile.cover }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
-      </View>
-      <View style={styles.accountBody}>
-        <View style={[styles.avatar, { backgroundColor: c.ink, borderColor: c.card }]}>
-          <Text style={[styles.avatarInitial, { color: c.buttonText }]}>{((profile.name || email).trim()[0] ?? 'J').toUpperCase()}</Text>
-          {profile.avatar ? <Image source={{ uri: profile.avatar }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
-        </View>
-        <Text numberOfLines={1} style={[styles.accountName, { color: c.ink }]}>
-          {profile.name || 'Add your name'}
-        </Text>
-        <Text numberOfLines={1} style={[styles.accountMeta, { color: c.muted }]}>
-          {email || 'Your Jarvis account'}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/profile')}
-          style={({ pressed }) => [styles.editButton, { backgroundColor: c.button }, pressed && styles.pressed]}>
-          <Text style={[styles.editLabel, { color: c.buttonText }]}>Edit profile</Text>
-        </Pressable>
-      </View>
-    </PipPeekCard>
-  );
-
-  const sessionButtons = (
-    <View style={styles.section}>
-      <Pressable
-        accessibilityRole="button"
-        disabled={signingOut}
-        onPress={confirmSignOut}
-        style={({ pressed }) => [
-          styles.logout,
-          { backgroundColor: c.card, borderColor: c.rim },
-          glassSurface(glass, c.card, dark),
-          pressed && (glass === 'none' ? styles.pressed : glassPressed),
-        ]}>
-        <GlassBackdrop mode={glass} dark={dark} />
-        <Text style={[styles.logoutLabel, { color: c.error }]}>Log out</Text>
-        {signingOut ? <LoadingDots color={c.error} /> : null}
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityHint="Permanently deletes your account and everything in it"
-        disabled={deleting || signingOut}
-        onPress={confirmDeleteAccount}
-        style={({ pressed }) => [styles.logout, { backgroundColor: c.dangerFill, borderColor: c.errorRim }, pressed && styles.pressed]}>
-        {deleting ? <LoadingDots color={c.error} /> : null}
-        <Text style={[styles.logoutLabel, { color: c.error }]}>{deleting ? 'Deleting your account…' : 'Delete account'}</Text>
-      </Pressable>
-    </View>
-  );
+  const profileCard = (cardWidth: number) => <ProfileCard pip={pip} width={cardWidth} profile={profile} email={email} compact={compact} />;
 
   const pane = (id: SectionId): ReactNode => {
     switch (id) {
       case 'account':
         return (
           <>
-            {wide ? accountCard : null}
-            <Card title="Password">
+            {wide ? (
+              <SettingsSection bare title="Profile">
+                {profileCard(columnWidth)}
+              </SettingsSection>
+            ) : null}
+            <SettingsSection title="Password">
               <ChangePassword />
-            </Card>
-            {sessionButtons}
+            </SettingsSection>
+            {/* the danger zone, always last (on phones it is the Settings list's own last group instead) */}
+            {wide ? (
+              <SettingsSection title="Log out and delete">
+                <SettingsRow label="Log out" description="Your chats stay saved to your account. You can sign in again at any time.">
+                  <Button label="Log out" size={buttonSize} fullWidth={compact} loading={signingOut} disabled={deleting} onPress={confirmSignOut} />
+                </SettingsRow>
+                <SettingsRow label="Delete account" description="Permanently deletes your account and everything in it, on every device.">
+                  <Button
+                    label={deleting ? 'Deleting your account…' : 'Delete account'}
+                    variant="destructive"
+                    size={buttonSize}
+                    fullWidth={compact}
+                    loading={deleting}
+                    disabled={signingOut}
+                    accessibilityHint="Permanently deletes your account and everything in it"
+                    onPress={confirmDeleteAccount}
+                  />
+                </SettingsRow>
+              </SettingsSection>
+            ) : null}
           </>
         );
       case 'general':
         return (
-          <Card>
-            <Title detail="Where Jarvis opens when you start a visit. You can switch any time in the sidebar.">Open Jarvis in</Title>
-            <Segments
-              label="Open Jarvis in"
-              value={prefs.defaultWorkspace}
-              choices={[
-                { id: 'chat', label: 'Jarvis Chat' },
-                { id: 'code', label: 'Jarvis Code' },
-              ]}
-              onChange={(next) => setPreference('defaultWorkspace', next)}
-            />
-            <Divider />
-            <Title detail="On a keyboard. With Enter, Shift+Enter adds a new line; with ⌘ or Ctrl+Enter, Enter adds a new line.">Send messages with</Title>
-            <Segments
+          <SettingsSection title="General">
+            <SettingsRow label="Open Jarvis in" description="Where Jarvis opens when you start a visit. You can switch any time in the sidebar.">
+              <SegmentedControl
+                label="Open Jarvis in"
+                stretch={compact}
+                value={prefs.defaultWorkspace}
+                choices={[
+                  { id: 'chat', label: 'Jarvis Chat' },
+                  { id: 'code', label: 'Jarvis Code' },
+                ]}
+                onChange={(next) => setPreference('defaultWorkspace', next)}
+              />
+            </SettingsRow>
+            <SettingsRow
               label="Send messages with"
-              value={prefs.sendWith}
-              choices={[
-                { id: 'enter', label: 'Enter' },
-                { id: 'modEnter', label: Platform.OS === 'web' && /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter' },
-              ]}
-              onChange={(next) => setPreference('sendWith', next)}
-            />
-            <Divider />
-            <Title detail="Jarvis replies in this language unless you ask for another. Voice mode follows Jarvis's voice instead.">Reply language</Title>
-            <Chips
+              description="On a keyboard. With Enter, Shift+Enter adds a new line; with ⌘ or Ctrl+Enter, Enter adds a new line.">
+              <SegmentedControl
+                label="Send messages with"
+                stretch={compact}
+                value={prefs.sendWith}
+                choices={[
+                  { id: 'enter', label: 'Enter' },
+                  { id: 'modEnter', label: sendKey },
+                ]}
+                onChange={(next) => setPreference('sendWith', next)}
+              />
+            </SettingsRow>
+            <SettingsRow
               label="Reply language"
-              value={prefs.replyLanguage}
-              choices={[{ id: '', label: 'Same as mine' }, ...REPLY_LANGUAGES.map((language) => ({ id: language, label: language }))]}
-              onChange={(next) => setPreference('replyLanguage', next)}
-            />
-          </Card>
+              description="Jarvis replies in this language unless you ask for another. Voice mode follows Jarvis's voice instead.">
+              <Select
+                label="Reply language"
+                fullWidth={compact}
+                value={prefs.replyLanguage}
+                options={[{ id: '', label: 'Same as mine' }, ...REPLY_LANGUAGES.map((language) => ({ id: language, label: language }))]}
+                onChange={(next) => setPreference('replyLanguage', next)}
+              />
+            </SettingsRow>
+          </SettingsSection>
         );
       case 'appearance':
         return (
-          <Card>
-            <Title detail="System follows your device's light or dark mode.">Theme</Title>
-            <Segments label="Theme" value={theme} choices={THEME_CHOICES} onChange={(next) => void chooseTheme(next)} />
-          </Card>
+          <SettingsSection title="Theme" description="System follows your device's light or dark mode.">
+            <SettingsBlock>
+              <ThemeTiles value={theme} stretch={compact} onChange={(next) => void chooseTheme(next)} />
+            </SettingsBlock>
+          </SettingsSection>
         );
       case 'chat':
         return (
           <>
-            <Card>
-              <Title detail="Auto picks a free model for each message. You can also change it in the message box.">Model</Title>
-              <Chips
-                label="Model"
-                value={modelChoice.mode === 'auto' ? 'auto' : modelChoice.modelId}
-                choices={[{ id: 'auto', label: 'Auto' }, ...FREE_MODELS.map((model) => ({ id: model.id, label: model.name }))]}
-                onChange={(next) =>
-                  setModelChoice(next === 'auto' ? { mode: 'auto', modelId: modelChoice.modelId } : { mode: 'manual', modelId: next })
-                }
-              />
-            </Card>
-            <Card>
-              <Title detail="How long and detailed Jarvis's replies are, in Jarvis Chat (and Jarvis Code when no folder is open).">Reply length</Title>
-              <Segments label="Reply length" value={prefs.responseStyle} choices={STYLE_CHOICES} onChange={(next) => setPreference('responseStyle', next)} />
-            </Card>
-            <Card>
+            <SettingsSection title="Jarvis Chat">
+              <SettingsRow label="Model" description="Auto picks a free model for each message. You can also change it in the message box.">
+                <Select
+                  label="Model"
+                  fullWidth={compact}
+                  value={modelChoice.mode === 'auto' ? 'auto' : modelChoice.modelId}
+                  options={[{ id: 'auto', label: 'Auto' }, ...FREE_MODELS.map((model) => ({ id: model.id, label: model.name }))]}
+                  onChange={(next) =>
+                    setModelChoice(next === 'auto' ? { mode: 'auto', modelId: modelChoice.modelId } : { mode: 'manual', modelId: next })
+                  }
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Reply length"
+                description="How long and detailed replies are, in Jarvis Chat (and Jarvis Code when no folder is open).">
+                <SegmentedControl
+                  label="Reply length"
+                  stretch={compact}
+                  value={prefs.responseStyle}
+                  choices={STYLE_CHOICES}
+                  onChange={(next) => setPreference('responseStyle', next)}
+                />
+              </SettingsRow>
+            </SettingsSection>
+            <SettingsSection title="About you">
               {/* keyed: shows the saved text again once your settings load from this device */}
               <AboutYou key={prefs.aboutYou} initial={prefs.aboutYou} />
-            </Card>
+            </SettingsSection>
           </>
         );
       case 'code':
-        return <CodeModeCard />;
+        return (
+          <SettingsSection
+            title="Permission mode"
+            description="How much Jarvis asks before changing files in your project folder. Every mode stays inside the folder and never opens secret files such as .env.">
+            <CodeModeSetting />
+          </SettingsSection>
+        );
       case 'voice':
         return (
-          <Card>
-            <View style={styles.infoRow}>
-              <View style={styles.flexCopy}>
-                <Text style={[styles.rowTitle, { color: c.ink }]}>Jarvis&apos;s voice</Text>
-                <Text style={[styles.rowDetail, { color: c.muted }]}>
-                  {`${accentName(speakingVoice.accent)} accent · ${TONES.find((tone) => tone.id === speakingVoice.tone)?.label ?? 'Balanced'} tone`}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
+          <SettingsSection title="Voice">
+            <SettingsRow
+              label="Jarvis's voice"
+              description={`${accentName(speakingVoice.accent)} accent · ${TONES.find((tone) => tone.id === speakingVoice.tone)?.label ?? 'Balanced'} tone. Used when Jarvis talks back in voice mode; you can hear each voice before choosing.`}>
+              <Button
+                label="Change voice"
+                size={buttonSize}
+                fullWidth={compact}
                 accessibilityLabel="Change Jarvis's voice"
                 onPress={() => setVoicePickerOpen(true)}
-                style={({ pressed }) => [styles.changeButton, { backgroundColor: c.field, borderColor: c.fieldRim }, pressed && styles.pressed]}>
-                <Text style={[styles.editLabel, { color: c.ink }]}>Change</Text>
-              </Pressable>
-            </View>
-            <Text style={[styles.rowDetail, { color: c.muted }]}>Used when Jarvis talks back in voice mode. You can hear each voice before choosing.</Text>
-          </Card>
+              />
+            </SettingsRow>
+          </SettingsSection>
         );
       case 'data':
         return <YourData userId={userId} />;
       case 'usage':
-        return <UsageCard />;
+        return <UsageSetting />;
       case 'about':
         return (
-          <Card>
-            <View style={styles.infoRow}>
-              <Text style={[styles.rowTitle, { color: c.ink }]}>Version</Text>
-              <Text style={[styles.mono, { color: c.muted }]}>{version}</Text>
-            </View>
-            <Divider />
-            {(
-              [
-                ['Privacy Policy', '/privacy'],
-                ['Terms of Use', '/terms'],
-              ] as const
-            ).map(([label, href]) => (
-              <Pressable key={href} accessibilityRole="link" onPress={() => router.push(href)} style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
-                <Text style={[styles.rowTitle, { color: c.ink }]}>{label}</Text>
-                <Text style={[styles.rowValue, { color: c.muted }]}>›</Text>
-              </Pressable>
-            ))}
-          </Card>
+          <SettingsSection title="About">
+            <SettingsRow label="Version" stackOnPhone={false}>
+              <Text style={[styles.value, { color: c.muted }]}>{version}</Text>
+            </SettingsRow>
+            <SettingsRow label="Terms of Use" description="The rules for using JarvisAI.">
+              <Button
+                label="Open"
+                size={buttonSize}
+                fullWidth={compact}
+                accessibilityLabel="Open the Terms of Use"
+                onPress={() => router.push('/terms')}
+              />
+            </SettingsRow>
+            <SettingsRow label="Privacy Policy" description="What JarvisAI keeps about you and why.">
+              <Button
+                label="Open"
+                size={buttonSize}
+                fullWidth={compact}
+                accessibilityLabel="Open the Privacy Policy"
+                onPress={() => router.push('/privacy')}
+              />
+            </SettingsRow>
+          </SettingsSection>
         );
     }
   };
-
-  const sectionList = (
-    <View accessibilityRole="menu" style={wide ? styles.sideList : [card, styles.phoneList]}>
-      {!wide ? <GlassBackdrop mode={glass} dark={dark} /> : null}
-      {SECTIONS.map((item) => {
-        const selected = wide && shown === item.id;
-        return (
-          <Pressable
-            key={item.id}
-            accessibilityRole="menuitem"
-            accessibilityState={{ selected }}
-            onPress={() => setSection(item.id)}
-            style={(state) => [
-              styles.sectionRow,
-              selected && { backgroundColor: c.field },
-              (state as { hovered?: boolean }).hovered && !selected && { backgroundColor: c.field },
-              state.pressed && styles.pressed,
-            ]}>
-            <View style={styles.flexCopy}>
-              <Text style={[styles.sectionLabel, { color: c.ink }]}>{item.label}</Text>
-              {!wide ? <Text style={[styles.rowDetail, { color: c.muted }]}>{item.detail}</Text> : null}
-            </View>
-            {!wide ? <Text style={[styles.rowValue, { color: c.muted }]}>›</Text> : null}
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-
-  const title = !wide && shown ? SECTIONS.find((item) => item.id === shown)?.label ?? 'Settings' : 'Settings';
 
   // wide screens: a window over the app (like a dialog), closed with ×, Escape or a click outside it
   if (wide) {
@@ -408,39 +402,60 @@ export default function SettingsScreen() {
           <title>Settings · JarvisAI</title>
         </Head>
         <VoicePickerSheet visible={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
-        {/* a click outside closes it; not a separate stop for keyboards or screen readers, the × button is */}
-        <Pressable accessible={false} focusable={false} aria-hidden onPress={goBack} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
+        {/* the chat shows dimmed behind it; a click outside closes it (not a separate stop for keyboards or screen readers, the × button is) */}
+        <Pressable
+          accessible={false}
+          focusable={false}
+          aria-hidden
+          onPress={goBack}
+          style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]}
+        />
         <View
           accessibilityViewIsModal
           aria-modal
           role="dialog"
           aria-label="Settings"
-          style={[styles.modalCard, { width: Math.min(width - 64, 1080), height: Math.min(height - 64, 820), backgroundColor: c.page, borderColor: c.rim }]}>
+          style={[
+            styles.modalCard,
+            { width: windowWidth, height: Math.min(height - 64, 820), backgroundColor: c.page, borderColor: c.rim, shadowColor: c.shadow },
+          ]}>
           <View style={[styles.modalHeader, { borderColor: c.rim }]}>
-            <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
+            <Text role="heading" style={[styles.headerTitle, { color: c.ink }]}>
               Settings
             </Text>
-            <Pressable
-              ref={closeRef as never}
-              accessibilityRole="button"
-              accessibilityLabel="Close Settings"
-              onPress={goBack}
-              style={(state) => [styles.closeButton, (state as { hovered?: boolean }).hovered && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
-              <Text style={[styles.closeIcon, { color: c.ink }]}>×</Text>
-            </Pressable>
+            <CloseButton ref={closeRef} onPress={goBack} />
           </View>
           <View style={styles.modalBody}>
-            <ScrollView style={[styles.modalSide, { borderColor: c.rim }]} contentContainerStyle={styles.modalSideContent}>
-              {sectionList}
+            <ScrollView style={[styles.tabColumn, { borderColor: c.rim }]} contentContainerStyle={styles.tabColumnContent}>
+              <View role="tablist" aria-label="Settings sections" aria-orientation="vertical" style={styles.tabList}>
+                {SECTIONS.map((item) => (
+                  <SettingsTab key={item.id} label={item.label} selected={shown === item.id} onPress={() => setSection(item.id)} />
+                ))}
+              </View>
             </ScrollView>
-            <ScrollView key={shown ?? 'none'} style={styles.modalPane} contentContainerStyle={styles.modalPaneContent} keyboardShouldPersistTaps="handled">
-              {shown ? pane(shown) : null}
+            <ScrollView
+              key={shown ?? 'none'}
+              style={styles.contentScroll}
+              contentContainerStyle={styles.contentScrollInner}
+              keyboardShouldPersistTaps="handled">
+              <View
+                role="tabpanel"
+                aria-label={SECTIONS.find((item) => item.id === shown)?.label}
+                style={styles.contentColumn}
+                onLayout={(event) => {
+                  const measured = Math.round(event.nativeEvent.layout.width);
+                  if (measured > 0 && measured !== columnWidth) setColumnWidth(measured);
+                }}>
+                {shown ? pane(shown) : null}
+              </View>
             </ScrollView>
           </View>
         </View>
       </View>
     );
   }
+
+  const title = shown ? (SECTIONS.find((item) => item.id === shown)?.label ?? 'Settings') : 'Settings';
 
   return (
     <View style={[styles.screen, { backgroundColor: c.page, experimental_backgroundImage: c.glow }]}>
@@ -449,523 +464,186 @@ export default function SettingsScreen() {
         <title>Settings · JarvisAI</title>
       </Head>
       <VoicePickerSheet visible={voicePickerOpen} onClose={() => setVoicePickerOpen(false)} />
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={!wide && section ? 'Back to Settings' : 'Go back'}
-          hitSlop={10}
-          onPress={goBack}
-          style={({ pressed }) => [
-            styles.backButton,
-            { backgroundColor: c.card, borderColor: c.rim },
-            glassSurface(glass, c.card, dark),
-            pressed && (glass === 'none' ? styles.pressed : glassPressed),
-          ]}>
-          <GlassBackdrop mode={glass} dark={dark} />
-          <Text style={[styles.backIcon, { color: c.ink }]}>‹</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: c.ink }]}>
-          {title}
-        </Text>
-        <View style={styles.headerSpacer} />
-      </View>
+      <ScreenTopBar title={title} topInset={insets.top} backLabel={section ? 'Back to Settings' : 'Go back'} onBack={goBack} />
 
       <ScrollView
-        key={wide ? 'wide' : (shown ?? 'list')}
+        key={shown ?? 'list'}
         contentContainerStyle={[styles.scroll, { paddingBottom: Math.max(insets.bottom, 20) + 24 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        {wide ? (
-          <View style={[styles.columns, { width: Math.min(width - 64, 1040) }]}>
-            <View style={styles.sideColumn}>{sectionList}</View>
-            <View style={styles.paneColumn}>{shown ? pane(shown) : null}</View>
-          </View>
-        ) : (
-          <View style={{ width: cardWidth, alignSelf: 'center', gap: 22 }}>
-            {shown ? (
-              pane(shown)
-            ) : (
-              <>
-                {accountCard}
-                {sectionList}
-              </>
-            )}
-          </View>
-        )}
+        <View style={[styles.phoneColumn, { width: phoneWidth }]}>
+          {shown ? (
+            // the top bar already names the section, so a section with the same title leaves its heading out
+            <SettingsPageTitle value={title}>{pane(shown)}</SettingsPageTitle>
+          ) : (
+            <>
+              {profileCard(phoneWidth)}
+              <View style={[styles.phoneList, { backgroundColor: c.card, borderColor: c.rim }]}>
+                {SECTIONS.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    accessibilityHint={item.detail}
+                    onPress={() => setSection(item.id)}
+                    style={({ pressed }) => [styles.phoneRow, pressed && { backgroundColor: c.field }]}>
+                    <View style={styles.phoneRowCopy}>
+                      <Text style={[styles.phoneRowLabel, { color: c.ink }]}>{item.label}</Text>
+                      <Text style={[styles.phoneRowDetail, { color: c.muted }]}>{item.detail}</Text>
+                    </View>
+                    <ChevronRight size={18} color={c.muted} strokeWidth={1.75} />
+                  </Pressable>
+                ))}
+              </View>
+              {/* Log out and Delete account: their own group, last */}
+              <View style={[styles.phoneList, { backgroundColor: c.card, borderColor: c.rim }]}>
+                <PhoneActionRow
+                  label={signingOut ? 'Logging out…' : 'Log out'}
+                  hint="Your chats stay saved to your account"
+                  disabled={signingOut || deleting}
+                  onPress={confirmSignOut}
+                />
+                <PhoneActionRow
+                  label={deleting ? 'Deleting your account…' : 'Delete account'}
+                  hint="Permanently deletes your account and everything in it"
+                  destructive
+                  disabled={signingOut || deleting}
+                  onPress={confirmDeleteAccount}
+                />
+              </View>
+            </>
+          )}
+        </View>
       </ScrollView>
     </View>
   );
 }
 
-// ---- building blocks (outside the screen, so typing in a field never remounts it)
-
-function Card({ title, children }: { title?: string; children: ReactNode }) {
+/** One action row in the phone list's last group (Log out, Delete account): a full-width row, red when destructive */
+function PhoneActionRow({
+  label,
+  hint,
+  destructive = false,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  hint: string;
+  destructive?: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
   const c = usePipColors();
-  const glass = useGlassMode();
-  const dark = useIsDark();
   return (
-    <View style={styles.section}>
-      {title ? <Text style={[styles.caption, { color: c.muted }]}>{title}</Text> : null}
-      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
-        <GlassBackdrop mode={glass} dark={dark} />
-        {children}
-      </View>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.phoneRow, pressed && { backgroundColor: c.field }, disabled && styles.dimmed]}>
+      <Text style={[styles.phoneRowLabel, { color: destructive ? c.error : c.ink }]}>{label}</Text>
+    </Pressable>
   );
 }
 
-type Choice<T extends string> = { id: T; label: string };
-
-/** One choice of a few, side by side */
-function Segments<T extends string>({ value, choices, onChange, label }: { value: T; choices: Choice<T>[]; onChange: (id: T) => void; label: string }) {
+/** The window's × (takes focus when Settings opens on the web) */
+function CloseButton({ onPress, ref }: { onPress: () => void; ref: RefObject<ComponentRef<typeof View> | null> }) {
   const c = usePipColors();
+  const [hovered, setHovered] = useState(false);
+  const { focusVisible, onFocus, onBlur } = useFocusRing();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: c.field, borderColor: c.fieldRim }]}>
-      {choices.map((choice) => {
-        const selected = value === choice.id;
-        return (
-          <Pressable
-            key={choice.id}
-            accessibilityRole="radio"
-            accessibilityLabel={choice.label}
-            accessibilityState={{ checked: selected }}
-            aria-checked={selected}
-            onPress={() => onChange(choice.id)}
-            style={({ pressed }) => [styles.segment, selected && { backgroundColor: c.ink }, pressed && !selected && styles.pressed]}>
-            <Text style={[styles.segmentLabel, { color: selected ? c.buttonText : c.muted }]}>{choice.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable
+      ref={ref}
+      role="button"
+      aria-label="Close Settings"
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      style={({ pressed }) => [
+        styles.closeButton,
+        (hovered || pressed) && { backgroundColor: c.field },
+        pressed && styles.pressed,
+        focusVisible && focusRingStyle(c.ink),
+      ]}>
+      <X size={20} color={c.ink} strokeWidth={1.75} />
+    </Pressable>
   );
 }
 
-/** One choice of many, wrapping onto more lines */
-function Chips({ value, choices, onChange, label }: { value: string; choices: Choice<string>[]; onChange: (id: string) => void; label: string }) {
+/** One text-only tab in the window's left column: 36 tall, filled when open */
+function SettingsTab({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   const c = usePipColors();
+  const [hovered, setHovered] = useState(false);
+  const { focusVisible, onFocus, onBlur } = useFocusRing();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
-      {choices.map((choice) => {
-        const selected = value === choice.id;
-        return (
-          <Pressable
-            key={choice.id}
-            accessibilityRole="radio"
-            accessibilityLabel={choice.label}
-            accessibilityState={{ checked: selected }}
-            aria-checked={selected}
-            onPress={() => onChange(choice.id)}
-            style={({ pressed }) => [
-              styles.chip,
-              { borderColor: selected ? c.ink : c.fieldRim, backgroundColor: selected ? c.ink : c.field },
-              pressed && styles.pressed,
-            ]}>
-            <Text style={[styles.chipLabel, { color: selected ? c.buttonText : c.ink }]}>{choice.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-function Title({ children, detail }: { children: string; detail?: string }) {
-  const c = usePipColors();
-  return (
-    <View style={styles.titleBlock}>
-      <Text style={[styles.rowTitle, { color: c.ink }]}>{children}</Text>
-      {detail ? <Text style={[styles.rowDetail, { color: c.muted }]}>{detail}</Text> : null}
-    </View>
-  );
-}
-
-function Divider() {
-  const c = usePipColors();
-  return <View style={[styles.divider, { backgroundColor: c.rim }]} />;
-}
-
-/** Account → Password: the current password, then the new one twice (signs out your other devices) */
-function ChangePassword() {
-  const c = usePipColors();
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [again, setAgain] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const mismatch = again.length > 0 && again !== next;
-  const ready = current.length > 0 && passwordOk(next) && next === again && !busy;
-
-  const submit = async () => {
-    if (!ready) return;
-    setBusy(true);
-    setMessage(null);
-    const { error } = await authClient.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true });
-    setBusy(false);
-    if (error) {
-      setMessage({ text: error.message ?? 'Your password was not changed. Please try again.', error: true });
-      return;
-    }
-    setCurrent('');
-    setNext('');
-    setAgain('');
-    setMessage({ text: 'Password changed. Your other devices were signed out.', error: false });
-  };
-
-  const field = (label: string, value: string, onChange: (text: string) => void, autoComplete: 'current-password' | 'new-password') => (
-    <View style={styles.fieldBlock}>
-      <Text style={[styles.fieldLabel, { color: c.muted }]}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        secureTextEntry
-        autoCapitalize="none"
-        autoComplete={autoComplete}
-        textContentType={autoComplete === 'current-password' ? 'password' : 'newPassword'}
-        maxLength={128}
-        style={[styles.input, { color: c.ink, backgroundColor: c.field, borderColor: c.fieldRim }]}
-      />
-    </View>
-  );
-
-  return (
-    <>
-      <Text style={[styles.rowDetail, { color: c.muted }]}>
-        If you signed up with Google, GitHub or Facebook, your account has no password to change.
+    <Pressable
+      role="tab"
+      aria-selected={selected}
+      aria-label={label}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      style={({ pressed }) => [
+        styles.tab,
+        selected ? { backgroundColor: c.field } : (hovered || pressed) && { backgroundColor: c.rim },
+        focusVisible && focusRingStyle(c.ink),
+      ]}>
+      <Text numberOfLines={1} style={[styles.tabLabel, { color: selected ? c.ink : c.muted }, selected && styles.tabLabelSelected]}>
+        {label}
       </Text>
-      {field('Current password', current, setCurrent, 'current-password')}
-      {field('New password', next, setNext, 'new-password')}
-      {next && !passwordOk(next) ? <Text style={[styles.rowDetail, { color: c.muted }]}>{passwordHint(next)}</Text> : null}
-      {field('New password again', again, setAgain, 'new-password')}
-      {mismatch ? <Text style={[styles.rowDetail, { color: c.error }]}>The new passwords don&apos;t match.</Text> : null}
-      {message ? (
-        <Text accessibilityRole="alert" style={[styles.rowDetail, { color: message.error ? c.error : c.success }]}>
-          {message.text}
-        </Text>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !ready }}
-        disabled={!ready}
-        onPress={() => void submit()}
-        style={({ pressed }) => [styles.editButton, { backgroundColor: c.button, opacity: ready ? 1 : 0.45 }, pressed && styles.pressed]}>
-        {busy ? <LoadingDots color={c.buttonText} /> : <Text style={[styles.editLabel, { color: c.buttonText }]}>Change password</Text>}
-      </Pressable>
-    </>
-  );
-}
-
-/** Jarvis Chat → About you: sent with every message so Jarvis can tailor replies */
-function AboutYou({ initial }: { initial: string }) {
-  const c = usePipColors();
-  const [draft, setDraft] = useState(initial);
-  const changed = draft.trim() !== initial.trim();
-  return (
-    <>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.rowTitle, { color: c.ink }]}>About you</Text>
-        <Text style={[styles.rowDetail, { color: c.muted }]}>
-          What Jarvis should know in every chat, such as your work, your level of experience or how you like answers. Sent with your messages to the AI
-          service, in Jarvis Chat (and Jarvis Code when no folder is open). A project&apos;s instructions are added after this.
-        </Text>
-      </View>
-      <TextInput
-        accessibilityLabel="About you"
-        value={draft}
-        onChangeText={(text) => {
-          setDraft(text);
-        }}
-        multiline
-        maxLength={ABOUT_YOU_MAX}
-        placeholder="For example: I'm a nursing student. Explain medical terms simply."
-        placeholderTextColor={c.faint}
-        style={[styles.input, styles.textArea, { color: c.ink, backgroundColor: c.field, borderColor: c.fieldRim }]}
-      />
-      <View style={styles.infoRow}>
-        <Text style={[styles.rowDetail, { color: c.muted }]}>{changed ? `${draft.length} / ${ABOUT_YOU_MAX}` : initial ? 'Saved' : `${draft.length} / ${ABOUT_YOU_MAX}`}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !changed }}
-          disabled={!changed}
-          onPress={() => {
-            setPreference('aboutYou', draft.trim());
-          }}
-          style={({ pressed }) => [styles.changeButton, { backgroundColor: c.button, borderColor: c.button, opacity: changed ? 1 : 0.45 }, pressed && styles.pressed]}>
-          <Text style={[styles.editLabel, { color: c.buttonText }]}>Save</Text>
-        </Pressable>
-      </View>
-    </>
-  );
-}
-
-/** Jarvis Code → the permission mode a session starts in (Shift+Tab still switches it in the message box) */
-function CodeModeCard() {
-  const c = usePipColors();
-  const glass = useGlassMode();
-  const dark = useIsDark();
-  const [mode, setMode] = useState<CodeMode>(savedCodeMode);
-  return (
-    <View style={styles.section}>
-      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
-        <GlassBackdrop mode={glass} dark={dark} />
-        <View style={styles.titleBlock}>
-          <Text style={[styles.rowTitle, { color: c.ink }]}>Permission mode</Text>
-          <Text style={[styles.rowDetail, { color: c.muted }]}>
-            How much Jarvis asks before changing files in your project folder. Every mode stays inside the folder and never opens secret files such as
-            .env.
-          </Text>
-        </View>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Permission mode" style={styles.optionList}>
-          {CODE_MODES.map((option) => {
-            const selected = mode === option.id;
-            return (
-              <Pressable
-                key={option.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
-                onPress={() => {
-                  setMode(option.id);
-                  saveCodeMode(option.id);
-                }}
-                style={({ pressed }) => [styles.option, { borderColor: selected ? c.ink : c.fieldRim, backgroundColor: c.field }, pressed && styles.pressed]}>
-                <View style={[styles.radio, { borderColor: selected ? c.ink : c.faint }]}>
-                  {selected ? <View style={[styles.radioDot, { backgroundColor: c.ink }]} /> : null}
-                </View>
-                <View style={styles.flexCopy}>
-                  <Text style={[styles.rowTitle, { color: c.ink }]}>{option.label}</Text>
-                  <Text style={[styles.rowDetail, { color: c.muted }]}>{option.detail}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Text style={[styles.rowDetail, { color: c.muted }]}>
-          Kept in this browser. Project folders open in Chrome or Edge on a computer, or in the desktop app.
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-/** Your data → export every chat as a JSON file, or delete them all */
-function YourData({ userId }: { userId: string | null }) {
-  const c = usePipColors();
-  const glass = useGlassMode();
-  const dark = useIsDark();
-  const [exporting, setExporting] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
-
-  const exportChats = async () => {
-    setExporting(true);
-    setNote(null);
-    try {
-      const chats = await fetchRemoteHistory();
-      const file = JSON.stringify(
-        {
-          exportedAt: new Date().toISOString(),
-          chats: chats.map((chat) => ({
-            title: chat.title,
-            workspace: chat.mode ?? 'chat',
-            createdAt: chat.createdAt,
-            updatedAt: chat.updatedAt,
-            messages: chat.messages.map((turn) => ({ role: turn.role, content: turn.content })),
-          })),
-        },
-        null,
-        2,
-      );
-      if (Platform.OS === 'web') {
-        const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `jarvis-chats-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } else {
-        await Share.share({ title: 'Jarvis chats', message: file });
-      }
-      setNote({ text: `Exported ${chats.length} chat${chats.length === 1 ? '' : 's'}.`, error: false });
-    } catch (error) {
-      setNote({ text: error instanceof Error ? error.message : 'Your chats could not be exported.', error: true });
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const confirmDeleteAll = () =>
-    appAlert('Delete all chats?', 'This permanently deletes every chat in your account, on every device. Projects and the Library stay. It can’t be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete all chats',
-        style: 'destructive',
-        onPress: () => {
-          if (!userId) return;
-          setClearing(true);
-          setNote(null);
-          void deleteAllHistory(userId)
-            .then(() => setNote({ text: 'All your chats were deleted.', error: false }))
-            .catch((error: unknown) => setNote({ text: error instanceof Error ? error.message : 'Your chats were not deleted.', error: true }))
-            .finally(() => setClearing(false));
-        },
-      },
-    ]);
-
-  return (
-    <View style={styles.section}>
-      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
-        <GlassBackdrop mode={glass} dark={dark} />
-        <Text style={[styles.rowDetail, { color: c.muted }]}>
-          Chats, projects and the Library are saved to your account and on this device. Temporary chats are never saved. Messages are sent to the AI
-          service for replies, and voice to Groq for transcription. Your chats are not used to train models.
-        </Text>
-        <View style={[styles.divider, { backgroundColor: c.rim }]} />
-        <View style={styles.infoRow}>
-          <View style={styles.flexCopy}>
-            <Text style={[styles.rowTitle, { color: c.ink }]}>Export all chats</Text>
-            <Text style={[styles.rowDetail, { color: c.muted }]}>A JSON file with every chat&apos;s title and messages.</Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            disabled={exporting}
-            onPress={() => void exportChats()}
-            style={({ pressed }) => [styles.changeButton, { backgroundColor: c.field, borderColor: c.fieldRim }, pressed && styles.pressed]}>
-            {exporting ? <LoadingDots color={c.ink} /> : <Text style={[styles.editLabel, { color: c.ink }]}>Export</Text>}
-          </Pressable>
-        </View>
-        <View style={[styles.divider, { backgroundColor: c.rim }]} />
-        <View style={styles.infoRow}>
-          <View style={styles.flexCopy}>
-            <Text style={[styles.rowTitle, { color: c.ink }]}>Delete all chats</Text>
-            <Text style={[styles.rowDetail, { color: c.muted }]}>On every device. Projects and the Library stay.</Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            disabled={clearing || !userId}
-            onPress={confirmDeleteAll}
-            style={({ pressed }) => [styles.changeButton, { backgroundColor: c.dangerFill, borderColor: c.errorRim }, pressed && styles.pressed]}>
-            {clearing ? <LoadingDots color={c.error} /> : <Text style={[styles.editLabel, { color: c.error }]}>Delete</Text>}
-          </Pressable>
-        </View>
-        {note ? (
-          <Text accessibilityRole="alert" style={[styles.rowDetail, { color: note.error ? c.error : c.success }]}>
-            {note.text}
-          </Text>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-/** Usage → how much of the 5-hour budget is left, refreshed every 10 seconds while open */
-function UsageCard() {
-  const c = usePipColors();
-  const glass = useGlassMode();
-  const dark = useIsDark();
-  const [usage, setUsage] = useState<Usage | 'unavailable' | null>(null);
-  useEffect(() => {
-    let active = true;
-    const load = () => void fetchUsage().then((result) => active && setUsage(result ?? 'unavailable'));
-    load();
-    const timer = setInterval(load, 10_000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
-  const left = usage && usage !== 'unavailable' ? Math.max(0, 1 - usage.used / usage.cap) : null;
-  // empty while loading or unavailable, never a misleading full bar
-  const percent = left === null ? 0 : Math.round(left * 100);
-  return (
-    <View style={styles.section}>
-      <View style={[styles.card, { backgroundColor: c.card, borderColor: c.rim }, glassSurface(glass, c.card, dark, 'strong')]}>
-        <GlassBackdrop mode={glass} dark={dark} />
-        <View style={styles.infoRow}>
-          <Text style={[styles.rowTitle, { color: c.ink }]}>Left in this window</Text>
-          <Text style={[styles.mono, { color: c.muted }]}>{left === null ? (usage === null ? '…' : '—') : `${percent}%`}</Text>
-        </View>
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={left === null ? { text: usage === null ? 'Loading' : 'Unavailable' } : { min: 0, max: 100, now: percent }}
-          style={[styles.meter, { backgroundColor: c.field, borderColor: c.fieldRim }]}>
-          <View style={[styles.meterFill, { width: `${percent}%`, backgroundColor: percent <= 10 ? c.error : c.ink }]} />
-        </View>
-        <Text style={[styles.rowDetail, { color: c.muted }]}>
-          {usage === 'unavailable'
-            ? 'Usage isn’t available right now.'
-            : usage?.resetsAt
-              ? `Resets in ${formatTimeLeft(usage.resetsAt)}. Chat, Code and voice share one budget.`
-              : 'The budget resets 5 hours after your first message. Chat, Code and voice share it.'}
-        </Text>
-      </View>
-    </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   modalScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
-  modalCard: { borderWidth: 1, borderRadius: 14, overflow: 'hidden', boxShadow: '0 24px 64px rgba(0,0,0,0.35)' },
-  modalHeader: { height: 56, paddingLeft: 20, paddingRight: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1 },
-  closeButton: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  closeIcon: { fontSize: 26, lineHeight: 28 },
+  modalCard: {
+    borderWidth: 1,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    shadowOpacity: 0.35,
+    shadowRadius: 32,
+    shadowOffset: { width: 0, height: 24 },
+    elevation: 24,
+  },
+  modalHeader: {
+    height: 56,
+    paddingLeft: 20,
+    paddingRight: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+  },
+  closeButton: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   modalBody: { flex: 1, flexDirection: 'row', minHeight: 0 },
-  modalSide: { width: 240, flexGrow: 0, borderRightWidth: 1 },
-  modalSideContent: { padding: 12 },
-  modalPane: { flex: 1 },
-  modalPaneContent: { padding: 24, gap: 22, paddingTop: 40 },
-  header: { minHeight: 58, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  backButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  backIcon: { fontSize: 30, lineHeight: 32, marginTop: -3 },
+  tabColumn: { width: TAB_COLUMN, flexGrow: 0, borderRightWidth: StyleSheet.hairlineWidth },
+  tabColumnContent: { padding: 10 },
+  tabList: { gap: 2 },
+  tab: { height: 36, borderRadius: 8, borderCurve: 'continuous', paddingHorizontal: 10, justifyContent: 'center' },
+  tabLabel: { fontFamily: FONT.regular, fontSize: 14 },
+  tabLabelSelected: { fontFamily: FONT.medium },
+  contentScroll: { flex: 1 },
+  contentScrollInner: { padding: CONTENT_PADDING, paddingTop: 28 },
+  // left-aligned, at most 680 wide; 36 between sections
+  contentColumn: { width: '100%', maxWidth: CONTENT_MAX, gap: 36 },
   headerTitle: { fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
-  headerSpacer: { width: 44, height: 44 },
   scroll: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 4 },
-  columns: { alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 32, paddingTop: 12 },
-  sideColumn: { width: 220 },
-  paneColumn: { flex: 1, minWidth: 0, gap: 22, paddingTop: 24 },
-  sideList: { gap: 2 },
-  phoneList: { padding: 6, gap: 0 },
-  sectionRow: { minHeight: 44, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  sectionLabel: { fontFamily: FONT.medium, fontSize: 15 },
-  accountCard: { padding: 0, overflow: 'hidden' },
-  cover: { height: 96, overflow: 'hidden' },
-  accountBody: { paddingHorizontal: 22, paddingBottom: 22, marginTop: -36, gap: 4 },
-  editButton: { alignSelf: 'flex-start', minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center', marginTop: 8 },
-  editLabel: { fontFamily: FONT.medium, fontSize: 14 },
-  caption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.4, marginLeft: 6 },
-  avatar: { width: 72, height: 72, borderRadius: 36, borderWidth: 4, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  avatarInitial: { fontFamily: FONT.medium, fontSize: 26 },
-  accountName: { fontFamily: FONT.medium, fontSize: 18, letterSpacing: -0.3 },
-  accountMeta: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18 },
-  section: { gap: 8 },
-  card: { borderWidth: 1, borderRadius: 16, borderCurve: 'continuous', padding: 20, gap: 12 },
-  titleBlock: { gap: 4 },
-  rowTitle: { fontFamily: FONT.medium, fontSize: 16 },
-  rowDetail: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
-  rowValue: { fontFamily: FONT.regular, fontSize: 16 },
-  mono: { fontFamily: FONT.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  segments: { flexDirection: 'row', borderWidth: 1, borderRadius: 24, padding: 4 },
-  segment: { flex: 1, minHeight: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  segmentLabel: { fontFamily: FONT.medium, fontSize: 14 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { minHeight: 36, borderRadius: 18, borderWidth: 1, paddingHorizontal: 14, justifyContent: 'center' },
-  chipLabel: { fontFamily: FONT.medium, fontSize: 13 },
-  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32 },
-  listRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
-  flexCopy: { flex: 1, minWidth: 0, gap: 2 },
-  divider: { height: 1, marginVertical: 4 },
-  logout: { height: 56, borderRadius: 28, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  logoutLabel: { fontFamily: FONT.medium, fontSize: 16 },
+  phoneColumn: { alignSelf: 'center', gap: 28 },
+  phoneList: { borderWidth: 1, borderRadius: 16, borderCurve: 'continuous', padding: 6, overflow: 'hidden' },
+  phoneRow: { minHeight: 56, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  phoneRowCopy: { flex: 1, minWidth: 0, gap: 2 },
+  phoneRowLabel: { fontFamily: FONT.medium, fontSize: 15 },
+  phoneRowDetail: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18 },
+  value: { fontFamily: FONT.medium, fontSize: 14, fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.7 },
-  changeButton: { minHeight: 40, minWidth: 80, borderRadius: 20, borderWidth: 1, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center' },
-  fieldBlock: { gap: 6 },
-  fieldLabel: { fontFamily: FONT.medium, fontSize: 13 },
-  input: { minHeight: 44, borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 15 },
-  textArea: { minHeight: 120, paddingTop: 10, paddingBottom: 10, textAlignVertical: 'top' },
-  optionList: { gap: 8 },
-  option: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderWidth: 1, borderRadius: 12, padding: 12, minHeight: 44 },
-  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  radioDot: { width: 8, height: 8, borderRadius: 4 },
-  meter: { height: 10, borderRadius: 5, borderWidth: 1, overflow: 'hidden' },
-  meterFill: { height: '100%', borderRadius: 5 },
+  dimmed: { opacity: 0.5 },
 });
