@@ -306,7 +306,8 @@ export default function HomeScreen() {
   const [codeLive, setCodeLive] = useState<{ work: CodeWork; reply: string } | null>(null);
   // the session panel: docked beside the chat on very wide screens (you can hide it), sliding over the chat on
   // smaller wide screens, and a sheet from the bottom on narrow ones; with the file open in its editor
-  const [panelShown, setPanelShown] = useState(true);
+  // the session panel on wide screens: null until you toggle it (then open only while a Code chat has something to show)
+  const [panelChoice, setPanelShown] = useState<boolean | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>('files');
   const [codeEditing, setCodeEditing] = useState<string | null>(null);
@@ -1178,7 +1179,7 @@ export default function HomeScreen() {
     if (width >= 1024) setPanelShown(true);
     else setSideOpen(true);
   };
-  const toggleSide = () => (width >= 1024 ? setPanelShown((shown) => !shown) : setSideOpen((open) => !open));
+  const toggleSide = () => (width >= 1024 ? setPanelShown(!panelShown) : setSideOpen((open) => !open));
 
   /** Always allow on a change card: allows it and switches to Accept edits, so Jarvis stops asking */
   const alwaysAllow = (itemId: string, note?: string) => {
@@ -1776,7 +1777,10 @@ export default function HomeScreen() {
 
   // ---- Jarvis Code's session panel and status
   // the sheet shows on phones too (no folder there), for the changes saved with a Code chat
-  const codeSideAvailable = workspace === 'code' && (codeActive || activeMessages.some((turn) => turn.work));
+  // the session panel's button is always there, on both sides; it opens by itself only for a Code chat with work
+  const codeSideAvailable = true;
+  const codeHasSession = workspace === 'code' && (codeActive || activeMessages.some((turn) => turn.work));
+  const panelShown = panelChoice ?? codeHasSession;
   const codeSideProps = {
     folder: codeActive ? codeFolder : null,
     canOpen: codeActive,
@@ -1784,7 +1788,10 @@ export default function HomeScreen() {
     busy: isSending,
     editing: codeEditing,
     onEdit: setCodeEditing,
-    onPickFolder: () => void pickCodeFolder(),
+    onPickFolder: () => {
+      if (workspace !== 'code') changeWorkspace('code');
+      void pickCodeFolder();
+    },
     onCloseFolder: closeFolder,
   };
   const lastCodeWork = activeMessages.findLast((turn) => turn.role === 'assistant')?.work;
