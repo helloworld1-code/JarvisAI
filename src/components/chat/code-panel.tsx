@@ -17,6 +17,7 @@ import {
   type YourSave,
 } from '@/lib/code/folder';
 import type { CodeWork } from '@/lib/code/task';
+import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
 import { canOpenCodeWindow, openCodeWindow } from '@/lib/desktop-signin';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -193,7 +194,11 @@ function EnvironmentSection({
   }
   return (
     <Section title="Environment" first={first}>
-      <EnvRow icon="computer" label="This computer" right={<Text style={[styles.meta, { color: c.faint }]}>In this browser</Text>} />
+      <EnvRow
+        icon="computer"
+        label="This computer"
+        right={<Text style={[styles.meta, { color: c.faint }]}>{canUseDesktopFolder() ? 'In this app' : 'In this browser'}</Text>}
+      />
       <EnvRow
         icon="folder"
         label={folder ? folder.name : 'No folder open'}
@@ -209,8 +214,10 @@ function EnvironmentSection({
       {branch ? <EnvRow icon="branch" label={branch} code /> : null}
       <Text style={[styles.help, { color: c.muted }]}>
         {folder
-          ? 'Jarvis reads and edits files only in this folder, and never opens secret files such as .env. Reloading the page closes it.'
-          : 'Pick a folder and Jarvis reads and edits the files in it. Your browser asks you to allow editing first.'}
+          ? 'Jarvis reads and edits files only in this folder, and never opens secret files such as .env. Reloading closes it.'
+          : canUseDesktopFolder()
+            ? 'Pick a folder and Jarvis reads and edits the files in it.'
+            : 'Pick a folder and Jarvis reads and edits the files in it. Your browser asks you to allow editing first.'}
       </Text>
     </Section>
   );
@@ -552,22 +559,22 @@ function FileEditor({ path, onClose, touch }: { path: string; onClose: () => voi
 
 /**
  * Jarvis Code's side panel on wide screens: Environment (this computer, the folder, its git branch), the folder's
- * Files (which you can open and edit), and this chat's Changes. Docked beside the chat on very wide screens, or
- * sliding over it (overlay) on smaller ones.
+ * Files (which you can open and edit), and this chat's Changes. Its own column beside the chat (never on top of it),
+ * a little narrower on smaller screens.
  */
-export function CodePanel(props: CodeSideProps & { overlay?: boolean; onClose?: () => void }) {
+export function CodePanel(props: CodeSideProps & { narrow?: boolean; onClose?: () => void }) {
   const c = usePipColors();
   const saves = useSaves();
   const letters = statusLetters(props.works, saves);
   return (
     <View
       accessibilityLabel="Session panel"
-      style={[styles.panel, props.overlay && styles.overlayPanel, { borderColor: c.rim, backgroundColor: c.sidebar, shadowColor: c.shadow }]}>
+      style={[styles.panel, props.narrow && styles.narrowPanel, { borderColor: c.rim, backgroundColor: c.sidebar }]}>
       {props.editing && props.folder ? (
         <FileEditor key={props.editing} path={props.editing} onClose={() => props.onEdit(null)} />
       ) : (
         <ScrollView contentContainerStyle={styles.panelContent}>
-          {props.overlay ? (
+          {props.onClose ? (
             <View style={styles.panelTop}>
               <Text accessibilityRole="header" style={[styles.panelTitle, { color: c.ink }]}>
                 Session
@@ -703,16 +710,7 @@ export function SessionInfoSheet(props: CodeSideProps & { visible: boolean; tab:
 
 const styles = StyleSheet.create({
   panel: { width: 340, borderLeftWidth: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
-  overlayPanel: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    shadowOffset: { width: -4, height: 0 },
-    elevation: 8,
-  },
+  narrowPanel: { width: 300 },
   panelContent: { paddingVertical: 6 },
   panelTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 6 },
   panelTitle: { fontFamily: FONT.semibold, fontSize: 15 },

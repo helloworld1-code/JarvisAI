@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { useThemePreference } from '@/context/appearance-preferences';
 
 /**
- * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Geist type, pill controls, and a matching
+ * Jarvis's look, from the Pip Login design: warm, quiet greys with one ink, Inter type, pill controls, and a matching
  * dark version (Pip stays white in both).
  */
 // Colour grading: a warm canvas, a recessed sidebar a step darker, and raised cards and message box a
@@ -73,14 +73,15 @@ export const PALETTE = {
 export type PipPalette = typeof PALETTE.light;
 
 /**
- * Geist and Geist Mono, every weight loaded in the root layout (none is synthesised). All of the app's text is Geist,
- * a sans-serif; Geist Mono is only for code itself: code blocks, file paths, commands and a diff's line counts.
+ * Inter and Geist Mono, every weight loaded in the root layout (none is synthesised). All of the app's text is Inter,
+ * one plain sans-serif; Geist Mono is only for code itself: code blocks, file paths, commands and a diff's line counts.
  */
 export const FONT = {
-  regular: 'Geist_400Regular',
-  italic: 'Geist_400Regular_Italic',
-  medium: 'Geist_500Medium',
-  semibold: 'Geist_600SemiBold',
+  regular: 'Inter_400Regular',
+  italic: 'Inter_400Regular_Italic',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
   mono: 'GeistMono_500Medium',
   code: 'GeistMono_400Regular',
 };

@@ -143,6 +143,8 @@ export const auth = betterAuth({
       '/sign-up/email': { window: 60, max: 3 },
       '/request-password-reset': { window: 300, max: 3 },
       '/send-verification-email': { window: 300, max: 3 },
+      // Settings → Account → Change password: slows down guessing the current password
+      '/change-password': { window: 60, max: 5 },
     },
   },
 

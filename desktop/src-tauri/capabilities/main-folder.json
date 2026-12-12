@@ -1,0 +1,179 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-folder",
+  "description": "Jarvis Code in the main window (the website, https://jarvisai.expo.app only): the folder dialog, and reading and writing files inside folders picked in it. No deleting, no commands, web requests or saved settings. Secret files are always blocked (the same list as code.json), and so are the dotfiles and Library folder in your home folder and the app-data folders, even if a broad folder is picked. Note: a picked folder stays reachable until the app quits (the dialog plugin's scope is app-wide), even after the page closes it.",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "https://jarvisai.expo.app/*",
+      "https://jarvisai.expo.app"
+    ]
+  },
+  "permissions": [
+    "core:path:allow-join",
+    "core:path:allow-basename",
+    "dialog:allow-open",
+    "fs:allow-read-dir",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file",
+    "fs:allow-mkdir",
+    "fs:allow-lstat",
+    {
+      "identifier": "fs:scope",
+      "deny": [
+        {
+          "path": "**/.env"
+        },
+        {
+          "path": "**/.env.*"
+        },
+        {
+          "path": "**/*.pem"
+        },
+        {
+          "path": "**/*.key"
+        },
+        {
+          "path": "**/*.p12"
+        },
+        {
+          "path": "**/*.pfx"
+        },
+        {
+          "path": "**/*.keystore"
+        },
+        {
+          "path": "**/*.jks"
+        },
+        {
+          "path": "**/id_rsa*"
+        },
+        {
+          "path": "**/id_dsa*"
+        },
+        {
+          "path": "**/id_ecdsa*"
+        },
+        {
+          "path": "**/id_ed25519*"
+        },
+        {
+          "path": "**/.ssh"
+        },
+        {
+          "path": "**/.ssh/**"
+        },
+        {
+          "path": "**/.aws"
+        },
+        {
+          "path": "**/.aws/**"
+        },
+        {
+          "path": "**/.gnupg"
+        },
+        {
+          "path": "**/.gnupg/**"
+        },
+        {
+          "path": "**/.git"
+        },
+        {
+          "path": "**/.git/**"
+        },
+        {
+          "path": "**/.npmrc"
+        },
+        {
+          "path": "**/.netrc"
+        },
+        {
+          "path": "**/.pypirc"
+        },
+        {
+          "path": "**/credentials"
+        },
+        {
+          "path": "**/credentials.json"
+        },
+        {
+          "path": "**/secrets.json"
+        },
+        {
+          "path": "**/.envrc"
+        },
+        {
+          "path": "**/*.env"
+        },
+        {
+          "path": "**/.dev.vars"
+        },
+        {
+          "path": "**/.git-credentials"
+        },
+        {
+          "path": "**/.docker"
+        },
+        {
+          "path": "**/.docker/**"
+        },
+        {
+          "path": "**/.kube"
+        },
+        {
+          "path": "**/.kube/**"
+        },
+        {
+          "path": "**/*.tfstate"
+        },
+        {
+          "path": "**/*.tfstate.*"
+        },
+        {
+          "path": "**/.config/gh"
+        },
+        {
+          "path": "**/.config/gh/**"
+        },
+        {
+          "path": "**/service-account*.json"
+        },
+        {
+          "path": "**/.claude/.credentials.json"
+        },
+        {
+          "path": "$HOME/.*"
+        },
+        {
+          "path": "$HOME/.*/**"
+        },
+        {
+          "path": "$HOME/Library"
+        },
+        {
+          "path": "$HOME/Library/**"
+        },
+        {
+          "path": "$LOCALDATA"
+        },
+        {
+          "path": "$LOCALDATA/**"
+        },
+        {
+          "path": "$DATA"
+        },
+        {
+          "path": "$DATA/**"
+        },
+        {
+          "path": "$CONFIG"
+        },
+        {
+          "path": "$CONFIG/**"
+        }
+      ]
+    }
+  ]
+}

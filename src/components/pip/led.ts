@@ -26,6 +26,8 @@ export const EXPR = {
   cross: 8,
   load: 9,
   off: 10,
+  // no connection: a Wi-Fi symbol with a slash through it across the whole screen (drawn in red, see pip-figure)
+  offline: 11,
 } as const;
 
 /** One eye per expression, 9 rows of 7 ('#' = lit), indexed by EXPR id. "load" is the spinning RING instead. */
@@ -42,6 +44,39 @@ const EYES: string[][] = [
   [],
   ['.......', '.......', '.......', '.......', '.......', '.......', '.......', '.......', '.......'],
 ];
+/**
+ * The offline face, the whole 19 × 14 matrix: three Wi-Fi arcs and the dot, with a slash from top left to bottom right
+ * and a dark gap beside it so the slash reads clearly.
+ */
+const OFFLINE: number[] = (() => {
+  const rows = [
+    '...................',
+    '...................',
+    '.....#########.....',
+    '...##.........##...',
+    '..#.............#..',
+    '...................',
+    '.......#####.......',
+    '......#.....#......',
+    '...................',
+    '...................',
+    '........###........',
+    '.........#.........',
+    '...................',
+    '...................',
+  ];
+  const g = rows.flatMap((row) => row.split('').map((cell) => (cell === '#' ? 1 : 0)));
+  for (let x = 2; x <= 16; x++) {
+    const y = Math.round(1 + ((x - 2) * 11) / 14);
+    g[y * COLS + x] = 1;
+    if (x + 1 < COLS) g[y * COLS + x + 1] = 0;
+    if (y + 1 < ROWS && x + 1 < COLS) g[(y + 1) * COLS + x + 1] = 0;
+  }
+  // put the slash back where the gap of the dot before it cut into it
+  for (let x = 2; x <= 16; x++) g[Math.round(1 + ((x - 2) * 11) / 14) * COLS + x] = 1;
+  return g;
+})();
+
 /** The loading ring: 8 dots (column, row) in a 7 × 8 box, a bright head chasing round at 1.6 turns/s */
 const RING = [
   [3, 1],
@@ -84,6 +119,7 @@ export const followsGaze = (id: number) => {
 /** The matrix for one expression, shifted by (gx, gy) whole dots; maskLeft / maskRight leave that eye dark */
 export function bitmap(id: number, gx: number, gy: number, t: number, maskLeft = false, maskRight = false): number[] {
   'worklet';
+  if (id === EXPR.offline) return OFFLINE.slice();
   const g: number[] = new Array(DOTS).fill(0);
   for (let ei = 0; ei < 2; ei++) {
     if ((ei === 0 && maskLeft) || (ei === 1 && maskRight)) continue;

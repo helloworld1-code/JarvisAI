@@ -463,6 +463,9 @@ export function CodeWorkSummary({
             </Pressable>
             <Counts added={added} removed={removed} />
           </View>
+          {canUndo ? (
+            <Text style={[styles.cardHint, { color: c.muted }]}>Undo leaves alone files you edited since.</Text>
+          ) : null}
         </View>
       ) : null}
       {undone ? <Text style={[styles.note, { color: c.muted }]}>{`Undid ${plural(undone, 'change')}.`}</Text> : null}
@@ -523,6 +526,7 @@ const styles = StyleSheet.create({
   toolLabel: { fontFamily: FONT.medium, fontSize: 13 },
   toolDetail: { flexShrink: 1, fontFamily: FONT.code, fontSize: 12 },
   note: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19 },
+  cardHint: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 16, paddingHorizontal: 14, paddingBottom: 10 },
   reply: { marginVertical: 2 },
   changeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30, borderRadius: 6, paddingHorizontal: 4, marginHorizontal: -4 },
   changePath: { flexShrink: 1, fontFamily: FONT.code, fontSize: 12 },

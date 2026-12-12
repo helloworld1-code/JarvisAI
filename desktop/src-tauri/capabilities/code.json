@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "code",
   "description": "The Jarvis Code window (the app's own bundled page, never the website): the folder you pick, the edits and commands you allow, and Jarvis's own API. Files are reachable only inside a folder you picked in the folder dialog; secret files are always blocked.",
-  "windows": ["code"],
+  "windows": [
+    "code"
+  ],
   "permissions": [
     "core:default",
     "dialog:allow-open",
@@ -16,45 +18,163 @@
     {
       "identifier": "fs:scope",
       "deny": [
-        { "path": "**/.env" },
-        { "path": "**/.env.*" },
-        { "path": "**/*.pem" },
-        { "path": "**/*.key" },
-        { "path": "**/*.p12" },
-        { "path": "**/*.pfx" },
-        { "path": "**/*.keystore" },
-        { "path": "**/*.jks" },
-        { "path": "**/id_rsa*" },
-        { "path": "**/id_dsa*" },
-        { "path": "**/id_ecdsa*" },
-        { "path": "**/id_ed25519*" },
-        { "path": "**/.ssh" },
-        { "path": "**/.ssh/**" },
-        { "path": "**/.aws" },
-        { "path": "**/.aws/**" },
-        { "path": "**/.gnupg" },
-        { "path": "**/.gnupg/**" },
-        { "path": "**/.git" },
-        { "path": "**/.git/**" },
-        { "path": "**/.npmrc" },
-        { "path": "**/.netrc" },
-        { "path": "**/.pypirc" },
-        { "path": "**/credentials" },
-        { "path": "**/credentials.json" },
-        { "path": "**/secrets.json" }
+        {
+          "path": "**/.env"
+        },
+        {
+          "path": "**/.env.*"
+        },
+        {
+          "path": "**/*.pem"
+        },
+        {
+          "path": "**/*.key"
+        },
+        {
+          "path": "**/*.p12"
+        },
+        {
+          "path": "**/*.pfx"
+        },
+        {
+          "path": "**/*.keystore"
+        },
+        {
+          "path": "**/*.jks"
+        },
+        {
+          "path": "**/id_rsa*"
+        },
+        {
+          "path": "**/id_dsa*"
+        },
+        {
+          "path": "**/id_ecdsa*"
+        },
+        {
+          "path": "**/id_ed25519*"
+        },
+        {
+          "path": "**/.ssh"
+        },
+        {
+          "path": "**/.ssh/**"
+        },
+        {
+          "path": "**/.aws"
+        },
+        {
+          "path": "**/.aws/**"
+        },
+        {
+          "path": "**/.gnupg"
+        },
+        {
+          "path": "**/.gnupg/**"
+        },
+        {
+          "path": "**/.git"
+        },
+        {
+          "path": "**/.git/**"
+        },
+        {
+          "path": "**/.npmrc"
+        },
+        {
+          "path": "**/.netrc"
+        },
+        {
+          "path": "**/.pypirc"
+        },
+        {
+          "path": "**/credentials"
+        },
+        {
+          "path": "**/credentials.json"
+        },
+        {
+          "path": "**/secrets.json"
+        },
+        {
+          "path": "**/.envrc"
+        },
+        {
+          "path": "**/*.env"
+        },
+        {
+          "path": "**/.dev.vars"
+        },
+        {
+          "path": "**/.git-credentials"
+        },
+        {
+          "path": "**/.docker"
+        },
+        {
+          "path": "**/.docker/**"
+        },
+        {
+          "path": "**/.kube"
+        },
+        {
+          "path": "**/.kube/**"
+        },
+        {
+          "path": "**/*.tfstate"
+        },
+        {
+          "path": "**/*.tfstate.*"
+        },
+        {
+          "path": "**/.config/gh"
+        },
+        {
+          "path": "**/.config/gh/**"
+        },
+        {
+          "path": "**/service-account*.json"
+        },
+        {
+          "path": "**/.claude/.credentials.json"
+        }
       ]
     },
     {
       "identifier": "shell:allow-spawn",
       "allow": [
-        { "name": "run-zsh", "cmd": "/bin/zsh", "args": ["-lc", { "validator": "^[\\s\\S]{1,4000}$" }], "sidecar": false },
-        { "name": "run-cmd", "cmd": "cmd", "args": ["/C", { "validator": "^[\\s\\S]{1,4000}$" }], "sidecar": false }
+        {
+          "name": "run-zsh",
+          "cmd": "/bin/zsh",
+          "args": [
+            "-lc",
+            {
+              "validator": "^[\\s\\S]{1,4000}$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "run-cmd",
+          "cmd": "cmd",
+          "args": [
+            "/C",
+            {
+              "validator": "^[\\s\\S]{1,4000}$"
+            }
+          ],
+          "sidecar": false
+        }
       ]
     },
     "shell:allow-kill",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://jarvisai.expo.app/api/*" }]
+      "allow": [
+        {
+          "url": "https://jarvisai.expo.app/api/*"
+        }
+      ]
     },
     "store:default"
   ]

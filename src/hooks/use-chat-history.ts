@@ -5,6 +5,7 @@ import {
   deleteRemoteConversation,
   fetchRemoteHistory,
   mergeHistories,
+  onHistoryCleared,
   pushConversation,
   readDeletedIds,
   readLocalHistory,
@@ -78,6 +79,17 @@ export function useChatHistory() {
       .then(() => writeLocalHistory(owner, snapshot))
       .catch((error) => devWarn('Unable to save chat history on this device:', error));
   }, []);
+
+  // Settings deleted every chat: empty this list too, and forget pending deletions
+  useEffect(
+    () =>
+      onHistoryCleared(() => {
+        deletedRef.current = new Set();
+        apply([]);
+        persistLocal();
+      }),
+    [apply, persistLocal],
+  );
 
   const markSynced = useCallback(
     (id: string, updatedAt: string) => {
@@ -197,5 +209,27 @@ export function useChatHistory() {
     [apply, persistDeleted, persistLocal],
   );
 
-  return { conversations, saveConversation, refresh, deleteConversation };
+  /** Renames a chat or moves it to another project (null: no project); the new title is kept on later saves. */
+  const updateConversation = useCallback(
+    (id: string, changes: { title?: string; projectId?: string | null }) => {
+      const existing = conversationsRef.current.find((conversation) => conversation.id === id);
+      if (!existing) return;
+      const now = new Date().toISOString();
+      const updated: StoredConversation = {
+        ...existing,
+        ...(changes.title !== undefined ? { title: changes.title.trim().slice(0, 200) || existing.title } : {}),
+        ...(changes.projectId !== undefined ? { projectId: changes.projectId } : {}),
+        updatedAt: now,
+        synced: false,
+      };
+      apply(sortConversations([updated, ...conversationsRef.current.filter((conversation) => conversation.id !== id)]));
+      persistLocal();
+      void pushConversation(updated)
+        .then(() => markSynced(id, now))
+        .catch((error) => devWarn('Chat change saved on this device; upload will retry:', error));
+    },
+    [apply, markSynced, persistLocal],
+  );
+
+  return { conversations, saveConversation, updateConversation, refresh, deleteConversation };
 }

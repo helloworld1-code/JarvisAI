@@ -1,7 +1,8 @@
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
-/// The site the main window shows. It gets no access to Tauri's APIs: no capability lists it as a remote URL.
+/// The site the main window shows. Its only access to Tauri's APIs is Jarvis Code's project folder: the folder dialog
+/// and files inside the folder you pick, never secret files and never commands (capabilities/main-folder.json).
 const SITE: &str = "https://jarvisai.expo.app";
 /// The page that finishes Google sign-in in your normal browser (Google won't sign in inside an app's web view)
 const CONNECT_PATH: &str = "/connect-desktop";
@@ -66,10 +67,11 @@ pub fn run() {
         .resizable(true)
         // tells the site it's inside the desktop app (so "Continue with Google" goes through the browser), and that
         // this version can open the Jarvis Code window
-        .initialization_script("window.__JARVIS_DESKTOP__ = true; window.__JARVIS_DESKTOP_CODE__ = true;")
+        // and (11.1) that Jarvis Code can open a project folder right in this window
+        .initialization_script("window.__JARVIS_DESKTOP__ = true; window.__JARVIS_DESKTOP_CODE__ = true; window.__JARVIS_DESKTOP_FOLDER__ = true;")
         .on_navigation(move |url| {
           let on_site = url.scheme() == "https" && url.host_str() == site.host_str();
-          // Jarvis Code's "Open a project folder" on the site: open the Code window instead of a page
+          // older pages of the site ask for the separate Jarvis Code window here; it still opens if asked
           if on_site && url.path() == CODE_WINDOW_PATH {
             let app = handle.clone();
             // opened after this navigation has been turned down, not from inside it

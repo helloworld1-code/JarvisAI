@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
 import { canOpenCodeWindow, isDesktopApp, openCodeWindow } from '@/lib/desktop-signin';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -17,7 +18,9 @@ export function CodeFolderNote({
   onPickFolder: () => void;
 }) {
   const c = usePipColors();
-  const inApp = canOpenCodeWindow();
+  // the app from 11.1 opens the folder right here; 10.1 to 11.0 open their separate Jarvis Code window
+  const appFolder = canUseDesktopFolder();
+  const inApp = canOpenCodeWindow() && !appFolder;
 
   if (folderName) {
     return (
@@ -42,7 +45,9 @@ export function CodeFolderNote({
         <Text style={[styles.note, { color: c.muted }]}>
           {inApp
             ? 'Jarvis edits the files there for you. You choose how much it asks first.'
-            : 'Jarvis edits the files there for you, right here in the chat. Your browser asks you to allow it first, and you choose how much Jarvis asks.'}
+            : appFolder
+              ? 'Jarvis edits the files there for you, right here in the chat. You choose how much Jarvis asks first.'
+              : 'Jarvis edits the files there for you, right here in the chat. Your browser asks you to allow it first, and you choose how much Jarvis asks.'}
         </Text>
       </View>
     );

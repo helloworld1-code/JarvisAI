@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { Stack, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
-import { Geist_400Regular, Geist_400Regular_Italic, Geist_500Medium, Geist_600SemiBold } from "@expo-google-fonts/geist";
+import { Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
 import { GeistMono_400Regular, GeistMono_500Medium } from "@expo-google-fonts/geist-mono";
 import { PALETTE, useHydrated } from "@/theme/pip";
 import { AppDialogHost, appAlert } from "@/components/app-dialog";
@@ -16,6 +16,7 @@ import { apiJson } from "@/lib/api";
 import { recordAgreement, takeRememberedAgreement } from "@/lib/auth-flow";
 import { authClient } from "@/lib/auth-client";
 import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
+import { setPreferencesUser } from "@/lib/preferences";
 import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 import { PipLoader } from "@/components/loading/pip-loader";
 
@@ -34,12 +35,18 @@ export default function RootLayout() {
   const { data: session, isPending, refetch } = authClient.useSession();
   const sessionReady = !isPending;
   const signedIn = Boolean(session);
-  // the sign-in screens' type (Geist); if a font fails, the app still opens with the system font
+  // your settings on this device (the side Jarvis opens on, how Enter sends, what Jarvis knows about you)
+  const sessionUserId = session?.user.id ?? null;
+  useEffect(() => {
+    if (sessionReady) setPreferencesUser(sessionUserId);
+  }, [sessionReady, sessionUserId]);
+  // the app's type (Inter, and Geist Mono for code); if a font fails, the app still opens with the system font
   const [fontsLoaded, fontError] = useFonts({
-    Geist_400Regular,
-    Geist_400Regular_Italic,
-    Geist_500Medium,
-    Geist_600SemiBold,
+    Inter_400Regular,
+    Inter_400Regular_Italic,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
     GeistMono_400Regular,
     GeistMono_500Medium,
   });
@@ -171,7 +178,8 @@ export default function RootLayout() {
                 <Stack.Screen name="register" />
                 <Stack.Screen name="forgot-password" />
                 <Stack.Screen name="reset-password" />
-                <Stack.Screen name="settings" />
+                {/* on wide screens Settings is a window over the app, so the app stays drawn behind it */}
+                <Stack.Screen name="settings" options={{ presentation: "transparentModal", animation: "fade" }} />
                 <Stack.Screen name="library" />
                 <Stack.Screen name="profile" />
                 <Stack.Screen name="terms" />

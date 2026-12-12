@@ -259,3 +259,20 @@ export async function writeDeletedIds(userId: string, ids: string[]) {
 export async function deleteRemoteConversation(id: string) {
   await apiFetch(`/api/conversations/${id}`, { method: 'DELETE' });
 }
+
+// Settings → Your data → Delete all chats: told to every open chat list so it empties right away
+const clearedListeners = new Set<() => void>();
+export function onHistoryCleared(listener: () => void) {
+  clearedListeners.add(listener);
+  return () => {
+    clearedListeners.delete(listener);
+  };
+}
+
+/** Deletes every chat in the account and on this device (projects and the Library stay) */
+export async function deleteAllHistory(userId: string) {
+  await apiFetch('/api/conversations', { method: 'DELETE' });
+  await writeLocalHistory(userId, []);
+  await writeDeletedIds(userId, []);
+  clearedListeners.forEach((listener) => listener());
+}

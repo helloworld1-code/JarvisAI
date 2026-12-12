@@ -32,6 +32,11 @@ export function appAlert(title: string, message?: string, buttons?: DialogButton
   emit();
 }
 
+/** True while a dialog is showing (so other Escape handlers can leave the key to it) */
+export function isDialogOpen() {
+  return queue.length > 0;
+}
+
 function close(dialog: Dialog, button?: DialogButton) {
   queue = queue.filter((item) => item.id !== dialog.id);
   emit();

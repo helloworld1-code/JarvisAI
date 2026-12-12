@@ -259,7 +259,7 @@ async function writeAnswer(input: RunInput, book: SourceBook, found: Finding[], 
   const system = `You are Jarvis, a helpful assistant. Today is ${todayInWords()} (UTC). Write the final answer to the user's request from the research notes below, using only facts in the notes. The notes give their sources as numbers in square brackets, like [2]: put the matching number right after each fact you use, and no number that isn't listed under Sources. Start with the direct answer itself (no label such as "Answer:"), then the details, briefly, in clear Markdown.${
     missing.length ? ` Say plainly that these parts could not be confirmed: ${missing.join('; ')}.` : ''
   } Don't add a Sources section or web addresses.${
-    instructions ? `\n\nThe user set these instructions for this project. Follow them unless they ask for something unsafe:\n${instructions}` : ''
+    instructions ? `\n\nThe user set these instructions (from their settings and, if any, the project). Follow them unless they ask for something unsafe:\n${instructions}` : ''
   }`;
   // a list without numbers, so the only numbers in the notes are their sources'
   const notes = found.map((item) => `- ${item.title}: ${item.text}`).join('\n');

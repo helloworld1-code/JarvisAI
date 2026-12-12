@@ -207,6 +207,12 @@ chats.delete('/conversations/:id', async (c) => {
   return c.body(null, 204);
 });
 
+// Settings → Your data → Delete all chats: every chat of this account and their messages (Library copies stay)
+chats.delete('/conversations', async (c) => {
+  const { count } = await prisma.chatConversation.deleteMany({ where: { userId: userId(c) } });
+  return c.json({ deleted: count });
+});
+
 chats.get('/projects', async (c) => {
   const rows = await prisma.chatProject.findMany({ where: { userId: userId(c) }, orderBy: { updatedAt: 'desc' } });
   return c.json(

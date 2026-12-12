@@ -47,8 +47,11 @@ import {
   type CodeMode,
   type CodeWork,
 } from '@/lib/code/task';
+import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
 import { isDesktopApp } from '@/lib/desktop-signin';
+import { ChatActionsSheet, type ChatActionsTarget } from '@/components/chat/chat-actions-sheet';
 import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
+import { personalInstructions, usePreferences, usePreferencesLoaded } from '@/lib/preferences';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { AssistantMarkdown } from '@/components/assistant-markdown';
@@ -65,7 +68,6 @@ import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
 import { GlassBackdrop, glassSurface, useGlassMode } from '@/components/glass';
 import { Surface } from '@/components/pip-surface';
-import { ThoughtBubble } from '@/components/thought-bubble';
 import { DotWave } from '@/components/voice/dot-wave';
 import { FONT, PALETTE, useHydrated } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
@@ -75,7 +77,7 @@ import { useChatProjects } from '@/hooks/use-chat-projects';
 import { useSavedReplies } from '@/context/saved-replies';
 import { subscribeToOpenChat } from '@/lib/open-chat-request';
 import { replySourceKey } from '@/lib/saved-replies';
-import { createConversationId, type Workspace } from '@/lib/chat-history';
+import { createConversationId, onHistoryCleared, type Workspace } from '@/lib/chat-history';
 import { API_URL } from '@/lib/api-url';
 import { authClient } from '@/lib/auth-client';
 import { greeting, useDayPart } from '@/lib/greeting';
@@ -124,7 +126,7 @@ const thoughtLabel = (ms?: number) => {
 
 const isHovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
-type NavigationItem = 'New Chat' | 'Chat History' | 'Projects' | 'Library' | 'Settings';
+type NavigationItem = 'New chat' | 'Search' | 'Projects' | 'Library' | 'Settings';
 type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null; updatedAt?: string };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -192,7 +194,8 @@ type IconName =
   | 'magnifyingglass'
   | 'trash'
   | 'sidebar.right'
-  | 'info.circle';
+  | 'info.circle'
+  | 'ellipsis';
 
 const androidSymbolNames = {
   'line.3.horizontal': 'menu',
@@ -231,6 +234,7 @@ const androidSymbolNames = {
   'info.circle': 'info',
   magnifyingglass: 'search',
   trash: 'delete',
+  ellipsis: 'more_horiz',
 } satisfies Record<IconName, AndroidSymbol>;
 
 /** Earlier turns sent with a new message: the last 14, long earlier replies shortened, and the oldest dropped
@@ -277,7 +281,14 @@ export default function HomeScreen() {
   const { saveConversation } = chatHistory;
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   // Jarvis Chat or Jarvis Code: each has its own chats, and Code answers with programming instructions
-  const [workspace, setWorkspace] = useState<Workspace>('chat');
+  // null until you switch or open a chat: then the side from Settings → General (Jarvis Chat unless changed)
+  // Settings → General picks the side once, when this visit starts: changing it later never moves the open chat
+  const preferences = usePreferences();
+  const preferencesLoaded = usePreferencesLoaded();
+  const [workspaceChoice, setWorkspace] = useState<Workspace | null>(null);
+  const [startingWorkspace, setStartingWorkspace] = useState<Workspace | null>(null);
+  if (startingWorkspace === null && preferencesLoaded) setStartingWorkspace(preferences.defaultWorkspace);
+  const workspace: Workspace = workspaceChoice ?? startingWorkspace ?? 'chat';
   // Jarvis Code's project folder (Chrome and Edge on a computer), its permission mode, and the task running now
   const codeFolder = useSyncExternalStore(subscribeToFolder, openFolder, () => null);
   // the mode you picked last in this browser (only drawn once a folder is open, so the server's page needn't know it)
@@ -294,7 +305,8 @@ export default function HomeScreen() {
   const [, setKeptCount] = useState(0);
   // the server-rendered page can't know the browser, so this waits until the page is running
   const hydrated = useHydrated();
-  const folderSupported = hydrated && canOpenFolder() && !isDesktopApp();
+  // in the Mac and Windows app only from 11.1, where the folder opens in this window (older apps use their Code window)
+  const folderSupported = hydrated && canOpenFolder() && (!isDesktopApp() || canUseDesktopFolder());
   const [showAllChats, setShowAllChats] = useState(false);
   const projectStore = useChatProjects();
   const savedReplies = useSavedReplies();
@@ -311,6 +323,11 @@ export default function HomeScreen() {
   const [chatQuery, setChatQuery] = useState('');
   const [hoveredReply, setHoveredReply] = useState<number | null>(null);
   const [hoveredChat, setHoveredChat] = useState<string | null>(null);
+  // the sidebar's search box, opened by its Search row (or Cmd/Ctrl+K on the web)
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  // the chat whose "⋯" menu is open (Rename, Move to project, Delete)
+  const [chatActions, setChatActions] = useState<ChatActionsTarget | null>(null);
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
@@ -379,6 +396,10 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      // the permission mode, if it was changed in Settings while you were away
+      const mode = savedCodeMode();
+      codeModeRef.current = mode;
+      setCodeModeState(mode);
       // your name from Edit profile, refreshed when you come back to this screen
       void fetchProfile()
         .then((profile) => {
@@ -449,15 +470,17 @@ export default function HomeScreen() {
       buttonText: p.buttonText,
       error: p.error,
       errorFill: p.errorFill,
+      warning: p.warning,
     };
   }, [dark]);
 
-  // Pip reacts to the chat: he reads while you type, covers his eyes in a temporary chat, dozes while offline
+  // Pip reacts to the chat: he reads while you type, covers his eyes in a temporary chat, and while offline his
+  // screen turns red with a slashed Wi-Fi symbol
   useEffect(() => {
     pip.focus(incognitoMode ? 'secret' : composerFocused ? 'email' : 'none');
   }, [pip, incognitoMode, composerFocused]);
   useEffect(() => {
-    pip.setAsleep(!isOnline);
+    pip.setOffline(!isOnline);
   }, [pip, isOnline]);
 
   useEffect(() => {
@@ -612,6 +635,47 @@ export default function HomeScreen() {
     Keyboard.dismiss();
   };
 
+  // Cmd/Ctrl+K opens the chat search in the sidebar (the drawer on narrow windows) and puts the cursor in it; not
+  // while another screen (Settings) is open on top
+  const screenFocused = useRef(true);
+  const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  useFocusEffect(
+    useCallback(() => {
+      screenFocused.current = true;
+      return () => {
+        screenFocused.current = false;
+      };
+    }, []),
+  );
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!screenFocused.current) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setShowProjects(false);
+        setSearchOpen(true);
+        if (window.innerWidth < 1024) setDrawerOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Settings → Delete all chats: leave the open chat too, without saving it again
+  useEffect(
+    () =>
+      onHistoryCleared(() => {
+        requestGeneration.current += 1;
+        setIsSending(false);
+        setChatError(null);
+        setNormalMessages([]);
+        setActiveConversationId(null);
+      }),
+    [],
+  );
+
   // deleting asks first; it removes the chat from this device and from your account (so every device)
   const confirmDeleteConversation = (conversation: SavedConversation) => {
     const remove = () => {
@@ -748,13 +812,16 @@ export default function HomeScreen() {
   };
 
   const chooseNavigation = (item: NavigationItem) => {
-    if (item === 'New Chat') {
+    if (item === 'New chat') {
       startNewChat();
       return;
     }
-    if (item === 'Chat History') {
+    if (item === 'Search') {
       setShowProjects(false);
-      setShowAllChats((current) => !current);
+      setSearchOpen((open) => {
+        if (open) setChatQuery('');
+        return !open;
+      });
       return;
     }
     if (item === 'Projects') {
@@ -1125,10 +1192,11 @@ export default function HomeScreen() {
   const showSide = (tab: SideTab, file: string | null = null) => {
     setSideTab(tab);
     setCodeEditing(file);
-    if (width >= 1440) setPanelShown(true);
+    // wide screens: a third column beside the chat; phones: a sheet
+    if (width >= 1024) setPanelShown(true);
     else setSideOpen(true);
   };
-  const toggleSide = () => (width >= 1440 ? setPanelShown((shown) => !shown) : setSideOpen((open) => !open));
+  const toggleSide = () => (width >= 1024 ? setPanelShown((shown) => !shown) : setSideOpen((open) => !open));
 
   /** Always allow on a change card: allows it and switches to Accept edits, so Jarvis stops asking */
   const alwaysAllow = (itemId: string, note?: string) => {
@@ -1145,7 +1213,7 @@ export default function HomeScreen() {
   const undoReply = async (index: number) => {
     const turn = activeMessages[index];
     if (!turn?.work) return;
-    const { undone, leftAlone } = await undoChanges(madeChanges(turn.work));
+    const { undone, leftAlone, deleteYourself } = await undoChanges(madeChanges(turn.work));
     if (undone.length) {
       const work: CodeWork = {
         ...turn.work,
@@ -1159,7 +1227,11 @@ export default function HomeScreen() {
       }
     }
     // what was undone shows under the reply; this says only what wasn't
-    if (leftAlone.length) setModelNotice(`Left alone because they changed since: ${[...new Set(leftAlone)].join(', ')}.`);
+    const notes = [
+      leftAlone.length ? `Left alone because they changed since: ${[...new Set(leftAlone)].join(', ')}.` : '',
+      deleteYourself.length ? `The app doesn’t delete files. Delete these new files yourself: ${[...new Set(deleteYourself)].join(', ')}.` : '',
+    ].filter(Boolean);
+    if (notes.length) setModelNotice(notes.join(' '));
     else if (!undone.length) setModelNotice('There was nothing left to undo.');
   };
 
@@ -1233,12 +1305,16 @@ export default function HomeScreen() {
         mode: workspace,
         // research runs are saved on the server so a refresh can pick them up again: not in temporary chats
         runs: !mode,
+        // most important first, so the 4,000-character limit only ever trims the end of your About you: the voice
+        // language rule, then the project's instructions, then your settings (whose reply language voice replaces)
         instructions: [
-          mode ? undefined : activeProject?.instructions,
           fromVoice && replyLanguage() ? `Reply only in ${replyLanguage()}, whatever language the user speaks.` : undefined,
+          mode ? undefined : activeProject?.instructions,
+          personalInstructions(fromVoice && replyLanguage() ? { ...preferences, replyLanguage: '' } : preferences),
         ]
           .filter(Boolean)
-          .join('\n\n') || undefined,
+          .join('\n\n')
+          .slice(0, 4000) || undefined,
       }, (progress) => {
         if (progress.answer && !answeredAt) answeredAt = Date.now();
         if (requestGeneration.current === requestId) setLiveReply(progress);
@@ -1487,7 +1563,6 @@ export default function HomeScreen() {
         ]}>
         {item}
       </Text>
-      {active ? <View style={[styles.activeIndicator, { backgroundColor: colors.accent }]} /> : null}
     </Pressable>
   );
 
@@ -1548,15 +1623,23 @@ export default function HomeScreen() {
   // the menu: a slide-in drawer on phones, always shown as a sidebar on wide (desktop / tablet landscape) windows
   const menuContent = (
     <>
+            {/* Jarvis Chat / Jarvis Code: each chat remembers which side it belongs to */}
             <View style={styles.drawerHeader}>
-              <View style={styles.drawerBrand}>
-                <Text style={[styles.drawerWordmark, { color: colors.primaryText }]}>{workspace === 'code' ? 'Jarvis Code' : 'Jarvis'}</Text>
-              </View>
+              <WorkspaceSwitch value={workspace} onChange={changeWorkspace} />
             </View>
 
+            <View style={styles.primaryNavigation}>
+              {navRow('New chat', 'plus', '+')}
+              {navRow('Search', 'magnifyingglass', '⌕', searchOpen || Boolean(chatQuery))}
+              {navRow('Projects', 'folder', '▱', showProjects)}
+              {navRow('Library', 'books.vertical', '▤')}
+            </View>
+
+            {searchOpen || chatQuery ? (
             <View style={[styles.chatSearch, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
               {icon('magnifyingglass', '⌕', colors.tertiaryText, 16)}
               <TextInput
+                ref={searchInputRef}
                 value={chatQuery}
                 onChangeText={(text) => {
                   setChatQuery(text);
@@ -1566,6 +1649,7 @@ export default function HomeScreen() {
                 placeholderTextColor={colors.tertiaryText}
                 accessibilityLabel="Search chats"
                 returnKeyType="search"
+                autoFocus
                 style={[styles.chatSearchInput, { color: colors.primaryText }]}
               />
               {chatQuery ? (
@@ -1574,23 +1658,16 @@ export default function HomeScreen() {
                 </Pressable>
               ) : null}
             </View>
-
-            <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>WORKSPACE</Text>
-            <View style={styles.primaryNavigation}>
-              {navRow('New Chat', 'plus', '+', true)}
-              {navRow('Chat History', 'clock.arrow.circlepath', '◴', showAllChats)}
-              {navRow('Projects', 'folder', '▱', showProjects)}
-              {navRow('Library', 'books.vertical', '▤')}
-            </View>
+            ) : null}
 
             {showProjects ? (
               <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
                 <View style={styles.recentHeader}>
-                  <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
-                    {`PROJECTS · ${projectStore.projects.length}`}
+                  <Text style={[styles.sectionHeading, styles.sectionHeadingPad, { color: colors.tertiaryText }]}>
+                    {`Projects · ${projectStore.projects.length}`}
                   </Text>
                   <Pressable accessibilityRole="button" accessibilityLabel="New project" hitSlop={8} onPress={() => openProjectEditor()}>
-                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>+ NEW</Text>
+                    <Text style={[styles.sectionLink, { color: colors.accentText }]}>New project</Text>
                   </Pressable>
                 </View>
                 {projectStore.projects.length === 0 ? (
@@ -1651,20 +1728,28 @@ export default function HomeScreen() {
             ) : (
             <View style={[styles.recentChats, { borderTopColor: colors.border }]}>
               <View style={styles.recentHeader}>
-                <Text style={[styles.drawerSectionLabel, { color: colors.tertiaryText }]}>
-                  {searchQuery
-                    ? `RESULTS · ${searchedConversations.length}`
-                    : showAllChats
-                      ? `${activeProject ? 'PROJECT CHATS' : 'ALL CHATS'} · ${visibleConversations.length}`
-                      : activeProject ? 'IN THIS PROJECT' : 'RECENT'}
-                </Text>
-                {!showAllChats && !searchQuery && visibleConversations.length > 5 ? (
-                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats(true)}>
-                    <Text style={[styles.drawerSectionLabel, { color: colors.accentText }]}>SEE ALL</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: !recentsCollapsed || Boolean(searchQuery) }}
+                  disabled={Boolean(searchQuery)}
+                  onPress={() => setRecentsCollapsed((collapsed) => !collapsed)}
+                  style={(state) => [styles.sectionToggle, state.pressed && styles.pressed]}>
+                  <Text style={[styles.sectionHeading, { color: colors.tertiaryText }]}>
+                    {searchQuery
+                      ? `Results · ${searchedConversations.length}`
+                      : showAllChats
+                        ? `${activeProject ? 'Project chats' : 'All chats'} · ${visibleConversations.length}`
+                        : activeProject ? 'In this project' : 'Recents'}
+                  </Text>
+                  {searchQuery ? null : icon(recentsCollapsed ? 'chevron.right' : 'chevron.down', recentsCollapsed ? '›' : '⌄', colors.tertiaryText, 13)}
+                </Pressable>
+                {!searchQuery && !recentsCollapsed && (showAllChats || visibleConversations.length > 8) ? (
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShowAllChats((all) => !all)}>
+                    <Text style={[styles.sectionLink, { color: colors.accentText }]}>{showAllChats ? 'Show less' : 'See all'}</Text>
                   </Pressable>
                 ) : null}
               </View>
-                {searchedConversations.length === 0 ? (
+                {recentsCollapsed && !searchQuery ? null : searchedConversations.length === 0 ? (
                   <View style={styles.emptyHistory}>
                     <View style={[styles.emptyIcon, { backgroundColor: colors.background }]}>
                       {icon(searchQuery ? 'magnifyingglass' : 'bubble.left', '◌', colors.tertiaryText, 18)}
@@ -1681,13 +1766,15 @@ export default function HomeScreen() {
                     style={styles.conversationScroll}
                     contentContainerStyle={styles.recentConversationList}
                     showsVerticalScrollIndicator={showAllChats || Boolean(searchQuery)}>
-                    {groupByDate(showAllChats || searchQuery ? searchedConversations : searchedConversations.slice(0, 5)).map((group) => (
+                    {groupByDate(showAllChats || searchQuery ? searchedConversations : searchedConversations.slice(0, 8)).map((group) => (
                     <View key={group.label} style={styles.historyGroup}>
                     <Text style={[styles.historyGroupLabel, { color: colors.tertiaryText }]}>{group.label}</Text>
                     {group.items.map((conversation) => {
                       const isActive = !incognitoMode && conversation.id === activeConversationId;
-                      // the trash button shows on the open chat, and on desktop on the chat you point at
-                      const showDelete = isActive || hoveredChat === conversation.id;
+                      // the "⋯" button shows on the open chat, and on desktop on the chat you point at
+                      const showMore = isActive || hoveredChat === conversation.id;
+                      const openActions = () =>
+                        setChatActions({ id: conversation.id, title: conversation.title, projectId: conversation.projectId ?? null });
                       return (
                         <View
                           key={conversation.id}
@@ -1697,14 +1784,11 @@ export default function HomeScreen() {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`Open conversation ${conversation.title}`}
-                          accessibilityHint="Press and hold to delete"
+                          accessibilityHint="Press and hold for more actions"
                           accessibilityState={{ selected: isActive }}
                           onPress={() => openConversation(conversation)}
-                          onLongPress={() => confirmDeleteConversation(conversation)}
+                          onLongPress={openActions}
                           style={(state) => [styles.recentConversationItem, styles.chatRowMain, state.pressed && styles.pressed]}>
-                          <View style={styles.navigationIcon}>
-                            {icon('bubble.left', '◌', isActive ? colors.accentText : colors.secondaryText, 17)}
-                          </View>
                           <Text
                             numberOfLines={1}
                             style={[styles.recentConversationTitle, { color: isActive ? colors.accentText : colors.primaryText }]}>
@@ -1713,17 +1797,17 @@ export default function HomeScreen() {
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Delete conversation ${conversation.title}`}
+                          accessibilityLabel={`More actions for ${conversation.title}`}
                           hitSlop={6}
-                          disabled={!showDelete}
-                          onPress={() => confirmDeleteConversation(conversation)}
+                          disabled={!showMore}
+                          onPress={openActions}
                           style={(state) => [
                             styles.chatDeleteButton,
-                            !showDelete && styles.hiddenActions,
+                            !showMore && styles.hiddenActions,
                             isHovered(state) && { backgroundColor: colors.background },
                             state.pressed && styles.pressed,
                           ]}>
-                          {icon('trash', '🗑', colors.secondaryText, 15)}
+                          {icon('ellipsis', '⋯', colors.secondaryText, 16)}
                         </Pressable>
                         </View>
                       );
@@ -1863,7 +1947,9 @@ export default function HomeScreen() {
                         setModelNotice(`${codeModeInfo(next).label}: ${codeModeInfo(next).detail}`);
                         return;
                       }
-                      if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey) {
+                      // Enter sends (Shift+Enter: a new line), or, if chosen in Settings, Cmd/Ctrl+Enter sends
+                      const withModifier = (key as { metaKey?: boolean; ctrlKey?: boolean }).metaKey || (key as { ctrlKey?: boolean }).ctrlKey;
+                      if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey && (preferences.sendWith === 'enter' || withModifier)) {
                         event.preventDefault();
                         void sendMessage();
                       }
@@ -2030,21 +2116,35 @@ export default function HomeScreen() {
               </Pressable>
             </Surface>
             )}
-            {wide ? <WorkspaceSwitch value={workspace} onChange={changeWorkspace} /> : null}
-            {!wide && !incognitoMode && !activeProject ? (
-              <View style={styles.headerSwitchCenter}>
-                <WorkspaceSwitch value={workspace} onChange={changeWorkspace} />
-              </View>
-            ) : (
-            <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
-              {wide
-                ? incognitoMode
+            {/* the Chat / Code switch lives at the top of the sidebar (the drawer on phones) */}
+            <View style={wide ? styles.headerTitleBlockWide : styles.headerTitleBlock}>
+              <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
+                {incognitoMode
                   ? 'Temporary chat'
                   : (hasConversation && chatHistory.conversations.find((item) => item.id === activeConversationId)?.title) ||
-                    (hasConversation ? 'Chat' : activeProject ? activeProject.name : 'New chat')
-                : incognitoMode ? 'Temporary chat' : activeProject ? activeProject.name : 'Jarvis'}
-            </Text>
-            )}
+                    (activeProject ? activeProject.name : wide ? 'New chat' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis')}
+              </Text>
+              {!wide && codeStatus && codeStatus !== 'idle' ? (
+                <Text numberOfLines={1} style={[styles.headerStatusLine, { color: codeStatus === 'needs' ? colors.warning : codeStatus === 'error' ? colors.error : colors.tertiaryText }]}>
+                  {codeStatus === 'needs' ? 'Needs you' : codeStatus === 'running' ? 'Running' : 'Error'}
+                </Text>
+              ) : null}
+            </View>
+            {wide && hasConversation && activeConversationId && !incognitoMode
+              ? (() => {
+                  const current = chatHistory.conversations.find((item) => item.id === activeConversationId);
+                  return current ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Chat actions"
+                      hitSlop={6}
+                      onPress={() => setChatActions({ id: current.id, title: current.title, projectId: current.projectId ?? null })}
+                      style={(state) => [styles.headerMoreButton, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                      {icon('ellipsis', '⋯', colors.secondaryText, 18)}
+                    </Pressable>
+                  ) : null;
+                })()
+              : null}
             {wide && codeStatus ? <CodeStatusPill status={codeStatus} /> : null}
             <View style={styles.headerActions}>
             {codeSideAvailable ? (
@@ -2052,13 +2152,13 @@ export default function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={wide ? 'Session panel' : 'Session info'}
                 accessibilityHint={wide ? 'Shows or hides the folder, its files and the changes' : 'Shows the folder, its files and the changes'}
-                accessibilityState={{ expanded: width >= 1440 ? panelShown : sideOpen }}
+                accessibilityState={{ expanded: width >= 1024 ? panelShown : sideOpen }}
                 hitSlop={8}
                 onPress={wide ? toggleSide : () => showSide(sideTab)}
                 style={(state) => [
                   styles.headerButton,
                   isHovered(state) && { backgroundColor: colors.accentSoft },
-                  width >= 1440 && panelShown && { backgroundColor: colors.accentSoft },
+                  width >= 1024 && panelShown && { backgroundColor: colors.accentSoft },
                   state.pressed && styles.pressed,
                 ]}>
                 {wide ? icon('sidebar.right', '▥', colors.icon, 19) : icon('info.circle', 'ⓘ', colors.icon, 20)}
@@ -2085,7 +2185,7 @@ export default function HomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="New chat"
-                onPress={() => chooseNavigation('New Chat')}
+                onPress={() => chooseNavigation('New chat')}
                 style={(state) => [
                   styles.headerButton,
                   isHovered(state) && { backgroundColor: colors.accentSoft },
@@ -2405,15 +2505,7 @@ export default function HomeScreen() {
                 pip={pip}
                 width={Math.min(width - 32, 520)}
                 cardStyle={styles.heroCard}
-                bubble={
-                  !isOnline ? (
-                    // Jarvis thinking about the missing internet; tapping the bubble reloads
-                    <ThoughtBubble accessibilityLabel="No internet. Tap to reload Jarvis" onPress={reloadJarvis} reduceMotion={reduceMotion}>
-                      {icon('wifi.slash', '⚠', colors.primaryText, 18)}
-                      <Text style={[styles.reloadHint, { color: colors.secondaryText }]}>Tap to reload</Text>
-                    </ThoughtBubble>
-                  ) : null
-                }>
+>
                 <Text style={[styles.heroCaption, { color: colors.secondaryText }]}>
                   {incognitoMode ? 'Temporary chat' : !isOnline ? 'Offline' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis'}
                 </Text>
@@ -2421,7 +2513,7 @@ export default function HomeScreen() {
                   {incognitoMode
                     ? 'Jarvis isn\u2019t looking'
                     : !isOnline
-                      ? 'Jarvis is resting'
+                      ? 'Jarvis is offline'
                       : workspace === 'code'
                         ? 'What are we building?'
                         : greeting(dayPart, firstName)}
@@ -2432,9 +2524,19 @@ export default function HomeScreen() {
                     replies.
                   </Text>
                 ) : !isOnline ? (
-                  <Text style={[styles.heroText, { color: colors.secondaryText }]}>
-                    Reconnect to the internet to chat. Your saved chats are still in the menu.
-                  </Text>
+                  <>
+                    <Text style={[styles.heroText, { color: colors.secondaryText }]}>
+                      Reconnect to the internet to chat. Your saved chats are still in the menu.
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Reload Jarvis"
+                      onPress={reloadJarvis}
+                      style={(state) => [styles.reloadButton, { borderColor: colors.border }, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
+                      {icon('wifi.slash', '⚠', colors.primaryText, 16)}
+                      <Text style={[styles.reloadButtonText, { color: colors.primaryText }]}>Try again</Text>
+                    </Pressable>
+                  </>
                 ) : workspace === 'code' ? (
                   <>
                     <Text style={[styles.heroText, { color: colors.secondaryText }]}>
@@ -2457,6 +2559,12 @@ export default function HomeScreen() {
               backgroundColor: colors.background,
             },
           ]}>
+          {workspace === 'code' && hydrated && !folderSupported && !isDesktopApp() && activeMessages.some((turn) => turn.work) ? (
+            // this device can't open a project folder, so the chat stays readable but the work continues elsewhere
+            <Text style={[styles.codeElsewhereNote, wide && styles.wideColumn, { color: colors.secondaryText, borderColor: colors.border }]}>
+              Open this chat in Chrome or Edge on a computer, the desktop app or the terminal to keep coding.
+            </Text>
+          ) : null}
           {centerComposer ? null : composerBox}
           {chatError && !hasConversation ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
           <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>
@@ -2464,15 +2572,10 @@ export default function HomeScreen() {
           </Text>
         </View>
       </KeyboardAvoidingView>
-      {codeSideAvailable && width >= 1440 && panelShown ? (
-        // Jarvis Code's session panel, beside the chat: the folder, its files to edit yourself, and what changed
-        <CodePanel {...codeSideProps} />
-      ) : null}
-      {codeSideAvailable && wide && width < 1440 && sideOpen ? (
-        <View style={StyleSheet.absoluteFill}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close the session panel" onPress={() => setSideOpen(false)} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} />
-          <CodePanel {...codeSideProps} overlay onClose={() => setSideOpen(false)} />
-        </View>
+      {codeSideAvailable && wide && panelShown ? (
+        // Jarvis Code's session panel, a third column beside the chat (like the sidebar, it never covers the chat):
+        // the folder, its files to edit yourself, and what changed. The panel button in the header hides it.
+        <CodePanel {...codeSideProps} narrow={width < 1280} onClose={() => setPanelShown(false)} />
       ) : null}
       {codeSideAvailable && !wide ? (
         <SessionInfoSheet {...codeSideProps} visible={sideOpen} tab={sideTab} onTab={setSideTab} onClose={() => setSideOpen(false)} />
@@ -2503,6 +2606,29 @@ export default function HomeScreen() {
           onClose={() => setProjectDraft(null)}
         />
       ) : null}
+
+      <ChatActionsSheet
+        key={chatActions?.id ?? 'none'}
+        chat={chatActions}
+        projects={projectStore.projects}
+        onClose={() => setChatActions(null)}
+        onRename={(title) => {
+          if (!chatActions) return;
+          if (incognitoMode) {
+            setTemporaryConversations((current) => current.map((item) => (item.id === chatActions.id ? { ...item, title } : item)));
+            return;
+          }
+          chatHistory.updateConversation(chatActions.id, { title });
+        }}
+        onMove={(projectId) => {
+          if (chatActions && !incognitoMode) chatHistory.updateConversation(chatActions.id, { projectId });
+        }}
+        onDelete={() => {
+          // from the whole list: the open chat may not be in the one shown (another project or side)
+          const conversation = (incognitoMode ? temporaryConversations : chatHistory.conversations).find((item) => item.id === chatActions?.id);
+          if (conversation) confirmDeleteConversation(conversation);
+        }}
+      />
 
       <SourcesSheet sources={sourcesShown ?? []} visible={sourcesShown !== null} wide={wide} onClose={() => setSourcesShown(null)} />
 
@@ -2661,16 +2787,15 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.7 },
   disclaimer: { fontFamily: FONT.regular, fontSize: 11, lineHeight: 16, textAlign: 'center' },
   drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, paddingHorizontal: 14, overflow: 'hidden', borderTopRightRadius: 32, borderBottomRightRadius: 32, borderCurve: 'continuous', borderRightWidth: 1, shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 8, height: 0 }, zIndex: 101, elevation: 101 },
-  drawerHeader: { width: '100%', minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, paddingHorizontal: 8 },
+  drawerHeader: { width: '100%', minHeight: 52, flexDirection: 'row', alignItems: 'center', marginBottom: 12, paddingHorizontal: 2 },
   drawerBrand: { flexDirection: 'row', alignItems: 'center' },
   drawerWordmark: { fontFamily: FONT.medium, fontSize: 26, lineHeight: 32, letterSpacing: -0.8 },
   drawerSectionLabel: { fontFamily: FONT.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 10, marginLeft: 12 },
-  primaryNavigation: { width: '100%', gap: 4 },
-  navigationItem: { minHeight: 48, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 24 },
+  primaryNavigation: { width: '100%', gap: 2 },
+  navigationItem: { minHeight: 40, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: 10 },
   navigationIcon: { width: 28, alignItems: 'center', justifyContent: 'center' },
   navigationLabel: { flex: 1, fontFamily: FONT.medium, fontSize: 15, lineHeight: 20 },
-  activeIndicator: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
-  recentChats: { flex: 1, minHeight: 120, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 20, marginTop: 24 },
+  recentChats: { flex: 1, minHeight: 120, paddingTop: 4, marginTop: 16 },
   recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   emptyHistory: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 16 },
   recentConversationList: { gap: 2, paddingTop: 2, paddingBottom: 8 },
@@ -2688,38 +2813,47 @@ const styles = StyleSheet.create({
   projectEditButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   newProjectButton: { marginTop: 14, paddingHorizontal: 18, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   newProjectButtonText: { fontFamily: FONT.medium, fontSize: 14 },
-  recentConversationItem: { width: '100%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, borderRadius: 22 },
-  recentConversationTitle: { fontFamily: FONT.regular, flex: 1, fontSize: 13, lineHeight: 18 },
+  recentConversationItem: { width: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 10 },
+  recentConversationTitle: { fontFamily: FONT.regular, flex: 1, fontSize: 14, lineHeight: 19 },
   emptyIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   emptyTitle: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   emptyDescription: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 4 },
   drawerUtilities: { width: '100%', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   pressed: { opacity: 0.68 },
   wideScreen: { flexDirection: 'row' },
-  sidebar: { width: 300, borderRightWidth: 1, paddingHorizontal: 14 },
+  sidebar: { width: 260, borderRightWidth: 1, paddingHorizontal: 10 },
   recordingWave: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
   recordingTime: { fontFamily: FONT.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  headerTitle: { flex: 1, textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
-  headerTitleWide: { flex: 1, fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headerSwitchCenter: { flex: 1, alignItems: 'center' },
+  headerTitleBlock: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
+  headerMoreButton: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  headerTitleBlockWide: { flexShrink: 1, minWidth: 0, justifyContent: 'center' },
+  headerTitle: { textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
+  headerTitleWide: { fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
+  headerStatusLine: { fontFamily: FONT.medium, fontSize: 12, lineHeight: 15, marginTop: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   wideColumn: { maxWidth: 760 },
   assistantReplyPlain: { width: '100%', backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 2, paddingVertical: 4 },
   hiddenActions: { opacity: 0 },
   thoughtToggle: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: 16, marginLeft: -6, marginBottom: 2 },
   thoughtLabel: { fontFamily: FONT.medium, fontSize: 13 },
   thoughtText: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 20, borderRadius: 14, borderCurve: 'continuous', paddingHorizontal: 14, paddingVertical: 10, marginBottom: 6 },
-  chatRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 22, borderCurve: 'continuous' },
+  chatRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderCurve: 'continuous' },
   chatRowMain: { flex: 1, width: 'auto', minWidth: 0 },
-  chatDeleteButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginRight: 5 },
+  chatDeleteButton: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginRight: 4 },
   centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
-  chatSearch: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 21, borderWidth: 1, paddingHorizontal: 14, marginBottom: 18 },
+  chatSearch: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, marginTop: 8 },
   chatSearchInput: { flex: 1, minWidth: 0, minHeight: 40, paddingVertical: 8, fontFamily: FONT.regular, fontSize: 14, outlineWidth: 0 },
   historyGroup: { gap: 2, marginBottom: 10 },
+  sectionToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 12 },
+  sectionHeading: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 18 },
+  sectionHeadingPad: { paddingHorizontal: 12, paddingVertical: 7 },
+  codeElsewhereNote: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, textAlign: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, alignSelf: 'center' },
+  reloadButton: { alignSelf: 'flex-start', minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, marginTop: 14 },
+  reloadButtonText: { fontFamily: FONT.medium, fontSize: 14 },
+  sectionLink: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 18, marginRight: 12 },
   historyGroupLabel: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14, marginLeft: 12, marginTop: 4, marginBottom: 4 },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
   heroCard: { padding: 26 },
-  reloadHint: { fontFamily: FONT.medium, fontSize: 9.5, marginTop: 2 },
   heroCaption: { fontFamily: FONT.semibold, fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase' },
   heroTitle: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
   heroText: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },

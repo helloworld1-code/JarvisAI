@@ -64,7 +64,9 @@ function contentSecurityPolicy() {
     "font-src 'self' data:",
     // blob: lets the app read back a photo it just resized in the browser before uploading it; blob: links can only
     // be made by this page's own scripts, so this doesn't open a way to any other server
-    `connect-src 'self' blob: ${api} ${TURNSTILE}`,
+    // ipc: and http://ipc.localhost: the JarvisAI app for Mac and Windows (11.1 and later) passes its folder dialog and file
+    // calls through these addresses inside the app; in a browser nothing answers there
+    `connect-src 'self' blob: ipc: http://ipc.localhost ${api} ${TURNSTILE}`,
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
     `frame-src ${TURNSTILE}`,

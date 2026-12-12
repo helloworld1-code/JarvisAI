@@ -60,7 +60,7 @@ export function saveCodeMode(mode: CodeMode) {
 const PLAN_REFUSAL = 'Plan mode is on, so files are not changed and commands are not run. Finish looking around, then present your plan.';
 // what Jarvis is told when it asks for a command in the browser, where nothing can run
 const NO_COMMANDS =
-  'Commands can’t run in the browser version of Jarvis Code, so this one was not run. Don’t ask to run commands again in this task. When a command is needed (tests, a build, installing a package), finish the file changes, then tell the user exactly which command to run in their own terminal and why.';
+  'Commands can’t run in this version of Jarvis Code, so this one was not run. Don’t ask to run commands again in this task. When a command is needed (tests, a build, installing a package), finish the file changes, then tell the user exactly which command to run in their own terminal and why.';
 
 // ---- what a task shows and keeps
 
@@ -223,9 +223,11 @@ export function undoable(itemIds: string[]) {
  * Undoes changes, newest first: each file goes back to how it was before (a file Jarvis created is removed), but only
  * if it still holds exactly what the change left. Returns the ones undone and the files left alone.
  */
-export async function undoChanges(itemIds: string[]): Promise<{ undone: string[]; leftAlone: string[] }> {
+export async function undoChanges(itemIds: string[]): Promise<{ undone: string[]; leftAlone: string[]; deleteYourself: string[] }> {
   const undone: string[] = [];
   const leftAlone: string[] = [];
+  // the Mac and Windows app never lets the site delete files: new files Jarvis made are listed for you to delete
+  const deleteYourself: string[] = [];
   for (const id of [...itemIds].reverse()) {
     const change = made.get(id);
     if (!change) continue;
@@ -235,11 +237,12 @@ export async function undoChanges(itemIds: string[]): Promise<{ undone: string[]
         undone.push(id);
         addFolderNotice(`undid Jarvis’s change to ${change.path}`);
       } else leftAlone.push(change.path);
-    } catch {
-      leftAlone.push(change.path);
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'NoDeleteError') deleteYourself.push(change.path);
+      else leftAlone.push(change.path);
     }
   }
-  return { undone, leftAlone };
+  return { undone, leftAlone, deleteYourself };
 }
 
 /** Keeps changes: they can no longer be undone from the chat */
@@ -369,7 +372,7 @@ export async function runCodeTask({
         }
         case 'run_command':
           activity(
-            `Didn’t run “${String(args.command ?? '').slice(0, 200)}”: commands run only in the JarvisAI app for Mac and Windows`,
+            `Didn’t run “${String(args.command ?? '').slice(0, 200)}”: Jarvis Code doesn’t run commands here. Run it yourself in a terminal`,
             'command',
             String(args.command ?? ''),
           );

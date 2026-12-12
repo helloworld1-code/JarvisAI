@@ -34,6 +34,9 @@ import { HAND_COVER, HAND_REST, type PipController } from './use-pip';
 const LIT = 'rgb(246,244,236)';
 const UNLIT = 'rgba(255,255,255,0.04)';
 const GLOW = 'rgb(220,255,236)';
+// the screen when something is wrong (offline): red dots and a red glow
+const LIT_RED = 'rgb(255,112,102)';
+const GLOW_RED = 'rgb(255,96,88)';
 
 const GREEN = { ball: ['#f2fff9', '#8ff0c2', '#3fbf86'], halo: 'rgba(143,240,194,0.55)', ear: '#8ff0c2' };
 const RED = { ball: ['#fff1ef', '#ff7a6e', '#e5484d'], halo: 'rgba(255,110,100,0.55)', ear: '#ff6b61' };
@@ -65,7 +68,7 @@ export function PipBody({ pip, scale, style, onPoke }: FigureProps) {
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, 164, 124));
     const paint = Skia.Paint();
     paint.setAntiAlias(true);
-    const lit = Skia.Color(LIT),
+    const lit = Skia.Color(pip.screenRed.value ? LIT_RED : LIT),
       unlit = Skia.Color(UNLIT);
     const v = levels.value;
     for (let y = 0; y < ROWS; y++)
@@ -89,7 +92,7 @@ export function PipBody({ pip, scale, style, onPoke }: FigureProps) {
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, 164, 124));
     const paint = Skia.Paint();
     paint.setAntiAlias(true);
-    paint.setColor(Skia.Color(GLOW));
+    paint.setColor(Skia.Color(pip.screenRed.value ? GLOW_RED : GLOW));
     const v = levels.value;
     for (let y = 0; y < ROWS; y++)
       for (let x = 0; x < COLS; x++) {

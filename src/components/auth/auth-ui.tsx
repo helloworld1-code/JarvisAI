@@ -36,6 +36,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useNetworkState } from 'expo-network';
 import Head from 'expo-router/head';
 import { SymbolView } from 'expo-symbols';
 
@@ -100,6 +101,11 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
 
   useEffect(() => controller.setReady(ready), [controller, ready]);
 
+  // offline: Pip's screen turns red with a slashed Wi-Fi symbol, and the card says why nothing will work
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  useEffect(() => controller.setOffline(offline), [controller, offline]);
+
   return (
     <PipContext.Provider value={controller}>
       <RevealContext.Provider value={reveal}>
@@ -145,7 +151,10 @@ export function AuthShell({ title, subtitle, caption = 'Jarvis', pip, ready = fa
               {title}
             </Text>
             {subtitle ? <Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text> : null}
-            <View style={[styles.content, compact && { gap: 10, marginTop: 18 }]}>{children}</View>
+            <View style={[styles.content, compact && { gap: 10, marginTop: 18 }]}>
+              {offline ? <AuthMessage error>Jarvis is offline. Reconnect to the internet to continue.</AuthMessage> : null}
+              {children}
+            </View>
           </PipPeekCard>
           </View>
         </ScrollView>
@@ -174,7 +183,7 @@ export function PipPeekCard({
   compact?: boolean;
   children: ReactNode;
   cardStyle?: StyleProp<ViewStyle>;
-  /** something floating beside Pip's head, like a thought bubble (e.g. the offline reload bubble) */
+  /** something floating beside Pip's head, like a thought bubble */
   bubble?: ReactNode;
 }) {
   const c = useColors();

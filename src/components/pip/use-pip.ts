@@ -37,6 +37,8 @@ export type PipController = {
   /** live LED levels, 266 dots, 0 … 1 */
   levels: SharedValue<number[]>;
   pose: SharedValue<PipPose>;
+  /** 1 while his screen is red (an error or offline); changes only when that does, so the dots redraw only then */
+  screenRed: SharedValue<number>;
   focus: (focus: PipFocus) => void;
   /** a key was typed; `length` is the email's length so far (for the reading gaze) */
   typed: (length: number) => void;
@@ -47,8 +49,10 @@ export type PipController = {
   setReady: (ready: boolean) => void;
   /** Pip was tapped */
   poke: () => void;
-  /** keeps him asleep (e.g. while offline) */
+  /** keeps him asleep */
   setAsleep: (asleep: boolean) => void;
+  /** no connection: red lights and a slashed Wi-Fi symbol on his screen, until it is set back */
+  setOffline: (offline: boolean) => void;
 };
 
 /**
@@ -68,6 +72,7 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
   const statusId = useSharedValue<number>(STATUS.idle);
   const ready = useSharedValue(0);
   const asleep = useSharedValue(0);
+  const offline = useSharedValue(0);
   const typedLength = useSharedValue(0);
   const typeCount = useSharedValue(0);
   const errorCount = useSharedValue(0);
@@ -99,6 +104,7 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
   });
   // outputs (read by the drawing)
   const levels = useSharedValue<number[]>(bitmap(EXPR.idle, 0, 0, 0));
+  const screenRed = useSharedValue(0);
   const pose = useSharedValue<PipPose>({ ty: 0, rot: 0, sx: 1, sy: 1, antenna: 0, glow: 0, red: 0, cover: 0 });
 
   const loop = useFrameCallback((frame) => {
@@ -141,7 +147,9 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
     // the expression, by priority
     const want = erring
       ? EXPR.cross
-      : asleep.value
+      : offline.value
+        ? EXPR.offline
+        : asleep.value
         ? EXPR.sleepy
         : status === STATUS.loading
         ? EXPR.load
@@ -226,7 +234,7 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
     const rotVel = c.rot - c.lastRot;
     c.lastRot = c.rot;
     const antenna = -rotVel * 6 - c.rot * 0.4 + 2.5 * Math.sin((n * TAU) / 2 + 1) * still;
-    const lit = erring || status !== STATUS.idle || ready.value ? 1 : 0;
+    const lit = erring || offline.value || status !== STATUS.idle || ready.value ? 1 : 0;
     c.glow = mix(c.glow, lit, 1 - Math.exp(-dt * 12));
     const pulse = status === STATUS.loading ? 0.6 + 0.4 * Math.sin(sinceStatus * TAU * 2.4) : 1;
 
@@ -236,6 +244,8 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
     c.cover += c.coverV * dt;
 
     clock.value = c;
+    const red = erring || offline.value ? 1 : 0;
+    if (screenRed.value !== red) screenRed.value = red;
     pose.value = {
       ty: c.ty,
       rot: c.rot,
@@ -243,7 +253,7 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
       sy,
       antenna,
       glow: c.glow * pulse,
-      red: erring ? 1 : 0,
+      red: erring || offline.value ? 1 : 0,
       cover: c.cover,
     };
   });
@@ -256,6 +266,7 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
     () => ({
       levels,
       pose,
+      screenRed,
       focus: (next) => {
         focusId.set(FOCUS[next]);
         inputCount.set(inputCount.get() + 1);
@@ -283,7 +294,10 @@ export function usePip({ active = true }: { active?: boolean } = {}): PipControl
       setAsleep: (value) => {
         asleep.set(value ? 1 : 0);
       },
+      setOffline: (value) => {
+        offline.set(value ? 1 : 0);
+      },
     }),
-    [asleep, errorCount, focusId, inputCount, levels, pokeCount, pose, ready, statusId, typeCount, typedLength],
+    [asleep, offline, screenRed, errorCount, focusId, inputCount, levels, pokeCount, pose, ready, statusId, typeCount, typedLength],
   );
 }

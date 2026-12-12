@@ -153,7 +153,7 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border, so
   const markdownStyles = useMemo<MarkdownStyleMap>(() => {
     const mutedSurface = dark ? '#20232D' : '#EEF1F7';
     const codeSurface = dark ? '#15171E' : '#F6F7FA';
-    // Jarvis's replies use the app's own type: Geist for text, Geist Mono for code
+    // Jarvis's replies use the app's own type: Inter for text, Geist Mono for code
     const monoFont = FONT.code;
 
     return {
@@ -214,7 +214,9 @@ export function AssistantMarkdown({ content, dark, textColor, accent, border, so
         lineHeight: 19,
         padding: 10,
       },
-      fence: { borderColor: border, borderRadius: 12, marginVertical: 10 },
+      // the dark colour is on the whole block: the code itself sits in a sideways scroller that is only as wide as its
+      // longest line, so colouring just that left a narrow dark strip inside a wider box
+      fence: { borderColor: border, borderRadius: 12, marginVertical: 10, backgroundColor: codeSurface, overflow: 'hidden' },
       fence_header: {
         backgroundColor: mutedSurface,
         borderBottomColor: border,

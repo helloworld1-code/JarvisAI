@@ -163,7 +163,7 @@ export function systemPrompt(
   const base = `${mode === 'code' ? CODE_PROMPT : SYSTEM_PROMPT} Today is ${todayInWords()} (UTC).${search}`;
   const trimmed = instructions?.trim();
   return trimmed
-    ? `${base}\n\nThe user set these instructions for this project. Follow them in every reply unless they ask for something unsafe:\n${trimmed}`
+    ? `${base}\n\nThe user set these instructions (from their settings and, if any, the project). Follow them in every reply unless they ask for something unsafe:\n${trimmed}`
     : base;
 }
 

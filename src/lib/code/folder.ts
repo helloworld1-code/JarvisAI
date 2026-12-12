@@ -5,13 +5,24 @@
  * folder) are refused everywhere, as in the Mac and Windows app (desktop/src-tauri/capabilities/code.json): keep the
  * lists in step.
  *
- * The folder stays open while the page does; reloading closes it (the browser asks again next time).
+ * In the JarvisAI app for Mac and Windows (11.1 and later) the same folder opens in the main window, through the app's
+ * own folder dialog and file access instead (desktop-folder.ts).
+ *
+ * The folder stays open while the page does; reloading closes it here (the browser asks again next time; the app keeps
+ * allowing a picked folder until it quits, see desktop/src-tauri/capabilities/main-folder.json).
  */
 import { Platform } from 'react-native';
 
-/** The browser's folder handles, as much of them as Jarvis Code uses */
-type FileHandle = { kind: 'file'; name: string; getFile(): Promise<File>; createWritable(): Promise<Writable> };
-type FolderHandle = {
+import { canUseDesktopFolder, pickDesktopFolder } from '@/lib/code/desktop-folder';
+
+/** The browser's folder handles, as much of them as Jarvis Code uses (the app's are made to match, desktop-folder.ts) */
+export type FileHandle = {
+  kind: 'file';
+  name: string;
+  getFile(): Promise<{ size: number; text(): Promise<string> }>;
+  createWritable(): Promise<Writable>;
+};
+export type FolderHandle = {
   kind: 'directory';
   name: string;
   entries(): AsyncIterable<[string, FileHandle | FolderHandle]>;
@@ -47,15 +58,16 @@ const SKIP_FOLDERS = new Set([
   '.idea',
 ]);
 const SECRET_NAME =
-  /^(\.env(\..*)?|\.npmrc|\.netrc|\.pypirc|credentials(\.json)?|secrets\.json|id_(rsa|dsa|ecdsa|ed25519).*)$|\.(pem|key|p12|pfx|keystore|jks)$/i;
-const SECRET_FOLDER = /^(\.ssh|\.aws|\.gnupg|\.git)$/i;
+  /^(\.env(\..*)?|\.envrc|\.dev\.vars|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.?credentials(\.json)?|secrets\.json|service-account.*\.json|id_(rsa|dsa|ecdsa|ed25519).*)$|\.(pem|key|p12|pfx|keystore|jks|env|tfstate)$|\.tfstate\./i;
+const SECRET_FOLDER = /^(\.ssh|\.aws|\.gnupg|\.git|\.docker|\.kube)$/i;
 const OFF_LIMITS = 'That file is off limits: Jarvis Code never opens secret files such as .env files, keys or the .git folder.';
 
 /** A problem Jarvis can fix itself (a wrong path, text not found): its message goes back to Jarvis as the result */
 export class ToolError extends Error {}
 
-/** True in a browser that can let a page edit a folder you pick: Chrome and Edge on a computer */
+/** True where a page can edit a folder you pick: Chrome and Edge on a computer, and the Mac and Windows app */
 export function canOpenFolder() {
+  if (canUseDesktopFolder()) return true;
   return (
     Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
@@ -137,7 +149,7 @@ function plain(error: unknown) {
   switch ((error as { name?: string } | null)?.name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return new ToolError('The browser no longer lets Jarvis use this folder. Open the folder again.');
+      return new ToolError('Jarvis can no longer use this folder. Open the folder again.');
     case 'NotFoundError':
       return new ToolError('There’s nothing at that path.');
     case 'TypeMismatchError':
@@ -145,7 +157,7 @@ function plain(error: unknown) {
     case 'NoModificationAllowedError':
     case 'InvalidModificationError':
     case 'InvalidStateError':
-      return new ToolError('The browser couldn’t save that file. Another program may be using it; try again.');
+      return new ToolError('That file couldn’t be saved. Another program may be using it; try again.');
     default:
       return error instanceof Error ? error : new Error(String(error));
   }
@@ -156,10 +168,17 @@ function plain(error: unknown) {
  * you back out. Throws with a readable message otherwise.
  */
 export async function pickFolder(): Promise<OpenFolder | null> {
-  const picker = (window as unknown as { showDirectoryPicker: Picker }).showDirectoryPicker;
   let picked: FolderHandle;
   try {
-    picked = await picker({ id: 'jarvis-code', mode: 'readwrite' });
+    if (canUseDesktopFolder()) {
+      // the Mac and Windows app: its own folder dialog
+      const fromApp = await pickDesktopFolder();
+      if (!fromApp) return null;
+      picked = fromApp;
+    } else {
+      const picker = (window as unknown as { showDirectoryPicker: Picker }).showDirectoryPicker;
+      picked = await picker({ id: 'jarvis-code', mode: 'readwrite' });
+    }
   } catch (error) {
     if ((error as { name?: string } | null)?.name === 'AbortError') return null; // closed the picker, or said no
     throw plain(error);
@@ -270,7 +289,8 @@ async function writeText(parts: string[], text: string) {
   try {
     const parent = await folderAt(parts.slice(0, -1), true);
     const file = await parent.getFileHandle(parts[parts.length - 1]!, { create: true });
-    // the browser writes a copy, then puts it in place, so a half-written file is never left
+    // the browser writes a copy, then puts it in place, so a half-written file is never left (the Mac and Windows app
+    // writes in place, so a crash mid-write there could leave a partial file)
     const writable = await file.createWritable();
     try {
       await writable.write(text);
@@ -580,6 +600,8 @@ export async function revertChange(relative: string, expected: string, restore: 
     if (restore === null) await (await folderAt(parts.slice(0, -1))).removeEntry(parts[parts.length - 1]!);
     else await writeText(parts, restore);
   } catch (error) {
+    // the app can't delete files (NoDeleteError): the caller lists the file for you to delete
+    if ((error as { name?: string } | null)?.name === 'NoDeleteError') throw error;
     throw plain(error);
   }
   return 'reverted';
