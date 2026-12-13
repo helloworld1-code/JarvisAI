@@ -18,7 +18,6 @@ import {
 } from '@/lib/code/folder';
 import type { CodeWork } from '@/lib/code/task';
 import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
-import { canOpenCodeWindow, openCodeWindow } from '@/lib/desktop-signin';
 import { FONT, usePipColors } from '@/theme/pip';
 
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
@@ -175,20 +174,13 @@ function EnvironmentSection({
   const c = usePipColors();
   const branch = useBranch(folder);
   if (!canOpen) {
-    // the Mac and Windows app opens folders in its own Jarvis Code window; other browsers and phones can't open them
-    const inApp = canOpenCodeWindow();
+    // other browsers, older desktop apps and phones can't open project folders
     return (
       <Section title="Environment" first={first}>
         <Text style={[styles.help, { color: c.muted }]}>
-          {inApp
-            ? 'In this app, Jarvis Code works on a project folder in its own window. Here you can see what Jarvis changed in this chat.'
-            : 'Project folders open in Chrome or Edge on a computer. Here you can see what Jarvis changed in this chat.'}
+          Project folders open in Chrome or Edge on a computer, or in the JarvisAI app for Mac and Windows. Here you can see what Jarvis changed in
+          this chat.
         </Text>
-        {inApp ? (
-          <View style={styles.row}>
-            <SmallButton touch={touch} primary label="Open the Jarvis Code window" onPress={openCodeWindow} />
-          </View>
-        ) : null}
       </Section>
     );
   }

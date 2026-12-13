@@ -4,7 +4,7 @@
   "version": "11.1.0",
   "identifier": "com.dwenrojas1.jarvisai",
   "build": {
-    "frontendDist": "../code-window"
+    "frontendDist": "../app-shell"
   },
   "app": {
     "windows": [],

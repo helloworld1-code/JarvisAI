@@ -314,8 +314,8 @@ export default function HomeScreen() {
   const [codeMode, setCodeModeState] = useState<CodeMode>(savedCodeMode);
   const codeModeRef = useRef<CodeMode>(codeMode);
   const [codeLive, setCodeLive] = useState<{ work: CodeWork; reply: string } | null>(null);
-  // the session panel: docked beside the chat on very wide screens (you can hide it), sliding over the chat on
-  // smaller wide screens, and a sheet from the bottom on narrow ones; with the file open in its editor
+  // the session panel: docked beside the chat on wide screens (you can hide it), and a sheet from the bottom on narrow
+  // ones; with the file open in its editor
   // the session panel on wide screens: null until you toggle it (then open only while a Code chat has something to show)
   const [panelChoice, setPanelShown] = useState<boolean | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
@@ -1710,7 +1710,6 @@ export default function HomeScreen() {
       // wide windows: three lines tall on the empty screen
       homeLines={wide ? 3 : 2}
       narrow={narrowThread}
-      modelInHeader={narrowThread}
       maxWidth={narrowThread ? undefined : threadColumn}
       message={message}
       onChangeMessage={(text) => {
@@ -1802,8 +1801,8 @@ export default function HomeScreen() {
     onCloseFolder: closeFolder,
   };
 
-  // ---- the wide window's right panel: its own column at 1280 and wider, sliding over the thread from 1024 to 1279
-  const panelDocked = width >= 1280;
+  // ---- the wide window's right panel: always its own column beside the chat (1024 and wider), never over the thread
+  const panelDocked = wide;
   // over the thread it opens only when asked (it would cover the chat); docked, it also opens by itself for Code work
   const sessionPanelOpen = panelDocked ? panelShown : panelChoice === true;
   // a reply's Sources take the panel while they are open (phones keep their sheet)
@@ -1977,8 +1976,10 @@ export default function HomeScreen() {
           // phones and tablets in portrait: [☰] · the title with the model under it · [⋯] [✎], floating over the thread
           <PhoneTopBar
             topInset={insets.top}
-            title={screenTitle}
-            showModel={!codeFolderOpen}
+            // phones: a new chat has no name in the top bar (no "Jarvis" / "Jarvis Code"); a saved chat shows its title
+            title={screenTitle === 'Jarvis' || screenTitle === 'Jarvis Code' ? '' : screenTitle}
+            // the model ("Auto ⌄") is in the message box, beside the microphone
+            showModel={false}
             codeStatus={codeStatus}
             renderIcon={icon}
             onOpenDrawer={openDrawer}

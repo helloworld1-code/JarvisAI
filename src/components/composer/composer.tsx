@@ -283,6 +283,8 @@ export function Composer({
                 : null)}
             />
           )}
+          {/* phones, while empty: the model ("Auto ⌄") sits beside the microphone */}
+          {compact && !code ? chip : null}
           {compact ? micButton : null}
           {compact ? voiceButton : null}
         </View>
@@ -290,10 +292,11 @@ export function Composer({
           <View style={styles.toolbar}>
             <View style={styles.side}>
               {plusButton}
-              {narrow ? chip : tools}
+              {/* phones: Jarvis Code's mode stays on the left; the model goes beside the microphone */}
+              {narrow ? (code ? chip : null) : tools}
             </View>
             <View style={[styles.side, styles.right]}>
-              {narrow ? null : chip}
+              {narrow && code ? null : chip}
               {micButton}
               {voiceButton}
               <SendStopButton

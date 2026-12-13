@@ -17,13 +17,9 @@ tauri = { version = "2.13.0" }
 tauri-plugin-opener = "2.7.3"
 # tauri::generate_context! writes the plugin settings from tauri.conf.json as JSON values
 serde_json = "1"
-# Jarvis Code window only (see capabilities/code.json): the folder picker, files inside the picked folder,
-# commands you allow, requests to Jarvis's own API, and the window's saved sign-in
+# Jarvis Code in the main window (see capabilities/main-folder.json): the folder picker and files inside the picked folder
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-tauri-plugin-shell = "2"
-tauri-plugin-http = "2"
-tauri-plugin-store = "2"
 # remembers the windows' size and place between launches (Rust only; no page is given access to it)
 tauri-plugin-window-state = "2"
 

@@ -9,10 +9,8 @@ use tauri_plugin_window_state::StateFlags;
 const SITE: &str = "https://jarvisai.expo.app";
 /// The page that finishes Google sign-in in your normal browser (Google won't sign in inside an app's web view)
 const CONNECT_PATH: &str = "/connect-desktop";
-/// The site asks for the Jarvis Code window by going to this address; the app opens the window instead of the page
-const CODE_WINDOW_PATH: &str = "/desktop-code";
 
-/// What each window got from the system, told to its page as `window.__JARVIS_DESKTOP_CHROME__` (versions of the app
+/// What the window got from the system, told to its page as `window.__JARVIS_DESKTOP_CHROME__` (versions of the app
 /// before 11.1 don't set it, and the site then looks exactly as before).
 /// - material: "vibrancy" on macOS (Liquid Glass on macOS 26, the sidebar vibrancy material below that), "mica" on
 ///   Windows 11, "none" on Windows 10 (the window stays opaque and native)
@@ -26,9 +24,8 @@ struct Chrome {
 /// The left edge of the macOS window buttons, in points from the window's left edge
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS_X: f64 = 16.0;
-/// How tall the page's own title bar is in each window, so the window buttons sit in its middle
+/// How tall the page's own title bar is, so the window buttons sit in its middle
 const MAIN_TITLE_BAR: f64 = 48.0;
-const CODE_TITLE_BAR: f64 = 52.0;
 
 #[cfg(target_os = "macos")]
 fn chrome() -> Chrome {
@@ -83,59 +80,19 @@ impl Chrome {
   }
 }
 
-/// Opens the Jarvis Code window, or brings it forward if it's already open. It shows the app's own bundled page
-/// (desktop/code-window/desktop.html), never the website, and it is the only window allowed to use the folder, file, command and web
-/// request plugins (capabilities/code.json).
-fn open_code_window(app: &AppHandle) -> tauri::Result<()> {
-  if let Some(window) = app.get_webview_window("code") {
-    let _ = window.unminimize();
-    return window.set_focus();
-  }
-  let builder = WebviewWindowBuilder::new(app, "code", WebviewUrl::App("desktop.html".into()))
-    .title("Jarvis Code")
-    .inner_size(1100.0, 800.0)
-    .min_inner_size(520.0, 560.0)
-    .center()
-    .resizable(true);
-  chrome().apply(builder, CODE_TITLE_BAR).build()?;
-  Ok(())
-}
-
-/// Called by the Jarvis Code window to sign in. The main window, where you're already signed in, shows
-/// "Connect Jarvis Code?" with the same short code; pressing Connect there signs the Code window in.
-#[tauri::command]
-fn connect_code_window(app: AppHandle, challenge: String) -> Result<(), String> {
-  let valid = challenge.len() == 43 && challenge.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
-  if !valid {
-    return Err("That sign-in code isn't valid.".into());
-  }
-  let main = app.get_webview_window("main").ok_or_else(|| "The JarvisAI window isn't open.".to_string())?;
-  let url: Url = format!("{SITE}{CONNECT_PATH}?challenge={challenge}&in_app=1")
-    .parse()
-    .map_err(|_| "That sign-in address isn't valid.".to_string())?;
-  main.navigate(url).map_err(|error| error.to_string())?;
-  let _ = main.unminimize();
-  main.set_focus().map_err(|error| error.to_string())?;
-  Ok(())
-}
-
-/// JarvisAI's desktop app: a window onto https://jarvisai.expo.app, plus the Jarvis Code window.
+/// JarvisAI's desktop app: one window onto https://jarvisai.expo.app. Jarvis Code works in it, on a folder you pick.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
-    .plugin(tauri_plugin_shell::init())
-    .plugin(tauri_plugin_http::init())
-    .plugin(tauri_plugin_store::Builder::new().build())
     // remembers each window's size and place (and whether it was maximized) between launches; no page can use it
     .plugin(
       tauri_plugin_window_state::Builder::new()
         .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
         .build(),
     )
-    .invoke_handler(tauri::generate_handler![connect_code_window])
     .setup(|app| {
       let site: Url = SITE.parse().expect("the site address is valid");
       let handle = app.handle().clone();
@@ -147,24 +104,12 @@ pub fn run() {
         .center()
         .resizable(true)
         // tells the site it's inside the desktop app (so "Continue with Google" goes through the browser), and that
-        // this version can open the Jarvis Code window
-        // and (11.1) that Jarvis Code can open a project folder right in this window
-        .initialization_script("window.__JARVIS_DESKTOP__ = true; window.__JARVIS_DESKTOP_CODE__ = true; window.__JARVIS_DESKTOP_FOLDER__ = true;")
+        // Jarvis Code can open a project folder right in this window
+        .initialization_script("window.__JARVIS_DESKTOP__ = true; window.__JARVIS_DESKTOP_FOLDER__ = true;")
         .on_navigation(move |url| {
           let on_site = url.scheme() == "https" && url.host_str() == site.host_str();
-          // older pages of the site ask for the separate Jarvis Code window here; it still opens if asked
-          if on_site && url.path() == CODE_WINDOW_PATH {
-            let app = handle.clone();
-            // opened after this navigation has been turned down, not from inside it
-            tauri::async_runtime::spawn(async move {
-              let _ = open_code_window(&app);
-            });
-            return false;
-          }
-          // the browser sign-in page opens in your default browser instead of in this window; the in-app version
-          // that the Jarvis Code window asks for (in_app=1) stays here, where you're already signed in
-          let in_app = url.query_pairs().any(|(key, value)| key == "in_app" && value == "1");
-          if on_site && url.path() == CONNECT_PATH && !in_app {
+          // the browser sign-in page opens in your default browser instead of in this window
+          if on_site && url.path() == CONNECT_PATH {
             let _ = handle.opener().open_url(url.as_str(), None::<&str>);
             return false;
           }

@@ -56,7 +56,7 @@ All of them use the same account, chats and projects.
 | `src/` | The app: Expo + React Native + Expo Router, for Android, iOS and the web. Screens are in `src/app/`. |
 | `public/` | Files the website serves as they are (icons, the web app manifest). |
 | `server/` | The API: Hono, Prisma 7 (Postgres) and Better Auth, packaged with Docker. See [server/README.md](server/README.md). |
-| `desktop/` | The macOS and Windows app: a small Tauri window onto the website, plus the Jarvis Code window (its page is in `desktop/code-window/`) that edits a project folder. |
+| `desktop/` | The macOS and Windows app: a small Tauri window onto the website. Jarvis Code opens a project folder right in that window. |
 | `cli/` | Jarvis in the terminal: the `jarvisai-code` package (`jarvis`), with Jarvis Code for the folder you're in. |
 | `docs/` | Design notes, including the backend plan and security checklist. |
 
@@ -94,8 +94,7 @@ You need Node.js and Docker Desktop.
    or open it in a development build on a phone.
 
 Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack running `npm run check:auth`,
-`npm run check:data`, `npm run check:code` and `npm run check:ai`. The Jarvis Code window can be tried in a browser
-with a pretend folder: run `node desktop/code-ui-dev/serve.mjs` and open http://localhost:8081/.
+`npm run check:data`, `npm run check:code` and `npm run check:ai`.
 
 ## Building the downloads
 

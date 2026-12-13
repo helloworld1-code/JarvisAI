@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-folder",
-  "description": "Jarvis Code in the main window (the website, https://jarvisai.expo.app only): the folder dialog, and reading and writing files inside folders picked in it. Also moving the window by dragging its title bar (macOS, where the page draws the title bar), and switching the window between light and dark to match the theme picked in Settings. No deleting, no commands, web requests or saved settings. Secret files are always blocked (the same list as code.json), and so are the dotfiles and Library folder in your home folder and the app-data folders, even if a broad folder is picked. Note: a picked folder stays reachable until the app quits (the dialog plugin's scope is app-wide), even after the page closes it.",
+  "description": "Jarvis Code in the main window (the website, https://jarvisai.expo.app only): the folder dialog, and reading and writing files inside folders picked in it. Also moving the window by dragging its title bar (macOS, where the page draws the title bar), and switching the window between light and dark to match the theme picked in Settings. No deleting, no commands, web requests or saved settings. Secret files are always blocked (.env, keys and the like), and so are the dotfiles and Library folder in your home folder and the app-data folders, even if a broad folder is picked. Note: a picked folder stays reachable until the app quits (the dialog plugin's scope is app-wide), even after the page closes it.",
   "windows": [
     "main"
   ],

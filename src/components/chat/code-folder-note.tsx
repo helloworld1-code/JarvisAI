@@ -1,13 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
-import { canOpenCodeWindow, isDesktopApp, openCodeWindow } from '@/lib/desktop-signin';
+import { isDesktopApp } from '@/lib/desktop-signin';
 import { FONT, useHydrated, usePipColors } from '@/theme/pip';
 
 /**
  * Under Jarvis Code's greeting: where Jarvis can work on your project's files. On the website in Chrome and Edge the
- * folder opens right here, in this chat; in the Mac and Windows apps (10.1 and later) the button opens the Jarvis Code
- * window. Everywhere else, Jarvis Code is a chat.
+ * folder opens right here, in this chat, and so it does in the Mac and Windows apps (11.1 and later). Everywhere else,
+ * Jarvis Code is a chat.
  */
 export function CodeFolderNote({
   folderName,
@@ -22,9 +22,8 @@ export function CodeFolderNote({
 }) {
   const c = usePipColors();
   const align = centred && styles.centred;
-  // the app from 11.1 opens the folder right here; 10.1 to 11.0 open their separate Jarvis Code window
+  // the app from 11.1 opens the folder right here, as Chrome and Edge do
   const appFolder = canUseDesktopFolder();
-  const inApp = canOpenCodeWindow() && !appFolder;
 
   if (folderName) {
     return (
@@ -34,24 +33,20 @@ export function CodeFolderNote({
     );
   }
 
-  if (inApp || folderName === null) {
+  if (folderName === null) {
     return (
       <View style={[styles.box, centred && styles.boxCentred]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityHint={
-            inApp ? 'Opens the Jarvis Code window, where you pick a folder for Jarvis to work in' : 'Pick a folder for Jarvis to work in, here in this chat'
-          }
-          onPress={inApp ? openCodeWindow : onPickFolder}
+          accessibilityHint="Pick a folder for Jarvis to work in, here in this chat"
+          onPress={onPickFolder}
           style={({ pressed }) => [styles.button, { backgroundColor: c.button }, pressed && styles.pressed]}>
           <Text style={[styles.buttonText, { color: c.buttonText }]}>Open a project folder</Text>
         </Pressable>
         <Text style={[styles.note, align, { color: c.muted }]}>
-          {inApp
-            ? 'Jarvis edits the files there for you. You choose how much it asks first.'
-            : appFolder
-              ? 'Jarvis edits the files there for you, right here in the chat. You choose how much Jarvis asks first.'
-              : 'Jarvis edits the files there for you, right here in the chat. Your browser asks you to allow it first, and you choose how much Jarvis asks.'}
+          {appFolder
+            ? 'Jarvis edits the files there for you, right here in the chat. You choose how much Jarvis asks first.'
+            : 'Jarvis edits the files there for you, right here in the chat. Your browser asks you to allow it first, and you choose how much Jarvis asks.'}
         </Text>
       </View>
     );
@@ -67,13 +62,12 @@ export function CodeFolderNote({
 }
 
 /**
- * Jarvis Code on the website: Jarvis never runs commands here (it says which one to run instead). The terminal app and
- * the Mac and Windows app's Jarvis Code window can run them.
+ * Jarvis Code on the website and in the Mac and Windows apps: Jarvis never runs commands there (it says which one to run
+ * instead). Only the terminal app can run them.
  */
 export function CommandsNote() {
   const c = usePipColors();
-  if (isDesktopApp()) return null;
-  return <Text style={[styles.note, styles.centred, styles.quiet, { color: c.faint }]}>Running commands needs the desktop app or terminal.</Text>;
+  return <Text style={[styles.note, styles.centred, styles.quiet, { color: c.faint }]}>Running commands needs the terminal app (jarvis).</Text>;
 }
 
 /**

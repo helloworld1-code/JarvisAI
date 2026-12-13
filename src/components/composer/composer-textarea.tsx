@@ -33,16 +33,39 @@ export function ComposerTextarea({ inputRef, minLines = 1, maxLines, value, onCo
     [inputRef],
   );
 
-  // web: the textarea is measured after each change (shrinking first, so deleting lines makes it smaller again)
-  useLayoutEffect(() => {
+  // web: the textarea is measured after each change (shrinking first, so deleting lines makes it smaller again). An
+  // empty box is never measured: browsers count the placeholder, and while the page was still laying out (a narrow
+  // first width) it wrapped onto several lines and left the phone's empty pill tall until you typed.
+  const measure = useCallback(() => {
     if (Platform.OS !== 'web') return;
     const element = own.current as unknown as { style: { height: string; overflowY: string }; scrollHeight: number } | null;
     if (!element?.style) return;
+    if (!value) {
+      element.style.height = `${minHeight}px`;
+      element.style.overflowY = 'hidden';
+      return;
+    }
     element.style.height = 'auto';
     const wanted = Math.min(Math.max(element.scrollHeight, minHeight), maxHeight);
     element.style.height = `${wanted}px`;
     element.style.overflowY = element.scrollHeight > maxHeight ? 'auto' : 'hidden';
   }, [value, minHeight, maxHeight]);
+  useLayoutEffect(measure, [measure]);
+
+  // web: measured again when its width changes (the window, the sidebar or the box itself), as lines rewrap
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof ResizeObserver === 'undefined') return;
+    const element = own.current as unknown as Element | null;
+    if (!element || typeof (element as { getBoundingClientRect?: unknown }).getBoundingClientRect !== 'function') return;
+    let width = element.getBoundingClientRect().width;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || Math.abs(entry.contentRect.width - width) < 1) return;
+      width = entry.contentRect.width;
+      measure();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [measure]);
 
   return (
     <TextInput

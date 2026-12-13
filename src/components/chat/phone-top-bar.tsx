@@ -66,11 +66,12 @@ export function PhoneTopBar({
   const status = codeStatus && codeStatus !== 'idle' ? codeStatus : null;
   const statusColor = status === 'needs' ? c.warning : status === 'error' ? c.error : c.faint;
 
-  const titleText = (
+  // a new chat has no title on phones, so nothing is drawn there
+  const titleText = title ? (
     <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, { color: c.ink }]}>
       {title}
     </Text>
-  );
+  ) : null;
 
   return (
     <MaterialFallback
