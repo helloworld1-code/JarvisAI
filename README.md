@@ -70,18 +70,21 @@ Code, voice, your data, usage and about. There you can change your password, pic
 language and length, export or delete all chats, and delete your account.
 
 **On a computer** the sidebar (New chat, Search, Projects, Library and Recents by day) and the right panel can be
-resized and remember their size, Search opens as a box in the middle (Cmd/Ctrl+K), and Esc stops a reply. On phones
-and tablets the sidebar is a drawer, with a floating top bar and bottom sheets. The Mac app uses the macOS glass and
-vibrancy look, the Windows app uses Mica on Windows 11, and both remember the window's size and place.
+resized and remember their size; the right panel sits beside the chat as its own column. Search opens as a box in the
+middle (Cmd/Ctrl+K), and Esc stops a reply. On phones and tablets the sidebar is a drawer, with a floating top bar and
+bottom sheets; the empty message box is one row (+, the text, the microphone and voice mode), and the model is picked
+in the + menu. The Mac app uses the macOS glass and vibrancy look, the Windows app uses Mica on Windows 11, both follow
+the Light or Dark theme picked in Settings, and both remember the window's size and place.
 
 **Jarvis Code** (the Chat/Code switch at the top of the sidebar) is Jarvis set up for programming, with its own chats. In the Mac
 and Windows apps, and on the website in Chrome or Edge on a computer, it can also open a project folder and edit the
 files for you: it reads and searches on its own, shows every change, and asks first, depending on the mode you pick
 (Manual, Accept edits, Auto or Plan; Shift+Tab switches between them). Auto edits files without asking and asks
-before creating new ones. On the website this all happens in the Code chat itself: a session panel beside
+before creating new ones. This all happens in the Code chat itself, in one window: a session panel beside
 it (a Session info sheet on narrow screens) shows the folder and its git branch, the folder's files, which you can
 open and edit yourself, and every change in the chat; Undo puts a reply's changes back while the page is open. The
-website can't run commands such as tests, so there Jarvis tells you what to run. It only works
+website and the apps don't run commands such as tests, so Jarvis tells you what to run (the terminal app `jarvis` can
+run them). It only works
 inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
 
 ## Run it yourself
