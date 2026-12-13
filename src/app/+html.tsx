@@ -16,6 +16,8 @@ const PAGE_DARK = '#262522';
 // server sends moves before any script runs).
 const GLOBAL_CSS = `
 html, body { background-color: ${PAGE_LIGHT}; font-family: Inter_400Regular, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+/* scrollbars and form controls in the system's theme until the app applies yours (app/_layout.tsx) */
+:root { color-scheme: light dark; }
 @media (prefers-color-scheme: dark) {
   html, body { background-color: ${PAGE_DARK}; }
 }

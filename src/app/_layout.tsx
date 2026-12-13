@@ -59,6 +59,12 @@ export default function RootLayout() {
   // the desktop app's window (macOS, Windows 11): its material behind the page, and on macOS the window buttons over it
   const chrome = useDesktopChrome();
   useSeeThroughPage(chrome.seeThrough);
+  // the browser's own parts (scrollbars, form controls) follow the app's theme, not only the system's: dark scrollbars
+  // in dark mode even when you picked Dark on a light system
+  useEffect(() => {
+    if (typeof document === "undefined" || !hydrated) return;
+    document.documentElement.style.colorScheme = scheme === "dark" ? "dark" : "light";
+  }, [scheme, hydrated]);
   const { width } = useWindowDimensions();
 
   // Everyone agrees to the current Terms of Use and Privacy Policy before using Jarvis. Email sign-ups agree while

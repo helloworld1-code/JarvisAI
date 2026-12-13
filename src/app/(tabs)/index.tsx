@@ -55,6 +55,7 @@ import { isDesktopApp } from '@/lib/desktop-signin';
 import { ChatActionsSheet, type ChatActionsTarget } from '@/components/chat/chat-actions-sheet';
 import { MessageActionsSheet, type MessageSheetActions } from '@/components/chat/message-actions-sheet';
 import { PhoneTopBar } from '@/components/chat/phone-top-bar';
+import { useWarmUp } from '@/hooks/use-warm-up';
 import { useScreenReader } from '@/hooks/use-screen-reader';
 import { Sidebar, type SidebarProps } from '@/components/sidebar/sidebar';
 import { SidebarDrawer } from '@/components/sidebar/sidebar-drawer';
@@ -277,6 +278,7 @@ export default function HomeScreen() {
     && !networkProbeFailed;
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  useWarmUp();
   // phones and small windows: the thread's tighter padding and wider bubbles
   const narrowThread = width < 768;
   // phones and tablets in portrait (no persistent sidebar): the floating top bar [☰] title [⋯] [✎]

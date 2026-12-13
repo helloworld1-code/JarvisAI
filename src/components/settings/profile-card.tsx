@@ -2,22 +2,18 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { PipPeekCard } from '@/components/auth/auth-ui';
-import type { PipController } from '@/components/pip/use-pip';
 import { Button } from '@/components/ui/button';
 import { FONT, usePipColors } from '@/theme/pip';
 
 export type ProfileSummary = { name: string; avatar: string | null; cover: string | null };
 
-/** Account → your cover, photo, name and email on the card Pip peeks over, with Edit profile beside your name */
+/** Account → your cover, photo, name and email on a plain card (no Pip above it), with Edit profile beside your name */
 export function ProfileCard({
-  pip,
   width,
   profile,
   email,
   compact,
 }: {
-  pip: PipController;
   width: number;
   profile: ProfileSummary;
   email: string;
@@ -25,7 +21,7 @@ export function ProfileCard({
 }) {
   const c = usePipColors();
   return (
-    <PipPeekCard pip={pip} width={width} cardStyle={styles.card}>
+    <View style={[styles.card, { width, backgroundColor: c.card, borderColor: c.rim }]}>
       <View style={[styles.cover, { backgroundColor: c.field }]}>
         {profile.cover ? <Image source={{ uri: profile.cover }} contentFit="cover" style={StyleSheet.absoluteFill} /> : null}
       </View>
@@ -46,12 +42,12 @@ export function ProfileCard({
           <Button label="Edit profile" variant="primary" size={compact ? 'lg' : 'md'} onPress={() => router.push('/profile')} />
         </View>
       </View>
-    </PipPeekCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 0, overflow: 'hidden' },
+  card: { borderWidth: 1, borderRadius: 32, borderCurve: 'continuous', overflow: 'hidden' },
   cover: { height: 112, overflow: 'hidden' },
   body: { paddingHorizontal: 22, paddingBottom: 20, marginTop: -36 },
   avatar: {

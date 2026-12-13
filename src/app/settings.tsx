@@ -217,7 +217,7 @@ export default function SettingsScreen() {
   const buttonSize = compact ? 'lg' : 'md';
   const sendKey = Platform.OS === 'web' && typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter';
 
-  const profileCard = (cardWidth: number) => <ProfileCard pip={pip} width={cardWidth} profile={profile} email={email} compact={compact} />;
+  const profileCard = (cardWidth: number) => <ProfileCard width={cardWidth} profile={profile} email={email} compact={compact} />;
 
   const pane = (id: SectionId): ReactNode => {
     switch (id) {
