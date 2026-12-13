@@ -59,12 +59,7 @@ export default function RootLayout() {
   // the desktop app's window (macOS, Windows 11): its material behind the page, and on macOS the window buttons over it
   const chrome = useDesktopChrome();
   useSeeThroughPage(chrome.seeThrough);
-  // the browser's own parts (scrollbars, form controls) follow the app's theme, not only the system's: dark scrollbars
-  // in dark mode even when you picked Dark on a light system
-  useEffect(() => {
-    if (typeof document === "undefined" || !hydrated) return;
-    document.documentElement.style.colorScheme = scheme === "dark" ? "dark" : "light";
-  }, [scheme, hydrated]);
+
   const { width } = useWindowDimensions();
 
   // Everyone agrees to the current Terms of Use and Privacy Policy before using Jarvis. Email sign-ups agree while
@@ -176,6 +171,7 @@ export default function RootLayout() {
 
   return (
     <AppearancePreferencesProvider>
+      <PageColorScheme />
       <GlassEffectProvider>
         <SavedRepliesProvider>
           {!sessionReady || !fontsReady ? (
@@ -245,3 +241,18 @@ const styles = StyleSheet.create({
   app: { flex: 1 },
   titleStrip: { height: OVERLAY_TITLE_BAR },
 });
+
+/**
+ * The browser's own parts (scrollbars, form controls) follow the theme you picked in Appearance, not only the system's.
+ * It sits inside AppearancePreferencesProvider: outside it your choice reads as "system", so a Mac in dark mode got
+ * dark scrollbars on JarvisAI's light theme.
+ */
+function PageColorScheme() {
+  const scheme = useStableColorScheme();
+  const hydrated = useHydrated();
+  useEffect(() => {
+    if (typeof document === "undefined" || !hydrated) return;
+    document.documentElement.style.colorScheme = scheme === "dark" ? "dark" : "light";
+  }, [scheme, hydrated]);
+  return null;
+}
