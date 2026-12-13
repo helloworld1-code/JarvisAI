@@ -214,7 +214,8 @@ ai.post('/chat', async (c) => {
         // each citation checked against the page it names; sentences no page backs are left out
         const book = createSourceBook();
         for (const tool of (result?.choices?.[0]?.message?.executed_tools ?? []) as BrowserTool[]) book.add(tool);
-        if (research === 'required' && canSearch(usedModel) && !book.browsed) return c.json({ error: NO_SEARCH }, 502);
+        // only when you asked for a search in so many words: a short message guessed to be a topic may just be chat
+        if (asked && research === 'required' && canSearch(usedModel) && !book.browsed) return c.json({ error: NO_SEARCH }, 502);
         const writer = createCitationWriter(book, 'marks');
         const checked = (writer.push(reply) + writer.flush()).trim();
         if (!checked) return c.json({ error: UNBACKED }, 502);
@@ -344,7 +345,7 @@ ai.post('/chat', async (c) => {
                 }
               }
               if (typeof delta?.content === 'string' && delta.content) {
-                if (citing && research === 'required' && canSearch(usedModel) && !looked && !content) {
+                if (citing && asked && research === 'required' && canSearch(usedModel) && !looked && !content) {
                   // it started answering without looking anything up: stop rather than answer from memory
                   skipped = true;
                   upstreamAbort.abort();
