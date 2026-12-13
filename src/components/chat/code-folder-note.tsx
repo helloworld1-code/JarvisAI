@@ -76,7 +76,8 @@ export function CommandsNote() {
  */
 export function HomeCodeNote({ wide, folderName, onPickFolder }: { wide: boolean; folderName?: string | null; onPickFolder: () => void }) {
   const hydrated = useHydrated();
-  if (!wide) return <CodeFolderNote folderName={folderName} onPickFolder={onPickFolder} />;
+  // phones: centred under the centred title, like wide windows
+  if (!wide) return <CodeFolderNote centred folderName={folderName} onPickFolder={onPickFolder} />;
   return (
     <>
       {folderName === undefined ? <CodeFolderNote centred onPickFolder={onPickFolder} /> : null}
