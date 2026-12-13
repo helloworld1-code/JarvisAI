@@ -9,7 +9,7 @@ Needs [Node.js](https://nodejs.org) 18.17 or newer.
 npm install -g jarvisai-code
 ```
 
-The same command updates it later. `jarvis --version` shows which version you have (the latest is 11.1.0).
+The same command updates it later. `jarvis --version` shows which version you have (the latest is 11.1.1).
 
 If that fails with `EACCES: permission denied` (common on Macs where Node was installed from the official
 installer), either run it without installing, with `npx jarvisai-code` in place of `jarvis`, or let npm install into

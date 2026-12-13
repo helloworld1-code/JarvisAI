@@ -15,7 +15,7 @@ import { commandPrompt, findCommand, parseCommandLine } from '../lib/commands.js
 import { MODELS, modelLabel } from '../lib/models.js';
 import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, red, shortPath, spinner, Terminal } from '../lib/tui.js';
 
-const VERSION = '11.1.0';
+const VERSION = '11.1.1';
 // where the sign-in page and the API live (JARVIS_SITE and JARVIS_API point a test copy elsewhere)
 const SITE = (env.JARVIS_SITE || 'https://jarvisai.expo.app').replace(/\/+$/, '');
 const API = (env.JARVIS_API || SITE).replace(/\/+$/, '');
