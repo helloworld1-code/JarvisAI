@@ -37,15 +37,15 @@ with voice mode. Jarvis the robot reads along as you type (and never peeks at yo
 
 > Found a problem? Please report it in [Issues](https://github.com/helloworld1-code/JarvisAI/issues/new/choose).
 
-Click to download, or see all versions on **[Releases](https://github.com/helloworld1-code/JarvisAI/releases)**:
+Version **11.1.0**. Click to download, or see all versions on **[Releases](https://github.com/helloworld1-code/JarvisAI/releases)**:
 
 | Platform | Download | First launch |
 |---|---|---|
-| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI-11.0.1.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. |
-| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI_11.0.1_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
-| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.0.1/JarvisAI_11.0.1_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
+| Android | **[Download APK](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.1.0/JarvisAI-11.1.0.apk)** | Open it on your phone; allow your browser to install unknown apps if asked. It installs as an update over earlier versions. |
+| macOS (Apple Silicon and Intel) | **[Download DMG](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.1.0/JarvisAI_11.1.0_universal.dmg)** | Drag JarvisAI to Applications. The app isn't notarised yet, so the first time: right-click it → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| Windows | **[Download installer](https://github.com/helloworld1-code/JarvisAI/releases/download/v11.1.0/JarvisAI_11.1.0_x64-setup.exe)** | If SmartScreen appears: **More info → Run anyway**. |
 | iPhone and iPad | **[Open JarvisAI](https://jarvisai.expo.app)** | Open https://jarvisai.expo.app in Safari → Share → **Add to Home Screen**. It opens full screen like an app. |
-| Terminal (macOS, Windows, Linux) | `npm install -g jarvisai-code` | Needs Node.js 18.17+. Run `jarvis login`, then `jarvis` in a project folder; Shift+Tab lets Jarvis Code work on its files. See [cli/README.md](cli/README.md). |
+| Terminal (macOS, Windows, Linux) | `npm install -g jarvisai-code` | Needs Node.js 18.17+. Run `jarvis login`, then `jarvis` in a project folder; Shift+Tab lets Jarvis Code work on its files, and `/` shows the commands. See [cli/README.md](cli/README.md). |
 
 All of them use the same account, chats and projects.
 
@@ -61,16 +61,27 @@ All of them use the same account, chats and projects.
 | `docs/` | Design notes, including the backend plan and security checklist. |
 
 Features: email, Google and GitHub sign-in with email confirmation; Cloudflare Turnstile on sign-in; streamed replies
-with web search for current facts; voice input and hands-free voice mode; projects and a Library of saved replies;
-a 5-hour usage cap and daily limits per account; delete account from Settings.
+with web search for current facts; a model menu with an Auto choice; voice input and hands-free voice mode, with Jarvis
+showing when it's listening, thinking and speaking; projects and a Library of saved replies; a `/` command menu, the
+same on the website, the apps and the terminal; a 5-hour usage cap, a weekly limit and daily limits per account.
 
-**Jarvis Code** (the switch at the top of the screen) is Jarvis set up for programming, with its own chats. In the Mac
+**Settings** opens in a window over the chat, with sections for account, general, appearance, Jarvis Chat, Jarvis
+Code, voice, your data, usage and about. There you can change your password, pick Light, Dark or System, set your reply
+language and length, export or delete all chats, and delete your account.
+
+**On a computer** the sidebar (New chat, Search, Projects, Library and Recents by day) and the right panel can be
+resized and remember their size, Search opens as a box in the middle (Cmd/Ctrl+K), and Esc stops a reply. On phones
+and tablets the sidebar is a drawer, with a floating top bar and bottom sheets. The Mac app uses the macOS glass and
+vibrancy look, the Windows app uses Mica on Windows 11, and both remember the window's size and place.
+
+**Jarvis Code** (the Chat/Code switch at the top of the sidebar) is Jarvis set up for programming, with its own chats. In the Mac
 and Windows apps, and on the website in Chrome or Edge on a computer, it can also open a project folder and edit the
 files for you: it reads and searches on its own, shows every change, and asks first, depending on the mode you pick
-(Manual, Accept edits, Auto or Plan). On the website this all happens in the Code chat itself: a session panel beside
+(Manual, Accept edits, Auto or Plan; Shift+Tab switches between them). Auto edits files without asking and asks
+before creating new ones. On the website this all happens in the Code chat itself: a session panel beside
 it (a Session info sheet on narrow screens) shows the folder and its git branch, the folder's files, which you can
 open and edit yourself, and every change in the chat; Undo puts a reply's changes back while the page is open. The
-website can't run commands such as tests, so there Jarvis tells you what to run, and Auto isn't offered. It only works
+website can't run commands such as tests, so there Jarvis tells you what to run. It only works
 inside the folder you pick and never opens secret files such as `.env`. See [SECURITY.md](SECURITY.md).
 
 ## Run it yourself
