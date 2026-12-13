@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "code",
-  "description": "The Jarvis Code window (the app's own bundled page, never the website): the folder you pick, the edits and commands you allow, and Jarvis's own API. Files are reachable only inside a folder you picked in the folder dialog; secret files are always blocked.",
+  "description": "The Jarvis Code window (the app's own bundled page, never the website): the folder you pick, the edits and commands you allow, and Jarvis's own API, and moving the window by dragging its top bar (macOS). Files are reachable only inside a folder you picked in the folder dialog; secret files are always blocked.",
   "windows": [
     "code"
   ],
   "permissions": [
     "core:default",
+    "core:window:allow-start-dragging",
     "dialog:allow-open",
     "fs:allow-read-dir",
     "fs:allow-read-text-file",

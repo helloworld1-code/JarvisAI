@@ -2,11 +2,11 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { ChevronsUpDown, FileText, LogOut, Settings, Shield, type LucideIcon } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { appAlert } from '@/components/app-dialog';
-import { useCanHover } from '@/components/sidebar/sidebar-metrics';
+import { shortcutLabel, useCanHover } from '@/components/sidebar/sidebar-metrics';
 import { UsageMeter } from '@/components/sidebar/usage-meter';
 import { focusRingStyle, useFocusRing, useWebTitle } from '@/components/ui/focus-ring';
 import { fetchProfile } from '@/lib/profile';
@@ -179,7 +179,7 @@ export function AccountMenu({
             </Text>
             <UsageMeter usage={usage} />
             <View style={[styles.divider, { backgroundColor: c.rim }]} />
-            <MenuRow label="Settings" icon={Settings} touch={!canHover} onPress={() => goTo('/settings')} />
+            <MenuRow label="Settings" icon={Settings} touch={!canHover} hint={Platform.OS === 'web' ? shortcutLabel(',') : undefined} onPress={() => goTo('/settings')} />
             <MenuRow label="Terms of Use" icon={FileText} touch={!canHover} onPress={() => goTo('/terms')} />
             <MenuRow label="Privacy Policy" icon={Shield} touch={!canHover} onPress={() => goTo('/privacy')} />
             <View style={[styles.divider, { backgroundColor: c.rim }]} />
@@ -191,7 +191,20 @@ export function AccountMenu({
   );
 }
 
-function MenuRow({ label, icon: Icon, onPress, touch }: { label: string; icon: LucideIcon; onPress: () => void; touch: boolean }) {
+function MenuRow({
+  label,
+  icon: Icon,
+  onPress,
+  touch,
+  hint,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+  touch: boolean;
+  /** a keyboard shortcut, shown at the right end with a mouse (never on touch screens) */
+  hint?: string;
+}) {
   const c = usePipColors();
   const [hovered, setHovered] = useState(false);
   const { focusVisible, onFocus, onBlur } = useFocusRing();
@@ -212,6 +225,7 @@ function MenuRow({ label, icon: Icon, onPress, touch }: { label: string; icon: L
       ]}>
       <Icon size={18} color={c.ink} strokeWidth={1.75} />
       <Text style={[styles.rowLabel, { color: c.ink }]}>{label}</Text>
+      {hint && !touch ? <Text style={[styles.rowHint, { color: c.muted }]}>{hint}</Text> : null}
     </Pressable>
   );
 }
@@ -237,5 +251,6 @@ const styles = StyleSheet.create({
   email: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderRadius: 8, borderCurve: 'continuous' },
   rowLabel: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 19 },
+  rowHint: { marginLeft: 'auto', paddingLeft: 16, fontFamily: FONT.regular, fontSize: 12, lineHeight: 16 },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 6 },
 });

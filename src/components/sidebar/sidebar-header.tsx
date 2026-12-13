@@ -2,7 +2,9 @@ import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide
 import { StyleSheet, View } from 'react-native';
 
 import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
+import { DataView } from '@/components/loading/data-view';
 import { IconButton } from '@/components/ui/icon-button';
+import { TRAFFIC_LIGHTS_INSET, dragRegion } from '@/hooks/use-desktop-chrome';
 import type { Workspace } from '@/lib/chat-history';
 
 import { shortcutLabel } from './sidebar-metrics';
@@ -30,15 +32,18 @@ type Props = {
   history: SidebarHistory;
   workspace: Workspace;
   onWorkspace: (next: Workspace) => void;
+  /** the macOS desktop app: the row sits beside the window buttons and moves the window when dragged */
+  windowButtons?: boolean;
 };
 
 /**
  * The sidebar's top row: collapse, back and forward on the left (back and forward move between the chats you opened),
  * and the small Chat / Code pair on the far right. No logo.
  */
-export function SidebarHeader({ drawer = false, onCollapse, history, workspace, onWorkspace }: Props) {
+export function SidebarHeader({ drawer = false, onCollapse, history, workspace, onWorkspace, windowButtons = false }: Props) {
   return (
-    <View style={styles.row}>
+    // the sidebar's own 8-point padding is already left of the row
+    <DataView {...dragRegion(windowButtons)} style={[styles.row, windowButtons && { paddingLeft: TRAFFIC_LIGHTS_INSET - 8 }]}>
       <View style={styles.left}>
         <CollapseButton drawer={drawer} onPress={onCollapse} />
         <IconButton
@@ -57,7 +62,7 @@ export function SidebarHeader({ drawer = false, onCollapse, history, workspace, 
         />
       </View>
       <WorkspaceSwitch value={workspace} onChange={onWorkspace} />
-    </View>
+    </DataView>
   );
 }
 

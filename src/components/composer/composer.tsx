@@ -19,8 +19,9 @@ import { SendStopButton } from './send-stop-button';
 import { slashQuery } from './slash-trigger';
 
 export type ComposerProps = {
-  /** the empty chat on the home screen: two lines tall to start with */
+  /** the empty chat on the home screen: two lines tall to start with (`homeLines` in a wide window) */
   home: boolean;
+  homeLines?: 2 | 3;
   /** under 768 points: the phone layout (a one-row pill while empty, bottom sheets for menus) */
   narrow: boolean;
   maxWidth?: number;
@@ -51,6 +52,8 @@ export type ComposerProps = {
   plus: PlusMenuActions;
   /** under the box: the project and folder choices */
   footer?: ReactNode;
+  /** wide windows: the same choices as pills in the toolbar, right after [+] */
+  tools?: ReactNode;
   /**
    * The "/" command menu's hook: while the message is "/" plus a command's name, this is asked for what to show in a
    * popover above the text field (return null for nothing). `close` hides it until the text changes.
@@ -72,12 +75,13 @@ export type ComposerProps = {
 };
 
 /**
- * The message box: one rounded card holding what's attached, the text field and a toolbar ([+] on the left; the
- * model or mode, the microphone, voice mode while empty and Send/Stop on the right). Its edge darkens and its shadow
+ * The message box: one rounded card holding what's attached, the text field and a toolbar ([+] and, in wide windows,
+ * the project and folder pills on the left; the model or mode, the microphone, voice mode while empty and Send/Stop on the right). Its edge darkens and its shadow
  * deepens while you type in it. On a phone an empty box is a single pill row that opens into the card as you type.
  */
 export function Composer({
   home,
+  homeLines = 2,
   narrow,
   maxWidth,
   message,
@@ -101,6 +105,7 @@ export function Composer({
   code,
   plus,
   footer,
+  tools,
   renderSlashMenu,
   onSlashKey,
   slashActiveId,
@@ -240,7 +245,7 @@ export function Composer({
           {recordingView ?? (
             <ComposerTextarea
               inputRef={inputRef}
-              minLines={home && !narrow ? 2 : 1}
+              minLines={home && !narrow ? homeLines : 1}
               // phones: up to six lines, then it scrolls
               maxLines={narrow ? 6 : undefined}
               value={message}
@@ -285,7 +290,7 @@ export function Composer({
           <View style={styles.toolbar}>
             <View style={styles.side}>
               {plusButton}
-              {narrow ? chip : null}
+              {narrow ? chip : tools}
             </View>
             <View style={[styles.side, styles.right]}>
               {narrow ? null : chip}

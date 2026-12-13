@@ -11,6 +11,8 @@ type Props = {
   pip: PipController;
   /** under 768 points: a small Pip over a centred greeting (the side's name is in the top bar) */
   phone: boolean;
+  /** 1024 points and wider: Pip (60) over a centred greeting (30), with the message box right under them */
+  desktop?: boolean;
   /** the card's width on larger screens */
   width: number;
   incognito: boolean;
@@ -28,15 +30,17 @@ type Props = {
 /**
  * The empty chat's welcome: on a computer Pip peeking over a card with the greeting; on a phone Pip on his own
  * (60 points) over the greeting (27 points), centred, with the message box pinned at the bottom of the screen.
+ * Wide windows (1024 and up) use the phone's arrangement, a little larger, with the message box under it.
  * A temporary chat, being offline and Jarvis Code each say their own line under it.
  */
-export function HomeHero({ pip, phone, width, incognito, online, workspace, greeting, onReload, reloadIcon, codeNote }: Props) {
+export function HomeHero({ pip, phone, desktop = false, width, incognito, online, workspace, greeting, onReload, reloadIcon, codeNote }: Props) {
   const c = usePipColors();
-  const centred = phone && styles.centred;
+  const centred = (phone || desktop) && styles.centred;
+  const codeTitle = desktop ? 'What should we build?' : 'What are we building?';
   const copy = (
     <>
-      <Text accessibilityRole="header" style={[styles.title, phone && styles.phoneTitle, { color: c.ink }]}>
-        {incognito ? 'Jarvis isn’t looking' : !online ? 'Jarvis is offline' : workspace === 'code' ? 'What are we building?' : greeting}
+      <Text accessibilityRole="header" style={[styles.title, phone && styles.phoneTitle, desktop && styles.desktopTitle, { color: c.ink }]}>
+        {incognito ? 'Jarvis isn’t looking' : !online ? 'Jarvis is offline' : workspace === 'code' ? codeTitle : greeting}
       </Text>
       {incognito ? (
         <Text style={[styles.text, centred, { color: c.muted }]}>
@@ -51,7 +55,7 @@ export function HomeHero({ pip, phone, width, incognito, online, workspace, gree
             onPress={onReload}
             style={(state) => [
               styles.reload,
-              phone && styles.reloadCentred,
+              (phone || desktop) && styles.reloadCentred,
               { borderColor: c.rim },
               isHovered(state) && { backgroundColor: c.field },
               state.pressed && styles.pressed,
@@ -62,13 +66,22 @@ export function HomeHero({ pip, phone, width, incognito, online, workspace, gree
         </>
       ) : workspace === 'code' ? (
         <>
-          <Text style={[styles.text, centred, { color: c.muted }]}>Paste your code or error, or describe what to build.</Text>
+          {/* wide windows: the message box under the title says the rest (its folder pill and mode) */}
+          {desktop ? null : <Text style={[styles.text, centred, { color: c.muted }]}>Paste your code or error, or describe what to build.</Text>}
           {codeNote}
         </>
       ) : null}
     </>
   );
 
+  if (desktop) {
+    return (
+      <View style={styles.desktop}>
+        <PipMark pip={pip} size={60} />
+        <View style={styles.phoneCopy}>{copy}</View>
+      </View>
+    );
+  }
   if (phone) {
     return (
       <View style={styles.phone}>
@@ -93,6 +106,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: FONT.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, marginTop: 10 },
   text: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 22, marginTop: 10 },
   phone: { width: '100%', maxWidth: 420, alignItems: 'center', gap: 16, paddingHorizontal: 8 },
+  desktop: { width: '100%', alignItems: 'center', gap: 16 },
+  desktopTitle: { fontSize: 30, lineHeight: 36, letterSpacing: -0.8, marginTop: 0, textAlign: 'center' },
   phoneCopy: { width: '100%', alignItems: 'center' },
   phoneTitle: { fontSize: 27, lineHeight: 33, letterSpacing: -0.7, marginTop: 0, textAlign: 'center' },
   centred: { textAlign: 'center' },

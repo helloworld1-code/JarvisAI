@@ -103,43 +103,95 @@
 
   // ---- the window's layout, built here so the desktop app and the website share one copy
   /** A line drawing in the text's color (built as SVG elements, never from markup) */
-  function lineIcon(d, size, strokeWidth, className = '') {
+  function lineIcon(d, size, strokeWidth, className = '', filled = false) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     for (const [name, value] of Object.entries({ width: String(size), height: String(size), viewBox: '0 0 24 24', 'aria-hidden': 'true' })) svg.setAttribute(name, value);
     if (className) svg.setAttribute('class', className);
     const path = document.createElementNS(ns, 'path');
-    const shape = { d, fill: 'none', stroke: 'currentColor', 'stroke-width': String(strokeWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    const shape = { d, fill: filled ? 'currentColor' : 'none', stroke: 'currentColor', 'stroke-width': String(strokeWidth), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
     for (const [name, value] of Object.entries(shape)) path.setAttribute(name, value);
     svg.append(path);
     return svg;
   }
-  const brandIcon = () => lineIcon('M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15', 22, 1.75);
-  const fileIcon = () => lineIcon('M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', 16, 1.5, 'file-icon');
+  // outline icons in the main app's style (Lucide shapes, 1.75 stroke)
+  const ICONS = {
+    brand: 'M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15',
+    file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5',
+    folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
+    search: 'M21 21l-4.34-4.34M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z',
+    info: 'M12 16v-4M12 8h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
+    alert: 'M12 8v4M12 16h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
+    newTask: 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z',
+    panel: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3v18',
+    close: 'M18 6 6 18M6 6l12 12',
+    chevron: 'm6 9 6 6 6-6',
+    send: 'M12 19V5M5 12l7-7 7 7',
+    stop: 'M7 7h10v10H7z',
+  };
+  const icon = (name, size = 18, className = '') => lineIcon(ICONS[name], size, 1.75, className, name === 'stop');
+  const brandIcon = () => icon('brand', 20, 'brand-icon');
+  const fileIcon = () => lineIcon(ICONS.file, 16, 1.5, 'file-icon');
+  // shortcut names for tooltips: ⌘ on a Mac, Ctrl elsewhere
+  const MOD = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+';
+
+  // ---- the window's own material (app 11.1 and later, src-tauri/src/lib.rs sets __JARVIS_DESKTOP_CHROME__): on macOS
+  // (vibrancy, or Liquid Glass on macOS 26) and Windows 11 (Mica) the page is see-through where it has no colour of its
+  // own, so the material shows behind the project panel; the conversation stays solid. Reduce transparency or Increase
+  // contrast keeps everything solid. On macOS the page also runs under the window buttons: the top bar leaves room for
+  // them and moves the window when dragged. Older app versions set nothing and the window looks as before.
+  const chrome = window.__JARVIS_DESKTOP_CHROME__;
+  const solidQueries = ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)'].map((query) => window.matchMedia(query));
+  function applyChrome() {
+    const root = document.documentElement;
+    const material = chrome && (chrome.material === 'vibrancy' || chrome.material === 'mica') ? chrome.material : null;
+    if (material && !solidQueries.some((list) => list.matches)) root.dataset.material = material;
+    else delete root.dataset.material;
+    if (chrome && chrome.titleBar === 'overlay' && chrome.platform === 'macos') root.dataset.titlebar = 'overlay';
+  }
+  applyChrome();
+  if (chrome) for (const list of solidQueries) list.addEventListener('change', applyChrome);
+  const windowDrag = document.documentElement.dataset.titlebar === 'overlay';
 
   function buildShell() {
-    const topbar = el('header', { className: 'topbar' }, [
-      el('div', { className: 'brand' }, [brandIcon(), el('span', { text: 'Jarvis Code' })]),
+    // the top bar: title, what Jarvis is doing, then the window's actions
+    // "deep": anywhere in the bar except its buttons and links moves the window (macOS app only)
+    const topbar = el('header', { className: 'topbar', attrs: windowDrag ? { 'data-tauri-drag-region': 'deep' } : {} }, [
+      el('div', { className: 'title' }, [
+        brandIcon(),
+        el('h1', { className: 'title-text', text: 'Jarvis Code' }),
+        el('span', { className: 'title-folder', attrs: { id: 'title-folder' } }),
+      ]),
+      el('span', { className: 'activity-pill', attrs: { id: 'activity-pill', hidden: '' } }),
       el('div', { className: 'spacer' }),
-      // narrow windows only: the side panel folds into this button, which shows the folder's name
-      el('button', { className: 'panel-toggle', attrs: { id: 'panel-toggle', type: 'button', 'aria-controls': 'panel', 'aria-expanded': 'false' } }),
-      el('button', { className: 'link', text: 'New task', attrs: { id: 'new-task', type: 'button' } }),
       el('div', { className: 'account', attrs: { id: 'account' } }),
+      el('button', { className: 'ghost-button', attrs: { id: 'new-task', type: 'button', title: `New task (${MOD}N)`, 'aria-keyshortcuts': 'Meta+N Control+N' } }, [
+        icon('newTask'),
+        el('span', { className: 'ghost-label', text: 'New task' }),
+      ]),
+      // narrow windows only: the side panel folds into this button
+      el('button', {
+        className: 'panel-toggle',
+        attrs: { id: 'panel-toggle', type: 'button', 'aria-controls': 'panel', 'aria-expanded': 'false', title: `Project panel (${MOD}.)`, 'aria-keyshortcuts': 'Meta+. Control+.' },
+      }),
     ]);
 
-    const composerArea = el('footer', { className: 'composer-area' }, [
-      el('div', { className: 'composer-top' }, [
-        el('div', { className: 'mode-picker' }, [
-          el('button', { className: 'mode-button', attrs: { id: 'mode', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Permission mode (Shift+Tab to switch)' } }),
-          el('div', { className: 'mode-menu', attrs: { id: 'mode-menu', role: 'menu', hidden: '' } }),
-        ]),
-        el('p', { className: 'status', attrs: { id: 'status', role: 'status', 'aria-live': 'polite' } }),
-      ]),
+    // the message box, pinned to the bottom of the conversation: the text, then [mode] … status … [send]
+    const composerArea = el('footer', { className: 'composer-area', attrs: { id: 'composer-area' } }, [
       el('form', { className: 'composer', attrs: { id: 'composer' } }, [
         el('label', { className: 'visually-hidden', text: 'Describe a task for Jarvis Code', attrs: { for: 'task' } }),
-        el('textarea', { attrs: { id: 'task', rows: '2', maxlength: '4000', disabled: '' } }),
-        el('button', { className: 'button', text: 'Send', attrs: { id: 'send', type: 'submit', disabled: '' } }),
-        el('button', { className: 'button secondary', text: 'Stop', attrs: { id: 'stop', type: 'button', hidden: '' } }),
+        el('textarea', { attrs: { id: 'task', rows: '1', maxlength: '4000', disabled: '' } }),
+        el('div', { className: 'composer-toolbar' }, [
+          el('div', { className: 'mode-picker' }, [
+            el('button', { className: 'mode-button', attrs: { id: 'mode', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Permission mode (Shift+Tab to switch)' } }),
+            el('div', { className: 'mode-menu', attrs: { id: 'mode-menu', role: 'menu', hidden: '' } }),
+          ]),
+          el('p', { className: 'status', attrs: { id: 'status', role: 'status', 'aria-live': 'polite' } }),
+          el('button', { className: 'send-button', attrs: { id: 'send', type: 'submit', disabled: '', 'aria-label': 'Send', title: 'Send (Enter)' } }, [icon('send')]),
+          el('button', { className: 'send-button stop', attrs: { id: 'stop', type: 'button', hidden: '', 'aria-label': 'Stop', title: 'Stop (Esc)', 'aria-keyshortcuts': 'Escape' } }, [
+            icon('stop', 14),
+          ]),
+        ]),
       ]),
       el('p', { className: 'fineprint', text: 'Jarvis is AI and can make mistakes. Check every change before you allow it.' }),
     ]);
@@ -150,7 +202,7 @@
     const panel = el('aside', { className: 'panel', attrs: { id: 'panel', 'aria-label': 'Project', tabindex: '-1' } }, [
       el('div', { className: 'panel-head' }, [
         el('h2', { className: 'panel-heading', text: 'Project' }),
-        el('button', { className: 'link', text: 'Close', attrs: { id: 'panel-close', type: 'button' } }),
+        el('button', { className: 'icon-button', attrs: { id: 'panel-close', type: 'button', 'aria-label': 'Close the project panel', title: 'Close (Esc)' } }, [icon('close')]),
       ]),
       el('section', { className: 'panel-section' }, [el('h3', { className: 'panel-title', text: 'Folder' }), el('div', { attrs: { id: 'panel-folder' } })]),
       el('section', { className: 'panel-section' }, [
@@ -178,6 +230,18 @@
   const stopButton = $('#stop');
   const panel = $('#panel');
   const panelToggle = $('#panel-toggle');
+
+  // the message box floats over the end of the conversation: keep that much room below the last message
+  const mainColumn = $('.main-column');
+  const composerArea = $('#composer-area');
+  const fitComposerSpace = () => mainColumn.style.setProperty('--composer-space', `${composerArea.offsetHeight}px`);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitComposerSpace).observe(composerArea);
+  fitComposerSpace();
+  /** The message box grows with its text, up to 200px, then scrolls */
+  function fitInput() {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+  }
 
   function scrollToEnd() {
     transcript.scrollTop = transcript.scrollHeight;
@@ -311,8 +375,9 @@
     if (state.signedIn) {
       account.append(el('span', { className: 'muted email', text: state.email, attrs: { title: state.email } }));
       // on the website you sign out from JarvisAI itself; this tab only borrows that sign-in
-      account.append(web ? siteLink('Open JarvisAI', '/') : button('Sign out', () => void signOut(), 'link'));
+      account.append(web ? siteLink('Open JarvisAI', '/', 'ghost-button') : button('Sign out', () => void signOut(), 'ghost-button'));
     }
+    $('#title-folder').textContent = state.signedIn && state.folder ? state.folder.name : '';
     $('#new-task').disabled = !state.signedIn;
     const ready = Boolean(state.signedIn && state.folder);
     input.disabled = !ready;
@@ -344,9 +409,9 @@
     const count = state.changes.size;
     // (replaceChildren would show a null as the text "null", so the count is left out rather than passed as null)
     panelToggle.replaceChildren(
-      el('span', { className: 'panel-toggle-name', text: state.folder?.name ?? 'Project' }),
+      icon('panel'),
       ...(count ? [el('span', { className: 'panel-toggle-count', text: `${count} changed` })] : []),
-      el('span', { className: 'visually-hidden', text: ' (folder, mode and changes)' }),
+      el('span', { className: 'visually-hidden', text: `${state.folder?.name ?? 'Project'} (folder, mode and changes)` }),
     );
   }
 
@@ -689,6 +754,7 @@
       const actions = el('div', { className: 'actions' });
       const decide = (allowed) => {
         state.pendingDecision = null;
+        renderActivityPill();
         actions.replaceChildren(el('span', { className: allowed ? 'allowed' : 'denied', text: allowed ? 'Allowed' : 'Not allowed' }));
         card.classList.add('decided');
         resolve(allowed);
@@ -697,6 +763,7 @@
       actions.append(allow, button('Don’t allow', () => decide(false), 'button secondary'));
       card.append(actions);
       state.pendingDecision = decide;
+      renderActivityPill();
       addItem(card);
       allow.focus();
       setStatus('Waiting for you to allow or decline.');
@@ -848,17 +915,19 @@
     } catch {
       return 'Those tool arguments weren’t valid JSON. Try again.';
     }
-    const activity = (text) => addItem(el('div', { className: 'activity', text }));
+    // one tool row: a small icon for the kind of step, then what was done
+    const activity = (text, kind = 'info') =>
+      addItem(el('div', { className: `activity ${kind}` }, [icon(kind, 14, 'activity-icon'), el('span', { className: 'activity-text', text })]));
     try {
       switch (call.name) {
         case 'list_files':
-          activity(`Looked in ${args.path || '.'}`);
+          activity(`Looked in ${args.path || '.'}`, 'folder');
           return await listFolder(args.path);
         case 'read_file':
-          activity(`Read ${args.path}${args.start_line ? ` from line ${args.start_line}` : ''}`);
+          activity(`Read ${args.path}${args.start_line ? ` from line ${args.start_line}` : ''}`, 'file');
           return await readFile(args.path, args.start_line, args.end_line);
         case 'search':
-          activity(`Searched for “${args.query}”`);
+          activity(`Searched for “${args.query}”`, 'search');
           return await searchProject(args.query, args.path);
         case 'edit_file':
         case 'write_file':
@@ -878,7 +947,7 @@
       }
     } catch (error) {
       const message = error instanceof ToolError ? error.message : `That didn’t work: ${error instanceof Error ? error.message : String(error)}`;
-      activity(message);
+      activity(message, 'alert');
       return message;
     }
   }
@@ -931,6 +1000,16 @@
     sendButton.hidden = state.busy;
     stopButton.hidden = !state.busy;
     sendButton.disabled = input.disabled || !input.value.trim();
+    renderActivityPill();
+  }
+
+  /** The top bar's status pill: shown while Jarvis works, and "Needs you" while a change waits for Allow */
+  function renderActivityPill() {
+    const pill = $('#activity-pill');
+    const needsYou = Boolean(state.pendingDecision);
+    pill.hidden = !state.busy && !needsYou;
+    pill.dataset.state = needsYou ? 'needs-you' : 'working';
+    pill.replaceChildren(el('span', { className: 'dot', attrs: { 'aria-hidden': 'true' } }), el('span', { text: needsYou ? 'Needs you' : 'Working' }));
   }
 
   function newTask() {
@@ -1068,7 +1147,7 @@
 
   function renderMode() {
     const info = modeInfo(state.mode);
-    modeButton.replaceChildren(el('span', { text: info.label }), el('span', { className: 'chevron', text: '▾', attrs: { 'aria-hidden': 'true' } }));
+    modeButton.replaceChildren(el('span', { text: info.label }), icon('chevron', 14, 'chevron'));
     modeButton.setAttribute('aria-label', `Permission mode: ${info.label}. ${info.detail}`);
     modeButton.dataset.mode = state.mode;
     for (const option of document.querySelectorAll('.mode-option')) {
@@ -1170,8 +1249,23 @@
   panelToggle.addEventListener('click', () => setPanelOpen(true));
   $('#panel-close').addEventListener('click', closePanelSheet);
   $('#panel-backdrop').addEventListener('click', closePanelSheet);
+  // window shortcuts: Esc closes the sheet or menu, otherwise stops Jarvis; ⌘N / Ctrl+N new task; ⌘. / Ctrl+. the panel
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closePanelSheet();
+    if (event.key === 'Escape') {
+      if (document.body.classList.contains('panel-open')) closePanelSheet();
+      else if (!modeMenu.hidden) closeModeMenu();
+      else if (state.busy && !event.isComposing) stop();
+      return;
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      startNewTask();
+    } else if (event.key === '.' && !wideWindow.matches && !document.body.classList.contains('unavailable')) {
+      event.preventDefault();
+      if (document.body.classList.contains('panel-open')) closePanelSheet();
+      else setPanelOpen(true);
+    }
   });
   // grown wide: the panel is a column again, so the sheet (and the inert window behind it) goes away
   wideWindow.addEventListener('change', (event) => {
@@ -1188,10 +1282,14 @@
       return;
     }
     input.value = '';
+    fitInput();
     updateButtons();
     void runTask(text);
   });
-  input.addEventListener('input', updateButtons);
+  input.addEventListener('input', () => {
+    fitInput();
+    updateButtons();
+  });
   input.addEventListener('keydown', (event) => {
     // Shift+Tab switches to the next permission mode, as in Claude Code
     if (event.key === 'Tab' && event.shiftKey) {
@@ -1206,11 +1304,12 @@
     }
   });
   stopButton.addEventListener('click', stop);
-  $('#new-task').addEventListener('click', () => {
+  function startNewTask() {
     if (!state.signedIn) return;
     if (state.busy) stop();
     newTask();
-  });
+  }
+  $('#new-task').addEventListener('click', startNewTask);
   // closing the tab or window in the middle of a task: ask first (the files already changed stay changed)
   window.addEventListener('beforeunload', (event) => {
     if (!state.busy) return;

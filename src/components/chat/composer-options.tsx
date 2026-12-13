@@ -39,8 +39,11 @@ export function ComposerOptions({
   onPickProject,
   onNewProject,
   code,
+  inline = false,
 }: {
   code?: CodeOptions;
+  /** wide windows: the pills sit in the message box's toolbar (32 tall, no row of their own) */
+  inline?: boolean;
   projects: Project[];
   projectId: string | null;
   /** projects are chosen for a new chat; a chat keeps the project it started in */
@@ -67,7 +70,7 @@ export function ComposerOptions({
       accessibilityLabel={a11y}
       accessibilityState={{ expanded: sheet === key }}
       onPress={() => setSheet(key)}
-      style={(state) => [styles.pill, (hovered(state) || sheet === key) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
+      style={(state) => [styles.pill, inline && styles.inlinePill, (hovered(state) || sheet === key) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
       {leading}
       <Text numberOfLines={1} style={[styles.pillLabel, { color: dim ? c.muted : c.ink }]}>
         {label}
@@ -99,7 +102,7 @@ export function ComposerOptions({
   return (
     <>
       {showProject || code ? (
-        <View style={styles.bar}>
+        <View style={inline ? styles.inline : styles.bar}>
           <View style={styles.side}>
             {showProject
               ? pill('project', project?.name ?? 'No project', `Project: ${project?.name ?? 'none'}. Change project`, icon('folder', c.muted, 14))
@@ -209,7 +212,9 @@ const styles = StyleSheet.create({
   // sits just under the message box, inset so the pills line up with the box's rounded ends
   bar: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 8, marginTop: 4 },
   side: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 0 },
+  inline: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   pill: { minHeight: 36, maxWidth: 220, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 18 },
+  inlinePill: { minHeight: 32, maxWidth: 200, borderRadius: 16 },
   pillLabel: { flexShrink: 1, fontFamily: FONT.medium, fontSize: 13 },
   pressed: { opacity: 0.7 },
   backdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },

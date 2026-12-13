@@ -6,7 +6,13 @@ import { FONT, usePipColors } from '@/theme/pip';
 
 const hovered = (state: PressableStateCallbackType) => (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
-export type ChatActionsTarget = { id: string; title: string; projectId: string | null };
+export type ChatActionsTarget = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  /** open straight on the rename box (a click on the chat's title in the wide window's title bar) */
+  startAt?: 'rename';
+};
 
 type Props = {
   chat: ChatActionsTarget | null;
@@ -26,7 +32,7 @@ type Props = {
  */
 export function ChatActionsSheet({ chat, projects, onClose, onRename, onMove, onDelete, sheet = false }: Props) {
   const c = usePipColors();
-  const [step, setStep] = useState<'menu' | 'rename' | 'move'>('menu');
+  const [step, setStep] = useState<'menu' | 'rename' | 'move'>(chat?.startAt ?? 'menu');
   const [title, setTitle] = useState(chat?.title ?? '');
   if (!chat) return null;
 

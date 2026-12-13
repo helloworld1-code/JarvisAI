@@ -8,8 +8,8 @@ const PADDING_Y = 4;
 
 export type ComposerTextareaProps = Omit<TextInputProps, 'style' | 'multiline'> & {
   inputRef: RefObject<ComponentRef<typeof TextInput> | null>;
-  /** lines shown while empty: 1 in a chat, 2 on the empty home screen */
-  minLines?: 1 | 2;
+  /** lines shown while empty: 1 in a chat, 2 on the empty home screen (3 in a wide window) */
+  minLines?: 1 | 2 | 3;
   /** the most lines it grows to before scrolling (phones: 6); otherwise 40% of the window */
   maxLines?: number;
 };

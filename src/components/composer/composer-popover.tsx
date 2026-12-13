@@ -65,7 +65,8 @@ export function ComposerPopover({
   useEffect(() => {
     if (!visible || sheet) return;
     anchorRef.current?.measureInWindow((x, y, anchorWidth) => {
-      const menuWidth = Math.min(width, windowSize.width - 16);
+      // wide windows (1024 and up): every composer popover is at most 300 wide
+      const menuWidth = Math.min(windowSize.width >= 1024 ? Math.min(width, 300) : width, windowSize.width - 16);
       const wantedLeft = align === 'left' ? x : x + anchorWidth - menuWidth;
       const left = Math.max(8, Math.min(wantedLeft, windowSize.width - menuWidth - 8));
       setPosition({ left, bottom: Math.max(8, windowSize.height - y + 8), width: menuWidth });

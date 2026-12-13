@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
@@ -49,6 +49,8 @@ export function AppDialogHost() {
   const glass = useGlassMode();
   const dark = useIsDark();
   const cancel = dialog?.buttons.find((button) => button.style === 'cancel');
+  // wide windows (1024 and up): a 440-wide card with its buttons at the bottom right, sized to their labels
+  const wide = useWindowDimensions().width >= 1024;
 
   // Escape cancels on the web
   useEffect(() => {
@@ -77,11 +79,11 @@ export function AppDialogHost() {
         <View
           accessibilityViewIsModal
           accessibilityRole="alert"
-          style={[styles.card, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }, glassSurface(glass, c.card, dark, 'strong')]}>
+          style={[styles.card, wide && styles.wideCard, { backgroundColor: c.card, borderColor: c.rim, shadowColor: c.shadow }, glassSurface(glass, c.card, dark, 'strong')]}>
           <GlassBackdrop mode={glass} dark={dark} />
           <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>{dialog.title}</Text>
           {dialog.message ? <Text style={[styles.message, { color: c.muted }]}>{dialog.message}</Text> : null}
-          <View style={[styles.buttons, stacked && styles.buttonsStacked]}>
+          <View style={[styles.buttons, stacked ? styles.buttonsStacked : wide && styles.buttonsRight]}>
             {ordered.map((button) => {
               const destructive = button.style === 'destructive';
               const isCancel = button.style === 'cancel';
@@ -94,7 +96,7 @@ export function AppDialogHost() {
                   onPress={() => close(dialog, button)}
                   style={({ pressed }) => [
                     styles.button,
-                    !stacked && styles.buttonInRow,
+                    !stacked && (wide ? styles.buttonCompact : styles.buttonInRow),
                     { backgroundColor: background, borderColor: isCancel ? c.fieldRim : background },
                     pressed && styles.pressed,
                   ]}>
@@ -124,12 +126,15 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 14 },
     elevation: 12,
   },
+  wideCard: { maxWidth: 440 },
   title: { fontFamily: FONT.medium, fontSize: 18, lineHeight: 24, letterSpacing: -0.3 },
   message: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 21 },
   buttons: { flexDirection: 'row', gap: 10, marginTop: 14 },
   buttonsStacked: { flexDirection: 'column-reverse' },
   button: { minHeight: 46, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   buttonInRow: { flex: 1 },
+  buttonsRight: { justifyContent: 'flex-end' },
+  buttonCompact: { minHeight: 40, borderRadius: 20, paddingHorizontal: 18, minWidth: 88 },
   buttonLabel: { fontFamily: FONT.medium, fontSize: 15 },
   pressed: { opacity: 0.75 },
 });

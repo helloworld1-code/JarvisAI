@@ -45,7 +45,7 @@ export type CodeSideProps = {
 
 // ---- data
 
-function useBranch(folder: OpenFolder | null) {
+export function useBranch(folder: OpenFolder | null) {
   const [found, setFound] = useState<{ folder: OpenFolder; branch: string | null } | null>(null);
   useEffect(() => {
     if (!folder) return;
@@ -562,14 +562,15 @@ function FileEditor({ path, onClose, touch }: { path: string; onClose: () => voi
  * Files (which you can open and edit), and this chat's Changes. Its own column beside the chat (never on top of it),
  * a little narrower on smaller screens.
  */
-export function CodePanel(props: CodeSideProps & { narrow?: boolean; onClose?: () => void }) {
+export function CodePanel(props: CodeSideProps & { narrow?: boolean; onClose?: () => void; fill?: boolean }) {
   const c = usePipColors();
   const saves = useSaves();
   const letters = statusLetters(props.works, saves);
   return (
     <View
       accessibilityLabel="Session panel"
-      style={[styles.panel, props.narrow && styles.narrowPanel, { borderColor: c.rim, backgroundColor: c.sidebar }]}>
+      // fill: inside the wide window's right panel, which gives the width, the edge and the background
+      style={props.fill ? styles.fillPanel : [styles.panel, props.narrow && styles.narrowPanel, { borderColor: c.rim, backgroundColor: c.sidebar }]}>
       {props.editing && props.folder ? (
         <FileEditor key={props.editing} path={props.editing} onClose={() => props.onEdit(null)} />
       ) : (
@@ -711,6 +712,7 @@ export function SessionInfoSheet(props: CodeSideProps & { visible: boolean; tab:
 const styles = StyleSheet.create({
   panel: { width: 340, borderLeftWidth: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   narrowPanel: { width: 300 },
+  fillPanel: { flex: 1 },
   panelContent: { paddingVertical: 6 },
   panelTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingTop: 6 },
   panelTitle: { fontFamily: FONT.semibold, fontSize: 15 },

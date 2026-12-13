@@ -1,5 +1,8 @@
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::window::{Effect, EffectState};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 
 /// The site the main window shows. Its only access to Tauri's APIs is Jarvis Code's project folder: the folder dialog
 /// and files inside the folder you pick, never secret files and never commands (capabilities/main-folder.json).
@@ -9,6 +12,77 @@ const CONNECT_PATH: &str = "/connect-desktop";
 /// The site asks for the Jarvis Code window by going to this address; the app opens the window instead of the page
 const CODE_WINDOW_PATH: &str = "/desktop-code";
 
+/// What each window got from the system, told to its page as `window.__JARVIS_DESKTOP_CHROME__` (versions of the app
+/// before 11.1 don't set it, and the site then looks exactly as before).
+/// - material: "vibrancy" on macOS (Liquid Glass on macOS 26, the sidebar vibrancy material below that), "mica" on
+///   Windows 11, "none" on Windows 10 (the window stays opaque and native)
+/// - titleBar: "overlay" on macOS (the page runs under the window buttons and draws its own title bar), "native" on Windows
+struct Chrome {
+  material: &'static str,
+  title_bar: &'static str,
+  platform: &'static str,
+}
+
+/// The left edge of the macOS window buttons, in points from the window's left edge
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_X: f64 = 16.0;
+/// How tall the page's own title bar is in each window, so the window buttons sit in its middle
+const MAIN_TITLE_BAR: f64 = 48.0;
+const CODE_TITLE_BAR: f64 = 52.0;
+
+#[cfg(target_os = "macos")]
+fn chrome() -> Chrome {
+  Chrome { material: "vibrancy", title_bar: "overlay", platform: "macos" }
+}
+
+/// Mica only exists on Windows 11 (build 22000 and later); on Windows 10 the window stays opaque with its usual frame
+#[cfg(target_os = "windows")]
+fn chrome() -> Chrome {
+  let windows_11 = windows_version::OsVersion::current().build >= 22000;
+  Chrome { material: if windows_11 { "mica" } else { "none" }, title_bar: "native", platform: "windows" }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn chrome() -> Chrome {
+  Chrome { material: "none", title_bar: "native", platform: "other" }
+}
+
+impl Chrome {
+  /// The script that tells the page what the window got
+  fn script(&self) -> String {
+    format!(
+      "window.__JARVIS_DESKTOP_CHROME__ = Object.freeze({{ material: '{}', titleBar: '{}', platform: '{}' }});",
+      self.material, self.title_bar, self.platform
+    )
+  }
+
+  /// The window's material behind a see-through page. On macOS Tauri uses the first effect (Liquid Glass) on macOS 26
+  /// and later, and the second (the sidebar vibrancy material) on older versions.
+  fn effects(&self) -> WindowEffectsConfig {
+    let effects = match self.material {
+      "vibrancy" => vec![Effect::LiquidGlassRegular, Effect::Sidebar],
+      "mica" => vec![Effect::Mica],
+      _ => Vec::new(),
+    };
+    WindowEffectsConfig { effects, state: Some(EffectState::FollowsWindowActiveState), ..Default::default() }
+  }
+
+  /// Applies the material and the title bar style to a window being built. `title_bar` is the height of the page's own
+  /// title bar, used to centre the macOS window buttons in it.
+  fn apply<'a, R: Runtime, M: Manager<R>>(&self, builder: WebviewWindowBuilder<'a, R, M>, title_bar: f64) -> WebviewWindowBuilder<'a, R, M> {
+    let builder = if self.material == "none" { builder } else { builder.transparent(true).effects(self.effects()) };
+    #[cfg(target_os = "macos")]
+    let builder = builder
+      .title_bar_style(tauri::TitleBarStyle::Overlay)
+      .hidden_title(true)
+      // the buttons are about 14 points tall
+      .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS_X, ((title_bar - 14.0) / 2.0).round()));
+    #[cfg(not(target_os = "macos"))]
+    let _ = title_bar;
+    builder.initialization_script(self.script())
+  }
+}
+
 /// Opens the Jarvis Code window, or brings it forward if it's already open. It shows the app's own bundled page
 /// (desktop/code-window/desktop.html), never the website, and it is the only window allowed to use the folder, file, command and web
 /// request plugins (capabilities/code.json).
@@ -17,13 +91,13 @@ fn open_code_window(app: &AppHandle) -> tauri::Result<()> {
     let _ = window.unminimize();
     return window.set_focus();
   }
-  WebviewWindowBuilder::new(app, "code", WebviewUrl::App("desktop.html".into()))
+  let builder = WebviewWindowBuilder::new(app, "code", WebviewUrl::App("desktop.html".into()))
     .title("Jarvis Code")
     .inner_size(1100.0, 800.0)
     .min_inner_size(520.0, 560.0)
     .center()
-    .resizable(true)
-    .build()?;
+    .resizable(true);
+  chrome().apply(builder, CODE_TITLE_BAR).build()?;
   Ok(())
 }
 
@@ -55,14 +129,21 @@ pub fn run() {
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_store::Builder::new().build())
+    // remembers each window's size and place (and whether it was maximized) between launches; no page can use it
+    .plugin(
+      tauri_plugin_window_state::Builder::new()
+        .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+        .build(),
+    )
     .invoke_handler(tauri::generate_handler![connect_code_window])
     .setup(|app| {
       let site: Url = SITE.parse().expect("the site address is valid");
       let handle = app.handle().clone();
-      WebviewWindowBuilder::new(app, "main", WebviewUrl::External(site.clone()))
+      let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(site.clone()))
         .title("JarvisAI")
         .inner_size(1200.0, 800.0)
-        .min_inner_size(420.0, 600.0)
+        // the website's desktop layout starts at 1024; from 960 it shows its narrow layout
+        .min_inner_size(960.0, 640.0)
         .center()
         .resizable(true)
         // tells the site it's inside the desktop app (so "Continue with Google" goes through the browser), and that
@@ -88,8 +169,8 @@ pub fn run() {
             return false;
           }
           true
-        })
-        .build()?;
+        });
+      chrome().apply(builder, MAIN_TITLE_BAR).build()?;
       Ok(())
     })
     .run(tauri::generate_context!())

@@ -24,3 +24,9 @@ tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-http = "2"
 tauri-plugin-store = "2"
+# remembers the windows' size and place between launches (Rust only; no page is given access to it)
+tauri-plugin-window-state = "2"
+
+# tells Windows 11 (Mica) from Windows 10 (the window stays opaque)
+[target.'cfg(windows)'.dependencies]
+windows-version = "0.1"

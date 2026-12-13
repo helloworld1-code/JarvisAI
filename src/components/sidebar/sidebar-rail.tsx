@@ -5,7 +5,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AccountMenu } from '@/components/account-menu';
 import { WorkspaceSwitch } from '@/components/chat/workspace-switch';
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
+import { DataView } from '@/components/loading/data-view';
 import { focusRingStyle, useFocusRing } from '@/components/ui/focus-ring';
+import { OVERLAY_TITLE_BAR, dragRegion } from '@/hooks/use-desktop-chrome';
 import type { Workspace } from '@/lib/chat-history';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -77,6 +79,10 @@ type Props = {
   onLibrary: () => void;
   topInset: number;
   bottomInset: number;
+  /** the macOS desktop app: an empty band at the top for the window buttons, to drag the window by */
+  windowButtons?: boolean;
+  /** the desktop app's see-through window: the window's material shows behind the rail */
+  seeThrough?: boolean;
 };
 
 /**
@@ -94,6 +100,8 @@ export function SidebarRail({
   onLibrary,
   topInset,
   bottomInset,
+  windowButtons = false,
+  seeThrough = false,
 }: Props) {
   const c = usePipColors();
   const glass = useGlassMode();
@@ -104,12 +112,18 @@ export function SidebarRail({
       aria-label="Sidebar"
       style={[
         styles.rail,
-        { backgroundColor: c.sidebar, borderRightColor: c.rim, paddingTop: topInset + 4, paddingBottom: Math.max(bottomInset, 12) },
-        glassSurface(glass, c.sidebar, dark, 'strong'),
+        {
+          backgroundColor: seeThrough ? 'transparent' : c.sidebar,
+          borderRightColor: c.rim,
+          paddingTop: windowButtons ? topInset : topInset + 4,
+          paddingBottom: Math.max(bottomInset, 12),
+        },
+        seeThrough ? null : glassSurface(glass, c.sidebar, dark, 'strong'),
         // the tooltips reach over the chat beside the rail
         styles.overflowVisible,
       ]}>
-      <GlassBackdrop mode={glass} dark={dark} />
+      {seeThrough ? null : <GlassBackdrop mode={glass} dark={dark} />}
+      {windowButtons ? <DataView {...dragRegion(true)} style={styles.windowButtons} /> : null}
       <View style={styles.group}>
         <RailButton label="Open sidebar" shortcut={shortcutLabel('B')} icon={PanelLeftOpen} onPress={onExpand} />
         <WorkspaceSwitch vertical value={workspace} onChange={onWorkspace} />
@@ -136,6 +150,7 @@ export function SidebarRail({
 const styles = StyleSheet.create({
   rail: { width: RAIL_WIDTH, alignItems: 'center', borderRightWidth: StyleSheet.hairlineWidth, zIndex: 20 },
   overflowVisible: { overflow: 'visible' },
+  windowButtons: { alignSelf: 'stretch', height: OVERLAY_TITLE_BAR },
   group: { alignItems: 'center', gap: 4 },
   gap: { height: 8 },
   spacer: { flex: 1 },

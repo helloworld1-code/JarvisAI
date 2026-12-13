@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
-import { Stack, router, useSegments, type Href } from "expo-router";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { DefaultTheme, Stack, ThemeProvider, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import { Inter_400Regular, Inter_400Regular_Italic, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
@@ -19,10 +19,16 @@ import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
 import { setPreferencesUser } from "@/lib/preferences";
 import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 import { PipLoader } from "@/components/loading/pip-loader";
+import { DataView } from "@/components/loading/data-view";
+import { OVERLAY_TITLE_BAR, dragRegion, useDesktopChrome, useSeeThroughPage } from "@/hooks/use-desktop-chrome";
 
 // screens you can use while signed out
 // (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
 const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password", "desktop-signin"];
+
+// The desktop app with a see-through window (macOS vibrancy, Windows 11 Mica): screens draw their own colour, so only
+// the home screen's sidebar shows the window's material
+const SEE_THROUGH_THEME = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: "transparent" } };
 
 export default function RootLayout() {
   const scheme = useStableColorScheme();
@@ -50,6 +56,10 @@ export default function RootLayout() {
     GeistMono_400Regular,
   });
   const fontsReady = fontsLoaded || Boolean(fontError);
+  // the desktop app's window (macOS, Windows 11): its material behind the page, and on macOS the window buttons over it
+  const chrome = useDesktopChrome();
+  useSeeThroughPage(chrome.seeThrough);
+  const { width } = useWindowDimensions();
 
   // Everyone agrees to the current Terms of Use and Privacy Policy before using Jarvis. Email sign-ups agree while
   // creating the account; Google and GitHub sign-ups (and everyone, when the Terms change) agree here.
@@ -130,6 +140,11 @@ export default function RootLayout() {
     router.replace(redirectTo as Href);
   }, [redirectTo]);
 
+  // macOS app: the page runs under the window buttons. The wide home screen draws its own title bar there (its sidebar
+  // header and title bar leave room for the buttons and move the window); every other screen gets an empty title bar
+  // strip to drag the window by. Settings opens over the home screen, so it adds none.
+  const titleStrip = chrome.overlay && !(route === "(tabs)" && width >= 1024) && route !== "settings";
+
   // web: when you confirm your email in a new tab, the signed-out tab you left opens Jarvis
   useTakeOverVerifiedSignIn(sessionReady && !signedIn && route !== "verified", refetch);
 
@@ -162,35 +177,46 @@ export default function RootLayout() {
           ) : (
             <>
               <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: {
-                    backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
-                  },
-                  animation: "fade",
-                }}
-              >
-                <Stack.Screen name="index" />
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="login" />
-                <Stack.Screen name="register" />
-                <Stack.Screen name="forgot-password" />
-                <Stack.Screen name="reset-password" />
-                {/* on wide screens Settings is a window over the app, so the app stays drawn behind it (its own content
-                    background is see-through, or the page colour would hide the chat; phones draw their own page) */}
-                <Stack.Screen
-                  name="settings"
-                  options={{ presentation: "transparentModal", animation: "fade", contentStyle: { backgroundColor: "transparent" } }}
-                />
-                <Stack.Screen name="library" />
-                <Stack.Screen name="profile" />
-                <Stack.Screen name="terms" />
-                <Stack.Screen name="privacy" />
-                <Stack.Screen name="verified" />
-                <Stack.Screen name="desktop-signin" />
-                <Stack.Screen name="connect-desktop" />
-              </Stack>
+              <ThemeProvider value={chrome.seeThrough ? SEE_THROUGH_THEME : DefaultTheme}>
+                <View style={styles.app}>
+                  {titleStrip ? (
+                    <DataView
+                      {...dragRegion(true)}
+                      style={[styles.titleStrip, { backgroundColor: chrome.seeThrough ? "transparent" : PALETTE[scheme === "dark" ? "dark" : "light"].page }]}
+                    />
+                  ) : null}
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: {
+                        backgroundColor: PALETTE[scheme === "dark" ? "dark" : "light"].page,
+                      },
+                      animation: "fade",
+                    }}
+                  >
+                    <Stack.Screen name="index" />
+                    {/* the desktop app's see-through window: the home screen colours its own thread and leaves its sidebar clear */}
+                    <Stack.Screen name="(tabs)" options={chrome.seeThrough ? { contentStyle: { backgroundColor: "transparent" } } : undefined} />
+                    <Stack.Screen name="login" />
+                    <Stack.Screen name="register" />
+                    <Stack.Screen name="forgot-password" />
+                    <Stack.Screen name="reset-password" />
+                    {/* on wide screens Settings is a window over the app, so the app stays drawn behind it (its own content
+                        background is see-through, or the page colour would hide the chat; phones draw their own page) */}
+                    <Stack.Screen
+                      name="settings"
+                      options={{ presentation: "transparentModal", animation: "fade", contentStyle: { backgroundColor: "transparent" } }}
+                    />
+                    <Stack.Screen name="library" />
+                    <Stack.Screen name="profile" />
+                    <Stack.Screen name="terms" />
+                    <Stack.Screen name="privacy" />
+                    <Stack.Screen name="verified" />
+                    <Stack.Screen name="desktop-signin" />
+                    <Stack.Screen name="connect-desktop" />
+                  </Stack>
+                </View>
+              </ThemeProvider>
               <AgreementSheet
                 visible={needsAgreement && checkedRemembered && !readingDocument}
                 busy={agreementBusy}
@@ -208,3 +234,8 @@ export default function RootLayout() {
     </AppearancePreferencesProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  app: { flex: 1 },
+  titleStrip: { height: OVERLAY_TITLE_BAR },
+});

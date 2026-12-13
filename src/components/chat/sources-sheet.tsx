@@ -1,9 +1,11 @@
+import { X } from 'lucide-react-native';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { ReplyIcon } from '@/components/chat/reply-icons';
 import { SourceIcon } from '@/components/chat/source-icon';
+import { IconButton } from '@/components/ui/icon-button';
 import type { CitedSource } from '@/lib/jarvis-chat';
 import { openWebPage } from '@/lib/open-web-page';
 import { FONT, usePipColors } from '@/theme/pip';
@@ -79,6 +81,33 @@ export function SourcesSheet({
   );
 }
 
+/**
+ * The same list in the wide window's right panel (instead of the sheet): the selected answer's sources, with a close
+ * button. The panel around it gives the width, the edge and the background.
+ */
+export function SourcesPanel({ sources, onClose }: { sources: CitedSource[]; onClose: () => void }) {
+  const c = usePipColors();
+  const count = sources.length;
+  return (
+    <View accessibilityLabel="Sources" style={styles.panelBody}>
+      <View style={styles.panelTop}>
+        <View style={styles.heading}>
+          <Text accessibilityRole="header" style={[styles.panelTitle, { color: c.ink }]}>
+            Sources
+          </Text>
+          <Text style={[styles.count, { color: c.muted }]}>{`${count} web page${count === 1 ? '' : 's'} cited in this answer`}</Text>
+        </View>
+        <IconButton accessibilityLabel="Close the sources" icon={X} onPress={onClose} />
+      </View>
+      <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+        {sources.map((source) => (
+          <SourceRow key={source.id} source={source} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 function SourceRow({ source }: { source: CitedSource }) {
   const c = usePipColors();
   const where = source.publisher && source.publisher !== source.domain ? `${source.publisher} · ${source.domain}` : source.domain;
@@ -130,6 +159,9 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8,
   },
+  panelBody: { flex: 1 },
+  panelTop: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8, paddingTop: 8 },
+  panelTitle: { fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2 },
   grabber: { width: 40, height: 5, borderRadius: 3, alignSelf: 'center', marginBottom: 6 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 22, paddingRight: 16, paddingVertical: 10 },
   heading: { flex: 1, gap: 2 },

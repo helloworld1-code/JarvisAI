@@ -62,6 +62,8 @@ export type SidebarProps = {
 
   /** called before the account menu leaves the screen (closes the phone drawer) */
   onNavigate?: () => void;
+  /** the macOS desktop app: the header row leaves room for the window buttons and moves the window */
+  windowButtons?: boolean;
 };
 
 /**
@@ -81,12 +83,20 @@ export function Sidebar({
   projects,
   chats,
   onNavigate,
+  windowButtons = false,
 }: SidebarProps) {
   const searching = search.query.trim().length > 0;
   const active = projects.active;
   return (
     <View role="navigation" aria-label="Sidebar" style={styles.wrap}>
-      <SidebarHeader drawer={drawer} onCollapse={onCollapse} history={history} workspace={workspace} onWorkspace={onWorkspace} />
+      <SidebarHeader
+        drawer={drawer}
+        onCollapse={onCollapse}
+        history={history}
+        workspace={workspace}
+        onWorkspace={onWorkspace}
+        windowButtons={windowButtons}
+      />
 
       <View style={styles.top}>
         <NewChatButton label={workspace === 'code' ? 'New code chat' : 'New chat'} onPress={onNewChat} />

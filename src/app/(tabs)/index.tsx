@@ -28,11 +28,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import Head from 'expo-router/head';
 
-import { CodeFolderNote } from '@/components/chat/code-folder-note';
+import { HomeCodeNote } from '@/components/chat/code-folder-note';
+import { ComposerFooterLine } from '@/components/chat/composer-footer-line';
 import { HomeHero } from '@/components/chat/home-hero';
 import { ProjectBanner } from '@/components/chat/project-banner';
 import { CodePanel, SessionInfoSheet, type SideTab } from '@/components/chat/code-panel';
-import { CodeStatusPill, CodeWorkSummary, CodeWorkView, type CodeStatus } from '@/components/chat/code-work';
+import { CodeWorkSummary, CodeWorkView, type CodeStatus } from '@/components/chat/code-work';
+import { DesktopTitleBar } from '@/components/chat/desktop-title-bar';
+import { RightPanel } from '@/components/chat/right-panel';
 import { canOpenFolder, closeFolder, openFolder, pickFolder, subscribeToFolder } from '@/lib/code/folder';
 import {
   CODE_MODES,
@@ -55,8 +58,13 @@ import { PhoneTopBar } from '@/components/chat/phone-top-bar';
 import { useScreenReader } from '@/hooks/use-screen-reader';
 import { Sidebar, type SidebarProps } from '@/components/sidebar/sidebar';
 import { SidebarDrawer } from '@/components/sidebar/sidebar-drawer';
-import { useSidebarWidth } from '@/components/sidebar/sidebar-metrics';
+import { RAIL_WIDTH, shortcutLabel, useSidebarWidth } from '@/components/sidebar/sidebar-metrics';
+import { ResizeHandle } from '@/components/ui/resize-handle';
+import { canUseNewChatShortcut, useAppShortcuts } from '@/hooks/use-app-shortcuts';
+import { PANEL_RANGE, SIDEBAR_RANGE, usePaneWidths } from '@/hooks/use-pane-widths';
+import { OVERLAY_SIDEBAR_MIN, TRAFFIC_LIGHTS_INSET, useDesktopChrome } from '@/hooks/use-desktop-chrome';
 import { SidebarRail } from '@/components/sidebar/sidebar-rail';
+import { SearchPalette } from '@/components/sidebar/search-palette';
 import { useChatNavHistory, type ChatPlace } from '@/hooks/use-chat-nav-history';
 import { useSidebarCollapsed } from '@/hooks/use-sidebar-collapsed';
 import { personalInstructions, usePreferences, usePreferencesLoaded } from '@/lib/preferences';
@@ -76,7 +84,7 @@ import { ThreadFade } from '@/components/chat/thread-fade';
 import { UserMessage } from '@/components/chat/user-message';
 import { PlanCard, researchReplyText } from '@/components/chat/plan-card';
 import { SourcesButton } from '@/components/chat/sources-button';
-import { SourcesSheet } from '@/components/chat/sources-sheet';
+import { SourcesPanel, SourcesSheet } from '@/components/chat/sources-sheet';
 import { AUTO_MODEL_ID, getModelChoice, modelForMessage, modelName } from '@/lib/jarvis-models';
 import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { MessageActions } from '@/components/chat/message-actions';
@@ -84,7 +92,7 @@ import { ReplyActionButton } from '@/components/chat/reply-action-button';
 import { ReplyIcon } from '@/components/chat/reply-icons';
 import { replyLanguage } from '@/lib/speaking-voice';
 import { usePip } from '@/components/pip/use-pip';
-import { GlassBackdrop, GlassButton, GlassGroup, glassSurface, useGlassMode } from '@/components/glass';
+import { GlassBackdrop, glassSurface, useGlassMode } from '@/components/glass';
 import { DotWave } from '@/components/voice/dot-wave';
 import { FONT, PALETTE, useHydrated } from '@/theme/pip';
 import { ProjectEditorSheet, type ProjectDraft } from '@/components/project-editor-sheet';
@@ -334,10 +342,14 @@ export default function HomeScreen() {
   const [hoveredReply, setHoveredReply] = useState<number | null>(null);
   // the sidebar's search box, opened by its Search row (or Cmd/Ctrl+K on the web)
   const [searchOpen, setSearchOpen] = useState(false);
+  // wide windows: the same search as a centred box over the app (Cmd/Ctrl+K, or the sidebar's Search row)
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
   // wide windows: the sidebar collapsed to its 56-point rail (Cmd/Ctrl+B), remembered for each account
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
-  const sidebarWidth = useSidebarWidth();
+  // the wide window's sidebar and right panel: dragged wider or narrower on the web with a mouse, remembered here
+  const paneWidths = usePaneWidths();
+  const touchSidebarWidth = useSidebarWidth();
   // the chat whose "⋯" menu is open (Rename, Move to project, Delete)
   const [chatActions, setChatActions] = useState<ChatActionsTarget | null>(null);
   const [message, setMessage] = useState('');
@@ -619,9 +631,7 @@ export default function HomeScreen() {
     Keyboard.dismiss();
   };
 
-  // Cmd/Ctrl+K opens the chat search in the sidebar (the drawer on narrow windows, opening a collapsed sidebar) and puts
-  // the cursor in it; Cmd/Ctrl+B collapses or opens the sidebar (the drawer on narrow windows). Not while another screen
-  // (Settings) is open on top
+  // the keyboard shortcuts (useAppShortcuts, further down) stay quiet while another screen (Settings) is open on top
   const screenFocused = useRef(true);
   const searchInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   useFocusEffect(
@@ -632,28 +642,6 @@ export default function HomeScreen() {
       };
     }, []),
   );
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const onKey = (event: KeyboardEvent) => {
-      if (!screenFocused.current) return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 'k') {
-        event.preventDefault();
-        setShowProjects(false);
-        setSearchOpen(true);
-        if (window.innerWidth < 1024) setDrawerOpen(true);
-        else setSidebarCollapsed(false);
-        setTimeout(() => searchInputRef.current?.focus(), 0);
-      } else if (key === 'b') {
-        event.preventDefault();
-        if (window.innerWidth < 1024) setDrawerOpen((open) => !open);
-        else setSidebarCollapsed((collapsed) => !collapsed);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setSidebarCollapsed]);
 
   // Settings → Delete all chats: leave the open chat too, without saving it again
   useEffect(
@@ -1175,11 +1163,13 @@ export default function HomeScreen() {
   const showSide = (tab: SideTab, file: string | null = null) => {
     setSideTab(tab);
     setCodeEditing(file);
-    // wide screens: a third column beside the chat; phones: a sheet
-    if (width >= 1024) setPanelShown(true);
-    else setSideOpen(true);
+    // wide screens: the right panel (in place of a reply's sources, if they were open); phones: a sheet
+    if (width >= 1024) {
+      setSourcesShown(null);
+      setPanelShown(true);
+    } else setSideOpen(true);
   };
-  const toggleSide = () => (width >= 1024 ? setPanelShown(!panelShown) : setSideOpen((open) => !open));
+  const toggleSide = () => (width >= 1024 ? toggleRightPanel() : setSideOpen((open) => !open));
 
   /** Always allow on a change card: allows it and switches to Accept edits, so Jarvis stops asking */
   const alwaysAllow = (itemId: string, note?: string) => {
@@ -1498,6 +1488,13 @@ export default function HomeScreen() {
   };
 
   const wide = width >= 1024;
+  // the desktop app's window (wide layout only): seeThrough leaves the sidebar clear so the window's material shows
+  // (the thread keeps its own colour); windowButtons makes room for the macOS window buttons and lets the empty title
+  // bar and sidebar header move the window
+  const desktopChrome = useDesktopChrome();
+  const seeThrough = desktopChrome.seeThrough && wide;
+  const windowButtons = desktopChrome.overlay && wide;
+  const sidebarMin = windowButtons ? OVERLAY_SIDEBAR_MIN : SIDEBAR_RANGE.min;
   const icon = (name: IconName, fallback: string, color = colors.icon, size = 21) => {
     const platformName: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } = {
       ios: name,
@@ -1529,11 +1526,11 @@ export default function HomeScreen() {
     }
   };
 
-  const openSidebarSearch = () => {
-    setSidebarCollapsed(false);
-    setShowProjects(false);
-    setSearchOpen(true);
-    setTimeout(() => searchInputRef.current?.focus(), 0);
+  // wide windows search in the palette; narrower ones in the drawer's search box
+  const openSearchPalette = () => {
+    setSearchOpen(false);
+    setChatQuery('');
+    setPaletteOpen(true);
   };
   const openSidebarProjects = () => {
     setSidebarCollapsed(false);
@@ -1556,7 +1553,7 @@ export default function HomeScreen() {
     search: {
       open: searchOpen,
       query: chatQuery,
-      onToggle: () => chooseNavigation('Search'),
+      onToggle: () => (wide ? openSearchPalette() : chooseNavigation('Search')),
       onQuery: (text) => {
         setChatQuery(text);
         setShowProjects(false);
@@ -1691,9 +1688,25 @@ export default function HomeScreen() {
     undo: undoReply,
   });
 
+  // the project for a new chat, and Jarvis Code's folder: pills in the message box's toolbar in wide windows,
+  // a row under it on narrower ones
+  const composerOptions = (inline: boolean) => (
+    <ComposerOptions
+      inline={inline}
+      projects={projectStore.projects}
+      projectId={activeProjectId}
+      showProject={!incognitoMode && !hasConversation}
+      // a new chat can change project without losing what you've typed
+      onPickProject={setActiveProjectId}
+      onNewProject={() => openProjectEditor()}
+      code={codeActive ? { folder: codeFolder, busy: isSending, onPickFolder: () => void pickCodeFolder(), onCloseFolder: closeFolder } : undefined}
+    />
+  );
   const composerBox = (
     <Composer
       home={!hasConversation}
+      // wide windows: three lines tall on the empty screen
+      homeLines={wide ? 3 : 2}
       narrow={narrowThread}
       modelInHeader={narrowThread}
       maxWidth={narrowThread ? undefined : threadColumn}
@@ -1756,23 +1769,15 @@ export default function HomeScreen() {
               setTimeout(() => inputRef.current?.focus(), 0);
             },
       }}
-      footer={
-        // the project for a new chat, and Jarvis Code's folder, under the message box
-        <ComposerOptions
-          projects={projectStore.projects}
-          projectId={activeProjectId}
-          showProject={!incognitoMode && !hasConversation}
-          // a new chat can change project without losing what you've typed
-          onPickProject={setActiveProjectId}
-          onNewProject={() => openProjectEditor()}
-          code={
-            codeActive
-              ? { folder: codeFolder, busy: isSending, onPickFolder: () => void pickCodeFolder(), onCloseFolder: closeFolder }
-              : undefined
-          }
-        />
-      }
+      tools={wide ? composerOptions(true) : undefined}
+      footer={wide ? undefined : composerOptions(false)}
     />
+  );
+  // under the message box: wide windows say the folder and branch in Jarvis Code (or that Jarvis can be wrong)
+  const composerFooter = wide ? (
+    <ComposerFooterLine folder={codeFolderOpen ? codeFolder : null} />
+  ) : (
+    <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>Jarvis is AI and can make mistakes. Verify responses.</Text>
   );
 
   // ---- Jarvis Code's session panel and status
@@ -1794,6 +1799,57 @@ export default function HomeScreen() {
     },
     onCloseFolder: closeFolder,
   };
+
+  // ---- the wide window's right panel: its own column at 1280 and wider, sliding over the thread from 1024 to 1279
+  const panelDocked = width >= 1280;
+  // over the thread it opens only when asked (it would cover the chat); docked, it also opens by itself for Code work
+  const sessionPanelOpen = panelDocked ? panelShown : panelChoice === true;
+  // a reply's Sources take the panel while they are open (phones keep their sheet)
+  const rightPanelOpen = wide && (sourcesShown !== null || sessionPanelOpen);
+  const closeRightPanel = () => {
+    setSourcesShown(null);
+    setPanelShown(false);
+  };
+  function toggleRightPanel() {
+    if (rightPanelOpen) closeRightPanel();
+    else setPanelShown(true);
+  }
+  // another chat's sources never stay open
+  const [sourcesChat, setSourcesChat] = useState(activeConversationId);
+  if (sourcesChat !== activeConversationId) {
+    setSourcesChat(activeConversationId);
+    setSourcesShown(null);
+  }
+
+  useAppShortcuts(screenFocused, {
+    // the chat search in the sidebar (the drawer on narrow windows, opening a collapsed sidebar), with the cursor in it
+    search: () => {
+      if (window.innerWidth >= 1024) {
+        openSearchPalette();
+        return;
+      }
+      setShowProjects(false);
+      setSearchOpen(true);
+      setDrawerOpen(true);
+      setTimeout(() => searchInputRef.current?.focus(), 0);
+    },
+    toggleSidebar: () => {
+      if (window.innerWidth < 1024) setDrawerOpen((open) => !open);
+      else setSidebarCollapsed((collapsed) => !collapsed);
+    },
+    togglePanel: toggleSide,
+    chat: () => changeWorkspace('chat'),
+    code: () => changeWorkspace('code'),
+    settings: () => chooseNavigation('Settings'),
+    newChat: () => chooseNavigation('New chat'),
+    // not while voice mode or the sliding panel (which Escape closes) is on top
+    stop: () => {
+      if (!isSending || voiceModeOpen || (rightPanelOpen && !panelDocked)) return false;
+      stopReply();
+      return true;
+    },
+  });
+
   const lastCodeWork = activeMessages.findLast((turn) => turn.role === 'assistant')?.work;
   const codeStatus: CodeStatus | null =
     workspace !== 'code'
@@ -1826,6 +1882,23 @@ export default function HomeScreen() {
   const screenTitle = incognitoMode
     ? 'Temporary chat'
     : (hasConversation && openChat?.title) || (activeProject ? activeProject.name : wide ? 'New chat' : workspace === 'code' ? 'Jarvis Code' : 'Jarvis');
+  // the wide window's right panel: a reply's Sources while they are open, otherwise the Session panel (the folder,
+  // its files to edit yourself, and what changed)
+  const rightPanel = (mode: 'docked' | 'over') => (
+    <RightPanel
+      mode={mode}
+      width={canHover ? paneWidths.panel : PANEL_RANGE.initial}
+      resizable={canHover}
+      onResize={paneWidths.setPanel}
+      onClose={closeRightPanel}
+      reduceMotion={reduceMotion}>
+      {sourcesShown !== null ? (
+        <SourcesPanel sources={sourcesShown} onClose={() => setSourcesShown(null)} />
+      ) : (
+        <CodePanel {...codeSideProps} fill onClose={closeRightPanel} />
+      )}
+    </RightPanel>
+  );
   const openDrawer = () => {
     Keyboard.dismiss();
     setShowAllChats(false);
@@ -1840,10 +1913,11 @@ export default function HomeScreen() {
       style={[
         styles.screen,
         wide && styles.wideScreen,
-        { backgroundColor: colors.background, experimental_backgroundImage: colors.glow },
+        seeThrough ? null : { backgroundColor: colors.background, experimental_backgroundImage: colors.glow },
       ]}>
-      {/* dot-grid paper behind the chat (the sidebar covers it with its own colour) */}
-      <DotGrid />
+      {/* dot-grid paper behind the chat (the sidebar covers it with its own colour; in a see-through window it is drawn
+          in the thread's own column instead) */}
+      {seeThrough ? null : <DotGrid />}
       <Head>
         <title>{incognitoMode ? 'Temporary chat · JarvisAI' : activeProject ? `${activeProject.name} · JarvisAI` : 'JarvisAI'}</title>
       </Head>
@@ -1854,11 +1928,13 @@ export default function HomeScreen() {
           onExpand={() => setSidebarCollapsed(false)}
           newChatLabel={workspace === 'code' ? 'New code chat' : 'New chat'}
           onNewChat={() => chooseNavigation('New chat')}
-          onSearch={openSidebarSearch}
+          onSearch={openSearchPalette}
           onProjects={openSidebarProjects}
           onLibrary={() => chooseNavigation('Library')}
           topInset={insets.top}
           bottomInset={insets.bottom}
+          windowButtons={windowButtons}
+          seeThrough={seeThrough}
         />
       ) : wide ? (
         // the sidebar a step darker than the chat, with a hairline at most between them
@@ -1866,23 +1942,35 @@ export default function HomeScreen() {
           style={[
             styles.sidebar,
             {
-              width: sidebarWidth,
-              backgroundColor: colors.sidebar,
+              width: canHover ? Math.max(paneWidths.sidebar, sidebarMin) : touchSidebarWidth,
+              backgroundColor: seeThrough ? 'transparent' : colors.sidebar,
               borderRightColor: colors.border,
               paddingTop: insets.top + 4,
               paddingBottom: Math.max(insets.bottom, 8),
             },
-            glassSurface(glass, colors.sidebar, dark, 'strong'),
+            seeThrough ? null : glassSurface(glass, colors.sidebar, dark, 'strong'),
           ]}>
-          <GlassBackdrop mode={glass} dark={dark} />
-          <Sidebar {...sidebarProps} onCollapse={() => setSidebarCollapsed(true)} />
+          {seeThrough ? null : <GlassBackdrop mode={glass} dark={dark} />}
+          <Sidebar {...sidebarProps} windowButtons={windowButtons} onCollapse={() => setSidebarCollapsed(true)} />
+          {canHover ? (
+            <ResizeHandle
+              label="Resize the sidebar"
+              value={Math.max(paneWidths.sidebar, sidebarMin)}
+              min={sidebarMin}
+              max={SIDEBAR_RANGE.max}
+              initial={SIDEBAR_RANGE.initial}
+              onChange={paneWidths.setSidebar}
+              edge="right"
+            />
+          ) : null}
         </View>
       ) : null}
       <KeyboardAvoidingView
-        style={styles.screen}
+        style={[styles.screen, seeThrough && { backgroundColor: colors.background, experimental_backgroundImage: colors.glow }]}
         // "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts the composer
         behavior="padding"
         keyboardVerticalOffset={0}>
+        {seeThrough ? <DotGrid /> : null}
         {floatingBar ? (
           // phones and tablets in portrait: [☰] · the title with the model under it · [⋯] [✎], floating over the thread
           <PhoneTopBar
@@ -1902,89 +1990,23 @@ export default function HomeScreen() {
             {projectBanner}
           </PhoneTopBar>
         ) : (
-          <View style={[styles.headerSafeArea, { paddingTop: insets.top }]}>
-            <View style={styles.header}>
-              {wide ? null : (
-                <GlassButton accessibilityLabel="Open navigation" hitSlop={8} onPress={openDrawer}>
-                  {icon('line.3.horizontal', '☰', colors.icon, 20)}
-                </GlassButton>
-              )}
-              {/* the Chat / Code switch lives at the top of the sidebar (the drawer on phones) */}
-              <View style={wide ? styles.headerTitleBlockWide : styles.headerTitleBlock}>
-                <Text numberOfLines={1} style={[wide ? styles.headerTitleWide : styles.headerTitle, { color: colors.primaryText }]}>
-                  {screenTitle}
-                </Text>
-                {!wide && codeStatus && codeStatus !== 'idle' ? (
-                  <Text numberOfLines={1} style={[styles.headerStatusLine, { color: codeStatus === 'needs' ? colors.warning : codeStatus === 'error' ? colors.error : colors.tertiaryText }]}>
-                    {codeStatus === 'needs' ? 'Needs you' : codeStatus === 'running' ? 'Running' : 'Error'}
-                  </Text>
-                ) : null}
-              </View>
-              {wide && openChat ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Chat actions"
-                  hitSlop={6}
-                  onPress={() => setChatActions({ id: openChat.id, title: openChat.title, projectId: openChat.projectId ?? null })}
-                  style={(state) => [styles.headerMoreButton, isHovered(state) && { backgroundColor: colors.accentSoft }, state.pressed && styles.pressed]}>
-                  {icon('ellipsis', '⋯', colors.secondaryText, 18)}
-                </Pressable>
-              ) : null}
-              {wide && codeStatus ? <CodeStatusPill status={codeStatus} /> : null}
-              {/* the right-hand buttons: one glass group (on a phone, each a glass circle) */}
-              <GlassGroup spacing={6} style={styles.headerActions}>
-              {codeSideAvailable && !wide ? (
-                <GlassButton
-                  accessibilityLabel="Session info"
-                  accessibilityHint="Shows the folder, its files and the changes"
-                  ariaExpanded={sideOpen}
-                  hitSlop={8}
-                  onPress={() => showSide(sideTab)}>
-                  {icon('info.circle', 'ⓘ', colors.icon, 20)}
-                </GlassButton>
-              ) : codeSideAvailable ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Session panel"
-                  accessibilityHint="Shows or hides the folder, its files and the changes"
-                  accessibilityState={{ expanded: panelShown }}
-                  hitSlop={8}
-                  onPress={toggleSide}
-                  style={(state) => [
-                    styles.headerButton,
-                    isHovered(state) && { backgroundColor: colors.accentSoft },
-                    panelShown && { backgroundColor: colors.accentSoft },
-                    state.pressed && styles.pressed,
-                  ]}>
-                  {icon('sidebar.right', '▥', colors.icon, 19)}
-                </Pressable>
-              ) : null}
-              {/* switched on it is a solid ink circle (only the primary action gets tinted glass) */}
-              <GlassButton
-                accessibilityLabel={incognitoMode ? 'Turn off incognito mode' : 'Turn on incognito mode'}
-                selected={incognitoMode}
-                solid={incognitoMode ? { fill: colors.primaryText } : undefined}
-                hitSlop={8}
-                onPress={toggleIncognito}>
-                {icon('eyeglasses', '◉', incognitoMode ? colors.buttonText : colors.icon, 20)}
-              </GlassButton>
-              {wide ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="New chat"
-                  onPress={() => chooseNavigation('New chat')}
-                  style={(state) => [
-                    styles.headerButton,
-                    isHovered(state) && { backgroundColor: colors.accentSoft },
-                    state.pressed && styles.pressed,
-                  ]}>
-                  {icon('square.and.pencil', '✎', colors.icon, 19)}
-                </Pressable>
-              ) : null}
-              </GlassGroup>
-            </View>
+          // wide windows: the title bar over the thread
+          <DesktopTitleBar
+            topInset={insets.top}
+            title={screenTitle}
+            onRename={openChat ? () => setChatActions({ id: openChat.id, title: openChat.title, projectId: openChat.projectId ?? null, startAt: 'rename' }) : undefined}
+            onChatActions={openChat ? () => setChatActions({ id: openChat.id, title: openChat.title, projectId: openChat.projectId ?? null }) : undefined}
+            codeStatus={codeStatus}
+            panel={{ open: rightPanelOpen, onToggle: toggleRightPanel }}
+            incognito={{ on: incognitoMode, onToggle: toggleIncognito }}
+            onNewChat={() => chooseNavigation('New chat')}
+            newChatLabel={workspace === 'code' ? 'New code chat' : 'New chat'}
+            newChatShortcut={canUseNewChatShortcut() ? shortcutLabel('N') : undefined}
+            windowDrag={windowButtons}
+            // the window buttons reach past the closed sidebar's rail into the bar
+            leadingInset={windowButtons && sidebarCollapsed ? TRAFFIC_LIGHTS_INSET - RAIL_WIDTH : 0}>
             {projectBanner}
-          </View>
+          </DesktopTitleBar>
         )}
 
         {hasConversation ? (
@@ -2225,13 +2247,19 @@ export default function HomeScreen() {
         ) : (
           <ScrollView
             style={styles.contentScroll}
-            contentContainerStyle={[styles.contentContainer, styles.homeContentContainer, floatingBar && { paddingTop: phoneBarHeight }]}
+            contentContainerStyle={[
+              styles.contentContainer,
+              styles.homeContentContainer,
+              floatingBar && { paddingTop: phoneBarHeight },
+              wide && { paddingHorizontal: threadPad },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             <View style={styles.heroArea}>
               <HomeHero
                 pip={pip}
                 phone={narrowThread}
+                desktop={wide}
                 width={Math.min(width - 32, 520)}
                 incognito={incognitoMode}
                 online={isOnline}
@@ -2239,9 +2267,16 @@ export default function HomeScreen() {
                 greeting={greeting(dayPart, firstName)}
                 onReload={reloadJarvis}
                 reloadIcon={icon('wifi.slash', '⚠', colors.primaryText, 16)}
-                codeNote={<CodeFolderNote folderName={codeActive ? (codeFolder?.name ?? null) : undefined} onPickFolder={() => void pickCodeFolder()} />}
+                codeNote={
+                  <HomeCodeNote wide={wide} folderName={codeActive ? (codeFolder?.name ?? null) : undefined} onPickFolder={() => void pickCodeFolder()} />
+                }
               />
-              {centerComposer ? <View style={styles.centeredComposer}>{composerBox}</View> : null}
+              {centerComposer ? (
+                <View style={[styles.centeredComposer, { maxWidth: threadColumn }]}>
+                  {composerBox}
+                  {composerFooter}
+                </View>
+              ) : null}
             </View>
           </ScrollView>
         )}
@@ -2250,7 +2285,8 @@ export default function HomeScreen() {
           style={[
             styles.composerArea,
             {
-              paddingBottom: Math.max(insets.bottom, 12) + 8,
+              // wide windows: the message box sits low, with only its footer line under it
+              paddingBottom: wide ? Math.max(insets.bottom, 4) + 4 : Math.max(insets.bottom, 12) + 8,
               paddingHorizontal: threadPad,
               backgroundColor: colors.background,
             },
@@ -2279,16 +2315,11 @@ export default function HomeScreen() {
               <SystemNote text={commandNote} />
             </View>
           ) : null}
-          <Text style={[styles.disclaimer, { color: colors.tertiaryText }]}>
-            Jarvis is AI and can make mistakes. Verify responses.
-          </Text>
+          {centerComposer ? null : composerFooter}
         </View>
+        {rightPanelOpen && !panelDocked ? rightPanel('over') : null}
       </KeyboardAvoidingView>
-      {codeSideAvailable && wide && panelShown ? (
-        // Jarvis Code's session panel, a third column beside the chat (like the sidebar, it never covers the chat):
-        // the folder, its files to edit yourself, and what changed. The panel button in the header hides it.
-        <CodePanel {...codeSideProps} narrow={width < 1280} onClose={() => setPanelShown(false)} />
-      ) : null}
+      {rightPanelOpen && panelDocked ? rightPanel('docked') : null}
       {codeSideAvailable && !wide ? (
         <SessionInfoSheet {...codeSideProps} visible={sideOpen} tab={sideTab} onTab={setSideTab} onClose={() => setSideOpen(false)} />
       ) : null}
@@ -2305,7 +2336,7 @@ export default function HomeScreen() {
       ) : null}
 
       <ChatActionsSheet
-        key={chatActions?.id ?? 'none'}
+        key={chatActions ? `${chatActions.id}-${chatActions.startAt ?? 'menu'}` : 'none'}
         chat={chatActions}
         sheet={narrowThread}
         projects={projectStore.projects}
@@ -2330,7 +2361,20 @@ export default function HomeScreen() {
 
       <MessageActionsSheet actions={messageSheet} onClose={() => setMessageSheet(null)} />
 
-      <SourcesSheet sources={sourcesShown ?? []} visible={sourcesShown !== null} wide={wide} onClose={() => setSourcesShown(null)} />
+      {/* wide windows: Cmd/Ctrl+K and the sidebar's Search, over the app (the same chats the sidebar lists) */}
+      {paletteOpen && wide ? (
+        <SearchPalette
+          chats={visibleConversations}
+          onClose={() => setPaletteOpen(false)}
+          onOpen={(id) => {
+            const conversation = visibleConversations.find((item) => item.id === id);
+            if (conversation) openConversation(conversation);
+          }}
+        />
+      ) : null}
+
+      {/* phones and narrow windows: a reply's sources as a sheet (wide windows show them in the right panel) */}
+      <SourcesSheet sources={sourcesShown ?? []} visible={sourcesShown !== null && !wide} wide={false} onClose={() => setSourcesShown(null)} />
 
       {/* phones: the "/" commands as a sheet to search, from + → Commands or /help */}
       <CommandSheet visible={slash.sheetOpen} onClose={slash.closeSheet} itemsFor={slash.itemsFor} onPick={slash.pickFromSheet} />
@@ -2362,15 +2406,6 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  headerSafeArea: { width: '100%' },
-  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16 },
-  headerButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   contentScroll: { flex: 1 },
   contentContainer: { flexGrow: 1, justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 0, paddingBottom: 20 },
   homeContentContainer: { justifyContent: 'center', paddingBottom: 12 },
@@ -2397,15 +2432,8 @@ const styles = StyleSheet.create({
   sidebar: { borderRightWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8 },
   recordingWave: { flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 6 },
   recordingTime: { fontFamily: FONT.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  headerTitleBlock: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
-  headerMoreButton: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  headerTitleBlockWide: { flexShrink: 1, minWidth: 0, justifyContent: 'center' },
-  headerTitle: { textAlign: 'center', fontFamily: FONT.medium, fontSize: 17, letterSpacing: -0.3 },
-  headerTitleWide: { fontFamily: FONT.medium, fontSize: 15, letterSpacing: -0.2, paddingLeft: 8 },
-  headerStatusLine: { fontFamily: FONT.medium, fontSize: 12, lineHeight: 15, marginTop: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   wideColumn: { maxWidth: 760 },
-  centeredComposer: { width: '100%', maxWidth: 640, alignItems: 'center', marginTop: 22 },
+  centeredComposer: { width: '100%', alignItems: 'center', gap: 8, marginTop: 24 },
   codeElsewhereNote: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 18, textAlign: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8, alignSelf: 'center' },
   heroArea: { width: '100%', alignItems: 'center', paddingTop: 8 },
 });

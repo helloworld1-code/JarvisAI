@@ -2,14 +2,15 @@ import { Code } from 'lucide-react-native';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { shortcutLabel } from '@/components/sidebar/sidebar-metrics';
 import { ChatBubbleIcon } from '@/components/ui/chat-bubble-icon';
 import { focusRingStyle, useFocusRing, useWebTitle } from '@/components/ui/focus-ring';
 import type { Workspace } from '@/lib/chat-history';
 import { usePipColors } from '@/theme/pip';
 
-const OPTIONS: { value: Workspace; label: string }[] = [
-  { value: 'chat', label: 'Jarvis Chat' },
-  { value: 'code', label: 'Jarvis Code' },
+const OPTIONS: { value: Workspace; label: string; key: string }[] = [
+  { value: 'chat', label: 'Jarvis Chat', key: '1' },
+  { value: 'code', label: 'Jarvis Code', key: '2' },
 ];
 
 /**
@@ -36,6 +37,7 @@ export function WorkspaceSwitch({
         <SwitchOption
           key={option.value}
           label={option.label}
+          shortcut={shortcutLabel(option.key)}
           kind={option.value}
           selected={option.value === value}
           vertical={vertical}
@@ -48,12 +50,15 @@ export function WorkspaceSwitch({
 
 function SwitchOption({
   label,
+  shortcut,
   kind,
   selected,
   vertical,
   onPress,
 }: {
   label: string;
+  /** the tooltip's keyboard shortcut (Cmd/Ctrl+1 and 2, on the web) */
+  shortcut: string;
   kind: Workspace;
   selected: boolean;
   vertical: boolean;
@@ -63,7 +68,7 @@ function SwitchOption({
   const ref = useRef<ComponentRef<typeof View>>(null);
   const [hovered, setHovered] = useState(false);
   const { focusVisible, onFocus, onBlur } = useFocusRing();
-  useWebTitle(ref, label);
+  useWebTitle(ref, `${label} (${shortcut})`);
   const color = selected || hovered ? c.ink : c.muted;
   // phones: the 24-point buttons still answer taps across 44 points
   const slop = Platform.OS === 'web' ? 2 : vertical ? { left: 8, right: 8, top: 2, bottom: 2 } : { top: 10, bottom: 10, left: 2, right: 2 };
