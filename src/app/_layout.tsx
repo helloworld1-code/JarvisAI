@@ -9,7 +9,7 @@ import { PALETTE, useHydrated } from "@/theme/pip";
 import { AppDialogHost, appAlert } from "@/components/app-dialog";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
 import { useStableColorScheme } from "@/components/auth/auth-ui";
-import { AppearancePreferencesProvider } from "@/context/appearance-preferences";
+import { AppearancePreferencesProvider, useThemePreference } from "@/context/appearance-preferences";
 import { GlassEffectProvider } from "@/context/glass-effect";
 import { SavedRepliesProvider } from "@/context/saved-replies";
 import { apiJson } from "@/lib/api";
@@ -20,7 +20,7 @@ import { setPreferencesUser } from "@/lib/preferences";
 import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 import { PipLoader } from "@/components/loading/pip-loader";
 import { DataView } from "@/components/loading/data-view";
-import { OVERLAY_TITLE_BAR, dragRegion, useDesktopChrome, useSeeThroughPage } from "@/hooks/use-desktop-chrome";
+import { OVERLAY_TITLE_BAR, dragRegion, followAppTheme, setAppScheme, useAppScheme, useDesktopChrome, useSeeThroughPage } from "@/hooks/use-desktop-chrome";
 
 // screens you can use while signed out
 // (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
@@ -59,6 +59,9 @@ export default function RootLayout() {
   // the desktop app's window (macOS, Windows 11): its material behind the page, and on macOS the window buttons over it
   const chrome = useDesktopChrome();
   useSeeThroughPage(chrome.seeThrough);
+  // this layout sits outside the appearance settings, so its own scheme is the system's: the title strip under the
+  // macOS window buttons takes the theme the app shows instead
+  const shownScheme = useAppScheme() ?? (scheme === "dark" ? "dark" : "light");
 
   const { width } = useWindowDimensions();
 
@@ -184,7 +187,7 @@ export default function RootLayout() {
                   {titleStrip ? (
                     <DataView
                       {...dragRegion(true)}
-                      style={[styles.titleStrip, { backgroundColor: chrome.seeThrough ? "transparent" : PALETTE[scheme === "dark" ? "dark" : "light"].page }]}
+                      style={[styles.titleStrip, { backgroundColor: chrome.seeThrough ? "transparent" : PALETTE[shownScheme].page }]}
                     />
                   ) : null}
                   <Stack
@@ -249,10 +252,16 @@ const styles = StyleSheet.create({
  */
 function PageColorScheme() {
   const scheme = useStableColorScheme();
+  const preference = useThemePreference();
   const hydrated = useHydrated();
   useEffect(() => {
     if (typeof document === "undefined" || !hydrated) return;
     document.documentElement.style.colorScheme = scheme === "dark" ? "dark" : "light";
+    // the desktop app: the window's glass follows the picked theme too (or the sidebar stays solid while they differ)
+    setAppScheme(scheme === "dark" ? "dark" : "light");
   }, [scheme, hydrated]);
+  useEffect(() => {
+    if (hydrated) followAppTheme(preference);
+  }, [preference, hydrated]);
   return null;
 }
