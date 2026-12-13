@@ -9,6 +9,8 @@ Needs [Node.js](https://nodejs.org) 18.17 or newer.
 npm install -g jarvisai-code
 ```
 
+The same command updates it later. `jarvis --version` shows which version you have (the latest is 11.1.0).
+
 If that fails with `EACCES: permission denied` (common on Macs where Node was installed from the official
 installer), either run it without installing, with `npx jarvisai-code` in place of `jarvis`, or let npm install into
 your home folder (npm's recommended fix; no `sudo` needed):
@@ -41,11 +43,17 @@ cat app.js | jarvis --code "find the bug"  # ask about piped text (up to 20,000 
 jarvis usage                              # how much of your 5-hour limit is left
 ```
 
-Type `/` to see the commands: `/model` picks the AI model, `/mode` picks how much Jarvis Code asks first, `/code` and
-`/chat` switch between Jarvis Code and Jarvis Chat, `/new` starts a new conversation, and `/help` lists the keys.
-`/plan <task>` asks Jarvis Code for a plan before it changes anything. `/summarize`, `/explain`, `/translate <language>`,
-`/review`, `/test` and `/explain-code` send a ready-made request. Typing part of a name is enough: `/ec` finds
-`/explain-code`.
+Type `/` to see the commands. They come from the same list as the `/` menu on the website and in the apps, so a
+command works the same way everywhere it exists; the terminal shows the ones it can run:
+
+| Group | Commands |
+|---|---|
+| Chat | `/model` picks the AI model. `/summarize`, `/explain` and `/translate <language>` send a ready-made request about the conversation or the last reply. |
+| Code | `/mode` picks how much Jarvis Code asks first. `/plan <task>` asks for a plan before anything changes. `/review`, `/test` and `/explain-code` send a ready-made request about your code. |
+| Conversation | `/new` starts a new conversation, `/clear` clears the screen, `/code` and `/chat` switch between Jarvis Code and Jarvis Chat. |
+| App | `/usage` shows how much of your 5-hour limit is left, `/help` lists the commands and keys, `/logout` signs this terminal out, `/exit` quits. |
+
+Typing part of a name is enough: `/ec` finds `/explain-code`.
 
 | Key | What it does |
 |---|---|
@@ -54,6 +62,7 @@ Type `/` to see the commands: `/model` picks the AI model, `/mode` picks how muc
 | Esc | Stop a reply, or clear what you typed |
 | ↑ ↓ | Messages you sent before, or move in a menu |
 | `\` then Enter | A new line in your message (pasting several lines works too) |
+| Tab | Finish a `/` command |
 
 ## Jarvis Code and your files
 
