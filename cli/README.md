@@ -81,5 +81,8 @@ Every change is shown as a diff before it's made. It never opens files outside t
 are refused too) or secret files such as `.env` files, keys and the `.git` folder. A command stops after 2 minutes,
 and Ctrl+C or Esc stops it sooner. Commands run with your own permissions, so read them before you say yes.
 
+The terminal is the only place Jarvis Code runs commands. On the website (Chrome or Edge on a computer) and in the
+Mac and Windows apps it can open a folder and edit its files in the chat, but it tells you which commands to run.
+
 The same free AI models and limits apply as in the app. The folders you let Jarvis Code work in, your mode and your
 model are kept in `~/.config/jarvisai/settings.json`.
