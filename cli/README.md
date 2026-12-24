@@ -40,7 +40,7 @@ jarvis                                    # start Jarvis here (Shift+Tab or /cod
 jarvis --code                             # start in Jarvis Code, working on this folder
 jarvis "what's the difference between let and const?"
 cat app.js | jarvis --code "find the bug"  # ask about piped text (up to 20,000 characters)
-jarvis usage                              # how much of your 5-hour limit is left
+jarvis usage                              # how much of your 5-hour and weekly limits is used
 ```
 
 Type `/` to see the commands. They come from the same list as the `/` menu on the website and in the apps, so a
@@ -51,7 +51,7 @@ command works the same way everywhere it exists; the terminal shows the ones it 
 | Chat | `/model` picks the AI model. `/summarize`, `/explain` and `/translate <language>` send a ready-made request about the conversation or the last reply. |
 | Code | `/mode` picks how much Jarvis Code asks first. `/plan <task>` asks for a plan before anything changes. `/review`, `/test` and `/explain-code` send a ready-made request about your code. |
 | Conversation | `/new` starts a new conversation, `/clear` clears the screen, `/code` and `/chat` switch between Jarvis Code and Jarvis Chat. |
-| App | `/usage` shows how much of your 5-hour limit is left, `/help` lists the commands and keys, `/logout` signs this terminal out, `/exit` quits. |
+| App | `/usage` shows how much of your 5-hour and weekly limits is used, `/help` lists the commands and keys, `/logout` signs this terminal out, `/exit` quits. |
 
 Typing part of a name is enough: `/ec` finds `/explain-code`.
 

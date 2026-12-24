@@ -4,16 +4,33 @@
  * real inboxes. From server/: npm run check:code
  *
  * Makes two throwaway accounts (random passwords, never printed), confirms them through Mailpit and deletes them at
- * the end. Two checks ask a real free Groq model for one step each, so they use two requests of the free allowance.
- * Exits with code 1 if any check fails.
+ * the end. A stand-in answers for the AI service; with REAL_MODEL=1 two checks ask a real free Groq model for one step
+ * each instead, which uses two requests of the free allowance. Exits with code 1 if any check fails.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 
 import { env } from '../src/env.js';
 import { prisma } from '../src/lib/prisma.js';
 import { CAPTCHA_HEADER, startOwnApi } from './own-api.js';
 
-const ownApi = await startOwnApi(4103);
+// ---------- the stand-in for the AI service: the first model's allowance is used up, the next one uses a tool, then answers
+const asked: string[] = [];
+const fake = createServer(async (request, response) => {
+  let text = '';
+  for await (const chunk of request) text += chunk;
+  const { model, messages } = JSON.parse(text) as { model: string; messages: { role: string }[] };
+  asked.push(model);
+  const usedUp = model === 'openai/gpt-oss-120b';
+  const list = { id: 'call_1', type: 'function', function: { name: 'list_files', arguments: '{}' } };
+  const message = messages.at(-1)?.role === 'tool' ? { content: 'There are three.' } : { content: '', tool_calls: [list] };
+  response.writeHead(usedUp ? 429 : 200, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(usedUp ? { error: { message: 'used up' } } : { model, choices: [{ message, finish_reason: 'stop' }], usage: { total_tokens: 42 } }));
+});
+const real = process.env.REAL_MODEL === '1';
+if (!real) await new Promise<void>((resolve) => fake.listen(4556, resolve));
+
+const ownApi = await startOwnApi(4103, real ? {} : { GROQ_BASE_URL: 'http://localhost:4556', GROQ_API_KEY: 'fake-key-for-checks' });
 const API = ownApi.url;
 const MAIL = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 const ORIGIN = env.APP_ORIGINS[0] ?? 'http://localhost:8081';
@@ -124,13 +141,13 @@ async function run() {
   const tooLong = [{ role: 'user', content: 'Read this.' }, { role: 'assistant', content: '', tool_calls: [{ id: 'c1', name: 'read_file', arguments: '{"path":"a.ts"}' }] }, { role: 'tool', tool_call_id: 'c1', content: 'x'.repeat(18_500) }];
   check('Steps too long for the free plan are refused (400)', (await step({ token }, { messages: tooLong })).status === 400);
 
-  // ---- two real steps with a free model
+  // ---- two steps with a model
   const countBefore = await dailyCount(a.email);
   const project = { name: 'demo-app', files: 'package.json\nsrc/\nREADME.md' };
   const first = await step({ token }, { messages: task, project });
   const firstBody = (await first.json()) as { message?: { content: string; tool_calls: { id: string; name: string; arguments: string }[] }; error?: string; retryAfter?: number };
   const call1 = firstBody.message?.tool_calls[0];
-  check('A real step comes back with a tool call', first.status === 200 && call1?.name === 'list_files', first.status === 200 ? JSON.stringify(firstBody.message).slice(0, 160) : `status ${first.status} ${firstBody.error ?? ''}`);
+  check('A step comes back with a tool call', first.status === 200 && call1?.name === 'list_files', first.status === 200 ? JSON.stringify(firstBody.message).slice(0, 160) : `status ${first.status} ${firstBody.error ?? ''}`);
 
   if (call1) {
     const withResult = [
@@ -143,6 +160,8 @@ async function run() {
     check('Sending the tool\'s result back gets the next step', second.status === 200 && !!secondBody.message, `status ${second.status} ${secondBody.error ?? ''}`);
     check('Each answered step counts once toward the daily limit', (await dailyCount(a.email)) - countBefore === (second.status === 200 ? 2 : 1));
   }
+
+  if (!real) check('When a model is used up, the next one answers', asked.slice(0, 2).join() === 'openai/gpt-oss-120b,qwen/qwen3.8-27b', asked.join());
 
   // ---- signing the app out
   const signOut = await call({ token }, 'POST', '/api/me/sign-out');
@@ -161,6 +180,7 @@ try {
   await prisma.user.deleteMany({ where: { email: { in: emails } } }).catch(() => undefined);
   await prisma.$disconnect();
   ownApi.stop();
+  fake.close();
 }
 
 const width = Math.max(...results.map((result) => result.name.length));

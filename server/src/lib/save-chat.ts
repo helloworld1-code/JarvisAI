@@ -11,20 +11,23 @@ import { prisma } from './prisma.js';
  *  - if both have new messages, the stored ones are kept as a chat of their own, "Trip (other copy)".
  * A finished research answer also stays when a device that doesn't have it yet, or lost it, saves the chat.
  */
-type Details = Pick<ChatConversation, 'title' | 'mode' | 'projectId' | 'createdAt' | 'updatedAt'>;
+/** Without a title, the chat keeps the title and project it has */
+type Details = Pick<ChatConversation, 'mode' | 'createdAt' | 'updatedAt'> & Partial<Pick<ChatConversation, 'title' | 'projectId'>>;
 type Turn = { role: string; content: string; attachments?: { name: string }[]; sources?: unknown; run?: { id: string; status: string; seq: number }; work?: unknown };
 type StoredChat = ChatConversation & { messages: ChatMessage[] };
 
 const COPY = ' (other copy)';
 const withMessages = { messages: { orderBy: { position: 'asc' } } } as const;
 
-/** False when the chat belongs to someone else (nothing is changed then) */
+/** False when the chat belongs to someone else, or is new and has no title (nothing is changed then) */
 export async function saveChat(userId: string, id: string, details: Details, turns: Turn[]) {
   return prisma.$transaction(
     async (tx) => {
       await oneAtATime(tx, id);
       const chat = await tx.chatConversation.findUnique({ where: { id }, include: withMessages });
       if (chat && chat.userId !== userId) return false;
+      const title = details.title ?? chat?.title;
+      if (title === undefined) return false;
       const stored = chat?.messages ?? [];
       const shared = sharedTurns(stored, turns);
       const before = stored.slice(0, shared); // the turns both have, as they are stored now
@@ -39,7 +42,7 @@ export async function saveChat(userId: string, id: string, details: Details, tur
       const updatedAt = chat ? latest(plus(details.updatedAt, lacks), plus(chat.updatedAt, brings)) : details.updatedAt;
       await tx.chatConversation.upsert({
         where: { id },
-        create: { id, userId, ...details },
+        create: { id, userId, ...details, title },
         update: { ...details, updatedAt },
       });
       await tx.chatMessage.deleteMany({ where: { conversationId: id, userId, ...(parted ? {} : { position: { lt: turns.length } }) } });

@@ -6,13 +6,15 @@ import './app-code.mjs';
 import { openScreen, settle } from './app-hook.mjs';
 import { useState } from 'react';
 
-const { useSessionScreens } = await import('../src/hooks/use-session-screens.ts');
+const { sessionUnanswered, useSessionScreens } = await import('../src/hooks/use-session-screens.ts');
 
 // what Better Auth's useSession says: "pending" means it asks the server and knows nobody (session-atom.mjs)
 const ASKING = { isPending: true, userId: null };
-const NOBODY = { isPending: false, userId: null };
-const ANA = { isPending: false, userId: 'ana' };
-const BEN = { isPending: false, userId: 'ben' };
+const NOBODY = { isPending: false, userId: null, unanswered: false };
+const ANA = { isPending: false, userId: 'ana', unanswered: false };
+// the server is still starting: Better Auth has an error and knows nobody
+const ASLEEP = { isPending: false, userId: null, unanswered: true };
+const BEN = { isPending: false, userId: 'ben', unanswered: false };
 
 /** The layout with a session and a route that the test can change */
 async function layout(session, route, returnTo = null) {
@@ -45,7 +47,7 @@ test('coming back to the app or the tab keeps the sign-up form you were filling 
     const app = await layout(NOBODY, route);
     // Better Auth rechecks a signed-out session then, and says it is loading again
     const before = app.now();
-    assert.deepEqual(before, { ready: true, redirectTo: null, covered: false, visit: before.visit }, route);
+    assert.deepEqual(before, { ready: true, redirectTo: null, covered: false, waking: false, visit: before.visit }, route);
     assert.deepEqual(await app.becomes(ASKING), before, route);
     assert.deepEqual(await app.becomes(NOBODY), before, route);
     await app.leave();
@@ -100,4 +102,38 @@ test('every screen starts anew when someone signs in, so nothing of the last per
   // someone else, signed in from another tab
   assert.notEqual((await app.becomes({ ...BEN, route: '(tabs)' })).visit, second);
   await app.leave();
+});
+
+test('the server is still starting: nobody is sent to sign-in, and it says Jarvis is waking up until it answers', async () => {
+  const app = await layout(ASKING, '(tabs)');
+  assert.equal(app.now().waking, false);
+  for (const session of [ASLEEP, { ...ASKING, unanswered: false }, ASLEEP]) {
+    const { ready, redirectTo, waking } = await app.becomes(session);
+    assert.deepEqual([ready, redirectTo, waking], [false, null, true]);
+  }
+  const home = await app.becomes(ANA);
+  assert.deepEqual([home.ready, home.redirectTo, home.covered, home.waking], [true, null, false, false]);
+  await app.leave();
+
+  const nobody = await layout(ASLEEP, '(tabs)');
+  assert.equal((await nobody.becomes(NOBODY)).redirectTo, '/login');
+  await nobody.leave();
+});
+
+test('the server is still starting: the sign-in screens and the open pages show anyway', async () => {
+  for (const route of ['login', 'register', 'terms', 'verified']) {
+    const app = await layout(ASLEEP, route);
+    const { ready, redirectTo, covered } = app.now();
+    assert.deepEqual([ready, redirectTo, covered], [true, null, false], route);
+    await app.leave();
+  }
+});
+
+test('which failed checks mean that nobody knows yet', () => {
+  for (const status of [429, 500, 502, 503, 504]) assert.equal(sessionUnanswered({ status }, 'web'), true, String(status));
+  for (const status of [400, 401, 403]) assert.equal(sessionUnanswered({ status }, 'web'), false, String(status));
+  assert.equal(sessionUnanswered(null, 'web'), false);
+  // no connection: the browser knows nothing about you, while a phone keeps a copy of your session
+  assert.equal(sessionUnanswered(new Error('Failed to fetch'), 'web'), true);
+  assert.equal(sessionUnanswered(new Error('Network request failed'), 'ios'), false);
 });

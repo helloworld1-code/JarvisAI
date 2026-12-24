@@ -97,7 +97,8 @@ You need Node.js and Docker Desktop.
    or open it in a development build on a phone.
 
 Checks: `npx tsc --noEmit`, `npx expo lint`, and from `server/` with the stack running `npm run check:auth`,
-`npm run check:data`, `npm run check:code` and `npm run check:ai`.
+`npm run check:data`, `npm run check:code` and `npm run check:ai`. GitHub runs them all on every push, with no real keys
+(`.github/workflows/checks.yml`), along with the tests in `tests/` and `cli/test/`.
 
 ## Building the downloads
 

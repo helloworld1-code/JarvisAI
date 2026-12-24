@@ -91,7 +91,8 @@ const message = z.object({
   work: work.optional(),
 });
 const conversationBody = z.object({
-  title: z.string().trim().min(1).max(200),
+  /** left out, the chat keeps the name and project it has (the terminal app names a chat once) */
+  title: z.string().trim().min(1).max(200).optional(),
   createdAt: isoDate,
   updatedAt: isoDate,
   projectId: id.nullable().optional(),
@@ -148,10 +149,9 @@ chats.put('/conversations/:id', async (c) => {
   }
 
   const details = {
-    title: body.title,
+    ...(body.title === undefined ? {} : { title: body.title, projectId: body.projectId ?? null }),
     createdAt: new Date(body.createdAt),
     updatedAt: new Date(body.updatedAt),
-    projectId: body.projectId ?? null,
     mode: body.mode,
   };
   const saved = await saveChat(owner, conversationId.data, details, body.messages);

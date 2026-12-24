@@ -7,11 +7,11 @@ export const MODELS = [
   { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', detail: 'Groq · by OpenAI · smaller, very fast' },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B', detail: 'Google · strong all-rounder' },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', detail: 'NVIDIA · largest, for hard questions' },
-  { id: 'baidu/ernie-5.5-flash-preview:free', name: 'ERNIE 5.5 Flash', detail: 'Baidu · research and writing' },
+  { id: 'z-ai/glm-5.3:free', name: 'GLM 5.3', detail: 'Z.ai · made for coding and long tasks' },
   { id: 'google/gemma-4-26b-a4b-it:free', name: 'Gemma 4 26B', detail: 'Google · quicker Gemma' },
   { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning', detail: 'NVIDIA · built for speed' },
   { id: 'particle-ai/particle-1:free', name: 'Particle-1', detail: 'Particle AI · made for coding' },
-  { id: 'recursive/flint-v1.0:free', name: 'Flint', detail: 'Recursive · made for coding' },
+  { id: 'recursive/flint-v1.1:free', name: 'Flint 1.1', detail: 'Recursive · made for coding' },
   { id: 'liquid/lfm-3-1.7b:free', name: 'LFM3 1.7B', detail: 'LiquidAI · tiny and quick' },
 ];
 

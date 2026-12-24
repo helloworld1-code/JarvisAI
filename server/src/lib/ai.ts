@@ -27,8 +27,13 @@ const CITE_PROMPT =
 
 /** Groq models that can search the web with Groq's built-in browser tool */
 const SEARCH_MODELS = new Set(['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
-/** What "Auto" uses when a message has no photo: a model that can search the web */
-export const AUTO_SEARCH_MODEL = 'groq:openai/gpt-oss-120b';
+/**
+ * What "Auto" answers with when a message has no photo, best first. Each has its own free allowance at Groq, so when one
+ * is used up the next one answers.
+ */
+const AUTO_MODELS = ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-20b'];
+/** The first of them can search the web */
+export const AUTO_SEARCH_MODEL = AUTO_MODELS[0]!;
 
 export function canSearch(model: string) {
   return model.startsWith('groq:') && SEARCH_MODELS.has(model.slice('groq:'.length));
@@ -46,6 +51,17 @@ export function canUseSearchModel(request: { messages: { attachments?: { kind: s
 export function resolveModel(requested: string | undefined, request: { messages: { attachments?: { kind: string }[] }[] }) {
   if (requested && requested !== AUTO_MODEL) return requested;
   return canUseSearchModel(request) ? AUTO_SEARCH_MODEL : AUTO_MODEL;
+}
+
+/**
+ * The models to ask for one message, in turn, until one answers: `model` first, then Auto's, then the free router. A reply
+ * that has to search the web only comes from models that can; when it may search, those go before the others.
+ */
+export function modelsToTry(model: string, request: Parameters<typeof canUseSearchModel>[0], research: Research) {
+  const auto = canUseSearchModel(request) ? AUTO_MODELS : [];
+  const searching = auto.filter(canSearch);
+  if (research === 'required' && canSearch(model)) return [...new Set([model, ...searching])];
+  return [...new Set([model, ...(research === 'off' ? [] : searching), ...auto, AUTO_MODEL])];
 }
 
 export function isAllowedModel(model: string) {

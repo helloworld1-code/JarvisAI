@@ -120,6 +120,16 @@ async function twoDevices(who: Account, projectId: string) {
   check('…and the new title, in the same chat', afterRename?.title === 'Rename, new title' && renameExtras.length === 0, `${renameExtras.length} extra`);
   check('…and the device that renamed it sees them at its next refresh', !!afterRename && afterRename.updatedAt > renamedAt, afterRename?.updatedAt);
 
+  // the terminal app sends the name and project only once: you may have changed them in the app since
+  const named = randomUUID();
+  await save(named, 'Named in the app', talk('q1', 'a1'), { projectId });
+  await save(named, 'Named', talk('q1', 'a1', 'q2', 'a2'), { title: undefined, projectId: undefined });
+  const [afterNamed] = await chats('Named');
+  check('A save without a name keeps the name and project', afterNamed?.title === 'Named in the app' && afterNamed.projectId === projectId, `${afterNamed?.title} ${afterNamed?.projectId}`);
+  check('…and its messages are saved', words(afterNamed) === 'q1 a1 q2 a2', words(afterNamed));
+  const nameless = await call(who, 'PUT', `/api/conversations/${randomUUID()}`, { createdAt: now(), updatedAt: now(), messages: talk('q1') });
+  check('A new chat needs a name (404 without one)', nameless.status === 404, `status ${nameless.status}`);
+
   // a question's own save arriving after its answer's
   const late = randomUUID();
   await save(late, 'Late', talk('q1', 'a1'));

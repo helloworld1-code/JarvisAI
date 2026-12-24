@@ -1,0 +1,81 @@
+# Checks every push and pull request: types, lint, the tests, and the server's own checks (sign-in, data, AI replies
+# with their sources, Jarvis Code) against a throwaway database. It uses no real keys: the AI services are stand-ins,
+# and the server's settings are the example ones with a random secret.
+name: checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: |
+          npx expo customize tsconfig.json
+          npx tsc --noEmit -p .
+      - name: Lint
+        run: npx expo lint
+      - name: Tests of the website and the apps
+        run: node --test --test-force-exit "tests/*.test.mjs"
+      - name: Tests of the terminal app
+        run: node --test "cli/test/*.test.js"
+
+  # on its own, so it's clear when a model was taken away and nothing in the push is wrong
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check-models.mjs
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - name: Settings, with a random secret and no keys
+        run: sed "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" .env.example > .env
+      - name: Database, photo storage and test mailbox
+        working-directory: .
+        run: docker compose up --detach --wait db storage mail
+      - run: npm run db:generate
+      - run: npm run db:deploy
+      - name: Types
+        run: npm run typecheck
+      - name: Sign-in
+        run: npm run check:auth
+      - name: Data
+        run: npm run check:data
+      - name: AI replies
+        run: npm run check:ai
+      - name: Jarvis Code
+        run: npm run check:code

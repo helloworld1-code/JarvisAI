@@ -3,7 +3,7 @@
 // your mode says (Shift+Tab). Signing in works like the desktop app: you press Connect in your browser, and this
 // program gets its own session. No dependencies: only Node.js 18.17 or newer.
 import { spawn } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
@@ -11,9 +11,11 @@ import { basename, join } from 'node:path';
 import { argv, cwd, env, exit, stderr, stdin, stdout } from 'node:process';
 
 import { CodeSession, MODES, modeInfo } from '../lib/agent.js';
+import { newChat, saveChat as save } from '../lib/chats.js';
 import { commandPrompt, findCommand, parseCommandLine } from '../lib/commands.js';
 import { MODELS, modelLabel } from '../lib/models.js';
 import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, plain, red, shortPath, spinner, Terminal } from '../lib/tui.js';
+import { usageLines, usageShort } from '../lib/usage.js';
 
 const VERSION = '11.1.2';
 // where the sign-in page and the API live (JARVIS_SITE and JARVIS_API point a test copy elsewhere)
@@ -164,14 +166,11 @@ async function whoami() {
 async function readUsage(session) {
   const response = await api('/api/usage', { token: session.token });
   if (!response.ok) throw new CliError(await readError(response));
-  const { used, cap, resetsAt } = await response.json();
-  return { percent: cap ? Math.min(100, Math.round((used / cap) * 100)) : 0, resetsAt };
+  return response.json();
 }
 
 async function usage() {
-  const { percent, resetsAt } = await readUsage(await requireSession());
-  const reset = resetsAt ? ` It resets at ${new Date(resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
-  stdout.write(`You’ve used ${percent}% of your 5-hour Jarvis limit.${reset}\n`);
+  stdout.write(`${usageLines(await readUsage(await requireSession())).join('\n')}\n`);
 }
 
 // ---- chatting
@@ -223,30 +222,8 @@ async function ask(session, turns, { mode, model, signal, onText }) {
   return answer;
 }
 
-/** Saves the chat to your account, so it's also in the app's chat list (Chat or Code) */
-async function saveChat(session, chat) {
-  if (!chat.turns.length) return true;
-  const first = chat.turns.find((turn) => turn.role === 'user')?.content.replace(/\s+/g, ' ').trim() ?? 'Terminal chat';
-  const response = await api(`/api/conversations/${chat.id}`, {
-    method: 'PUT',
-    token: session.token,
-    body: {
-      title: first.length > 60 ? `${first.slice(0, 60)}…` : first,
-      createdAt: chat.createdAt,
-      updatedAt: new Date().toISOString(),
-      projectId: null,
-      mode: chat.mode,
-      messages: chat.turns.map((turn) => ({
-        role: turn.role,
-        content: turn.content,
-        ...(turn.attachments?.length ? { attachments: turn.attachments.map(({ kind, name, mimeType }) => ({ kind, name, mimeType })) } : {}),
-      })),
-    },
-  });
-  return response.ok;
-}
-
-const newChat = (mode) => ({ id: randomUUID(), createdAt: new Date().toISOString(), mode, turns: [] });
+/** Saves the chat to your account (lib/chats.js) */
+const saveChat = (session, chat) => save((path, body) => api(path, { method: 'PUT', token: session.token, body }), chat);
 
 async function readPiped() {
   if (stdin.isTTY) return '';
@@ -331,8 +308,8 @@ async function interactive(start) {
 
   const refreshUsage = () =>
     readUsage(session)
-      .then(({ percent }) => {
-        state.usage = `${percent}% of 5h used`;
+      .then((used) => {
+        state.usage = usageShort(used);
       })
       .catch(() => undefined);
 

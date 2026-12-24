@@ -5,6 +5,7 @@ import { apiJson, errorMessage, sessionHeaders } from '@/lib/api';
 import { API_URL } from '@/lib/api-url';
 import type { CodeWork } from '@/lib/code/task';
 import { applyRunEvent, mergeSources, readRunEvent } from '@/lib/research-run';
+import { isWaking, waitToWake, wakeUp } from '@/lib/waking';
 
 /** A web page an answer cites, numbered as in its text ([1], [2]…). The server checked each citation against the page. */
 export type CitedSource = { id: number; title: string; publisher: string; domain: string; url: string; faviconUrl: string | null };
@@ -131,6 +132,7 @@ export type ReplyProgress = {
   run: ResearchRun | null;
 };
 
+const DROPPED = 'The connection to Jarvis dropped. Please try again.';
 const emptyProgress = (): ReplyProgress => ({ thinking: '', answer: '', activity: null, sources: [], run: null });
 
 /** Thrown when you stop a reply; carries what was thought and written before you stopped it */
@@ -139,6 +141,16 @@ export class ReplyStoppedError extends Error {
   constructor(partial: ReplyProgress) {
     super('Stopped');
     this.name = 'ReplyStoppedError';
+    this.partial = partial;
+  }
+}
+
+/** Thrown when a reply broke off after part of it was written; carries that part, and the message says what happened */
+export class ReplyCutOffError extends Error {
+  readonly partial: ReplyProgress;
+  constructor(message: string, partial: ReplyProgress) {
+    super(message);
+    this.name = 'ReplyCutOffError';
     this.partial = partial;
   }
 }
@@ -169,24 +181,27 @@ export async function streamJarvisReply(
   onProgress: (progress: ReplyProgress) => void,
 ): Promise<JarvisReply & { thinking: string; run: ResearchRun | null }> {
   let response: Awaited<ReturnType<typeof streamingFetch>>;
-  try {
-    response = await streamingFetch(`${API_URL}/api/chat`, {
-      method: 'POST',
-      signal: options.signal,
-      // the web sends the session cookie; phones attach the one kept in secure storage
-      credentials: Platform.OS === 'web' ? 'include' : 'omit',
-      headers: { ...(await sessionHeaders()), 'Content-Type': 'application/json' },
-      body: JSON.stringify(chatBody(messages, options, true)),
-    });
-  } catch {
-    if (options.signal?.aborted) throw new ReplyStoppedError(emptyProgress());
-    throw new Error('Jarvis could not reach its AI service. Check your connection and try again.');
-  }
-
-  // errors before the stream starts come back as ordinary JSON
-  if (!response.ok || !response.body) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      response = await streamingFetch(`${API_URL}/api/chat`, {
+        method: 'POST',
+        signal: options.signal,
+        // the web sends the session cookie; phones attach the one kept in secure storage
+        credentials: Platform.OS === 'web' ? 'include' : 'omit',
+        headers: { ...(await sessionHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify(chatBody(messages, options, true)),
+      });
+    } catch {
+      if (options.signal?.aborted) throw new ReplyStoppedError(emptyProgress());
+      throw new Error('Jarvis could not reach its AI service. Check your connection and try again.');
+    }
+    if (response.ok && response.body) break;
+    // errors before the stream starts come back as ordinary JSON
     const body = await response.json().catch(() => null);
-    throw new Error(errorMessage(body, response.status));
+    if (!isWaking(response.status, body) || attempt >= wakeUp.tries) throw new Error(errorMessage(body, response.status));
+    onProgress({ ...emptyProgress(), activity: 'Jarvis is waking up' });
+    await waitToWake(options.signal);
+    if (options.signal?.aborted) throw new ReplyStoppedError(emptyProgress());
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -213,6 +228,8 @@ export async function streamJarvisReply(
     if (force || wait <= 0) send();
     else trailing = setTimeout(send, wait);
   };
+  /** What to throw when the reply can't be finished: with what was written, if there is any */
+  const brokeOff = (message: string) => (answer.trim() && !run ? new ReplyCutOffError(message, partial()) : new Error(message));
   const partial = (): ReplyProgress => ({ thinking: thinking.trim(), answer: answer.trim(), activity: null, sources, run });
 
   // a change to what it's doing, the sources or the research steps shows at once
@@ -228,7 +245,7 @@ export async function streamJarvisReply(
         // a research run carries on without the connection
         if (run?.status === 'running') throw new RunDetachedError(run, sources);
         // not the phone's or browser's own words for it ("The network connection was lost")
-        throw new Error('The connection to Jarvis dropped. Please try again.');
+        throw brokeOff(DROPPED);
       }
       const { done, value } = chunk;
       if (options.signal?.aborted) throw new ReplyStoppedError(partial());
@@ -304,7 +321,9 @@ export async function streamJarvisReply(
 
   // the stream ended before the run did (the connection was cut): it carries on on the server
   if (run?.status === 'running') throw new RunDetachedError(run, sources);
-  if (failure) throw new Error(failure);
+  if (failure) throw brokeOff(failure);
+  // without the last line, the connection was cut before the reply was finished
+  if (!finished && answer.trim()) throw brokeOff(DROPPED);
   if (!finished || !answer.trim()) throw new Error('Jarvis did not receive a text response. Please try again.');
   // only the pages the finished answer (or a research update) actually cites
   const text = [answer, ...(run?.updates.map((update) => update.text) ?? [])].join('\n');

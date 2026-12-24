@@ -118,6 +118,7 @@ import {
   useVoiceRecorder,
 } from '@/hooks/use-voice-recorder';
 import {
+  ReplyCutOffError,
   ReplyStoppedError,
   RunDetachedError,
   streamJarvisReply,
@@ -1339,8 +1340,8 @@ export default function HomeScreen() {
         keepReply(pending, { role: 'assistant', content: '', run: error.run, sources: error.sources });
         return { ok: false, error: 'The connection dropped while Jarvis was researching.' };
       }
-      if (error instanceof ReplyStoppedError) {
-        // you stopped it: keep what was already written (and thought), like any other reply
+      if (error instanceof ReplyStoppedError || error instanceof ReplyCutOffError) {
+        // you stopped it, or the connection dropped halfway: keep what was already written (and thought), like any other reply
         pip.setStatus('idle');
         const { answer: partialAnswer, thinking: partialThinking, sources: partialSources } = error.partial;
         if (partialAnswer) {
@@ -1353,8 +1354,13 @@ export default function HomeScreen() {
             ...(cited.length ? { sources: cited } : {}),
           });
         }
-        if (isOnScreen(pending)) setModelNotice(partialAnswer ? 'You stopped this reply.' : 'You stopped Jarvis before it answered.');
-        return { ok: false, error: 'Stopped.' };
+        const cutOff = error instanceof ReplyCutOffError;
+        if (isOnScreen(pending)) {
+          setModelNotice(
+            cutOff ? 'The connection dropped, so this reply isn’t finished.' : partialAnswer ? 'You stopped this reply.' : 'You stopped Jarvis before it answered.',
+          );
+        }
+        return { ok: false, error: cutOff ? error.message : 'Stopped.' };
       }
       const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
       pip.setStatus('idle');

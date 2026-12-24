@@ -11,6 +11,7 @@ import {
   chatRequest,
   estimateTokens,
   failureMessage,
+  modelsToTry,
   researchFor,
   resolveModel,
   systemPrompt,
@@ -175,31 +176,39 @@ ai.post('/chat', async (c) => {
   const upstreamAbort = new AbortController();
   c.req.raw.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
 
-  /** The chosen model first; if it's busy, retired or unavailable, the free router answers instead */
-  const askWithFallback = async (stream: boolean) => {
-    let usedModel = model;
-    let response = await askModel(model, request, system, stream, upstreamAbort.signal, research !== 'off');
-    // a reply that has to search can't fall back to a model that can't
-    if (!response.ok && model !== AUTO_MODEL && !(research === 'required' && canSearch(model))) {
-      await logFailure(model, response);
-      usedModel = AUTO_MODEL;
-      await countExtraAiRequest(owner);
-      response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), stream, upstreamAbort.signal);
+  const candidates = modelsToTry(model, request, research);
+  /** The first answer from the models in turn: one that's busy, retired or unavailable leaves it to the next */
+  const askInTurn = async (stream: boolean, from = 0) => {
+    for (let index = from; ; index++) {
+      const usedModel = candidates[index]!;
+      const last = index === candidates.length - 1;
+      let status = 0;
+      try {
+        const response = await askModel(usedModel, request, systemFor(usedModel), stream, upstreamAbort.signal, research !== 'off');
+        if (response.ok || last) return { response, usedModel, index };
+        status = response.status;
+        await logFailure(usedModel, response);
+      } catch (error) {
+        // the app went away, or no model could be reached
+        if (last || upstreamAbort.signal.aborted) throw error;
+        console.warn(`[ai] ${usedModel} could not be reached`);
+      }
+      // a model whose allowance is used up did no work, so that doesn't count toward your day
+      if (status !== 429) await countExtraAiRequest(owner);
     }
-    return { response, usedModel };
   };
   // the app says "another model answered" only when you picked one yourself; under Auto that's Auto's business
   const fellBackFrom = (usedModel: string) => chosen !== AUTO_MODEL && usedModel !== model;
 
   if (!request.stream) {
     try {
-      let { response, usedModel } = await askWithFallback(false);
+      let { response, usedModel, index } = await askInTurn(false);
       let result = (response.ok ? await response.json().catch(() => null) : null) as Completion | null;
       let reply = result?.choices?.[0]?.message?.content;
-      if (response.ok && (typeof reply !== 'string' || !reply.trim()) && usedModel !== AUTO_MODEL) {
-        usedModel = AUTO_MODEL;
+      if (response.ok && (typeof reply !== 'string' || !reply.trim()) && index < candidates.length - 1) {
+        // it answered with nothing: one more try, with the next model
         await countExtraAiRequest(owner);
-        response = await askModel(AUTO_MODEL, request, systemFor(AUTO_MODEL), false, upstreamAbort.signal);
+        ({ response, usedModel, index } = await askInTurn(false, index + 1));
         result = (response.ok ? await response.json().catch(() => null) : null) as Completion | null;
         reply = result?.choices?.[0]?.message?.content;
       }
@@ -248,7 +257,7 @@ ai.post('/chat', async (c) => {
   };
 
   try {
-    const { response, usedModel } = await askWithFallback(true);
+    const { response, usedModel } = await askInTurn(true);
     if (!response.ok || !response.body) {
       await logFailure(usedModel, response);
       release();

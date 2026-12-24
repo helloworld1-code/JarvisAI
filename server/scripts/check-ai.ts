@@ -26,6 +26,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // ---------- the fake AI service ----------
 const seen: { path: string; body: Record<string, unknown> }[] = [];
 let slowStreamClosedAt = 0;
+/** models whose free allowance is used up, as the check sets them */
+const busy = new Set<string>();
 
 async function readBody(request: IncomingMessage) {
   const chunks: Buffer[] = [];
@@ -54,7 +56,7 @@ const fake = createServer(async (request, response) => {
     response.end(JSON.stringify({ error: { message: `${LEAK} for ${body.model}` } }));
   };
   if (lastText.includes('FAIL_ALL')) return fail(500);
-  if (body.model?.includes('busy')) return fail(429);
+  if (body.model?.includes('busy') || busy.has(body.model ?? '')) return fail(429);
 
   if (lastText.includes('SLOW') && body.stream) {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -64,6 +66,16 @@ const fake = createServer(async (request, response) => {
       await wait(200);
     }
     return response.end();
+  }
+  if (lastText.includes('population of Rome') && body.stream) {
+    // a page it read, a fact from it, and one that isn't on it
+    const page = 'L0: Rome\nL1: URL: https://rome.example/facts\nL2: \nL3: Rome has a population of 2.7 million people.';
+    return sse(response, [
+      { model: body.model, choices: [{ delta: { executed_tools: [{ index: 0, type: 'browser.open', arguments: '{}' }] } }] },
+      { model: body.model, choices: [{ delta: { executed_tools: [{ index: 0, type: 'browser.open', arguments: '{}', output: page }] } }] },
+      { model: body.model, choices: [{ delta: { content: 'Rome has a population of 2.7 million people【0†L3-L3】. ' } }] },
+      { model: body.model, choices: [{ delta: { content: 'Its trams fly to Mars【0†L90-L95】.' } }] },
+    ]);
   }
   if (body.stream) {
     return sse(response, [
@@ -118,10 +130,49 @@ const usage = async (who: Account) => (await (await call(who, 'GET', '/api/usage
 
 async function readStream(response: Response) {
   const text = await response.text();
-  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { t: string; v?: string; message?: string; fellBack?: boolean });
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { t: string; v?: unknown; message?: string; fellBack?: boolean });
 }
 
 // ---------- the checks ----------
+/** Auto takes turns: when a model's free allowance is used up, the next one answers */
+async function takingTurns() {
+  const c = await account('c');
+  /** The models asked for one message, and the answer */
+  const turns = async (text: string, models: string[], extra: Record<string, unknown> = {}) => {
+    busy.clear();
+    models.forEach((model) => busy.add(model));
+    const from = seen.length;
+    const answer = await call(c, 'POST', '/api/chat', ask(text, { citations: true, ...extra }));
+    busy.clear();
+    const events = extra.stream ? await readStream(answer) : [];
+    return { status: answer.status, events, asked: seen.slice(from).map((request) => (request.body as { model?: string }).model) };
+  };
+  const [large, qwen, small, free] = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openrouter/free'];
+  const second = await turns('Why is the sky blue?', [large!], { stream: true });
+  check('Auto: the second model answers when the first is used up', second.events.at(-1)?.t === 'done' && second.events.at(-1)?.fellBack === false && second.asked.join() === [large, small].join(), second.asked.join());
+  const writing = await turns('Rewrite this: helo wrld', [large!]);
+  check('…one that can’t search too, when nothing has to be looked up', writing.status === 200 && writing.asked.join() === [large, qwen].join(), writing.asked.join());
+  const last = await turns('Why is the sky blue?', [large!, qwen!, small!]);
+  check('…and the free router after all three', last.status === 200 && last.asked.join() === [large, small, qwen, free].join(), last.asked.join());
+  const search = await turns('Pax Silica', [large!], { stream: true });
+  check('A web search gets the second model that can search', search.asked.join() === [large, small].join() && search.events.at(-1)?.t === 'done', search.asked.join());
+  const noSearch = await turns('Pax Silica', [large!, small!]);
+  check('…and no model that can’t', noSearch.status === 429 && noSearch.asked.join() === [large, small].join(), `${noSearch.status} ${noSearch.asked.join()}`);
+  // replies with sources
+  const cited = await turns('Search for the population of Rome', [], { stream: true });
+  const answer = cited.events.filter((event) => event.t === 'c').map((event) => event.v).join('');
+  const source = cited.events.find((event) => event.t === 'src')?.v as { url?: string } | undefined;
+  check('A fact from a page is cited, with the page as its source', /million people.{0,3}\[1\]/.test(answer), answer);
+  check('…at its real address', source?.url === 'https://rome.example/facts', source?.url);
+  check('A sentence that no page backs is left out', answer !== '' && !answer.includes('Mars'), answer);
+  const unsearched = await turns('Search for the best noodles', [], { stream: true });
+  check('Asked to search, it doesn’t answer from memory', unsearched.events.at(-1)?.t === 'error' && !unsearched.events.some((event) => event.t === 'c'), JSON.stringify(unsearched.events.at(-1)));
+
+  const cUser = await prisma.user.findUnique({ where: { email: c.email }, select: { id: true } });
+  const counted = await prisma.$queryRaw<{ requests: number }[]>`select requests::int from ai_daily_requests where user_id = ${cUser!.id}`;
+  check('A model that was used up doesn’t count toward your day', counted[0]?.requests === 7, `${counted[0]?.requests}`);
+}
+
 async function run() {
   const anonymous = await call(null, 'POST', '/api/chat', ask('hi'));
   check('Signed out: chat answers 401', anonymous.status === 401, `status ${anonymous.status}`);
@@ -159,6 +210,8 @@ async function run() {
   // a busy chosen model falls back to Auto
   const fallback = await readStream(await call(a, 'POST', '/api/chat', ask('hi', { model: 'fake/busy:free', stream: true })));
   check('A busy model falls back to Auto', fallback.at(-1)?.t === 'done' && fallback.at(-1)?.fellBack === true);
+
+  await takingTurns();
 
   // provider error details never reach the app
   const failedPlain = await call(a, 'POST', '/api/chat', ask('FAIL_ALL'));

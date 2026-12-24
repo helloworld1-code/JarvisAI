@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { DefaultTheme, Stack, ThemeProvider, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -18,10 +18,11 @@ import { authClient } from "@/lib/auth-client";
 import { useTakeOverVerifiedSignIn } from "@/lib/auth-tabs";
 import { setPreferencesUser } from "@/lib/preferences";
 import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
+import { wakeUp } from "@/lib/waking";
 import { PipLoader } from "@/components/loading/pip-loader";
 import { DataView } from "@/components/loading/data-view";
 import { OVERLAY_TITLE_BAR, dragRegion, followAppTheme, setAppScheme, useAppScheme, useDesktopChrome, useSeeThroughPage } from "@/hooks/use-desktop-chrome";
-import { useSessionScreens } from "@/hooks/use-session-screens";
+import { sessionUnanswered, useSessionScreens } from "@/hooks/use-session-screens";
 
 // The desktop app with a see-through window (macOS vibrancy, Windows 11 Mica): screens draw their own colour, so only
 // the home screen's sidebar shows the window's material
@@ -39,12 +40,19 @@ export default function RootLayout() {
   // the agreement steps aside while you read the Terms or Privacy Policy from it
   const readingDocument = currentRoute === "terms" || currentRoute === "privacy";
   // your session on JarvisAI's server (on phones a saved copy opens the app offline too)
-  const { data: session, isPending, refetch } = authClient.useSession();
+  const { data: session, error: sessionError, isPending, refetch } = authClient.useSession();
   const signedIn = Boolean(session);
+  // the server is still starting, so nobody knows yet whether you're signed in: ask again until it answers
+  const unanswered = !signedIn && !isPending && sessionUnanswered(sessionError, Platform.OS);
+  useEffect(() => {
+    if (!unanswered) return;
+    const timer = setTimeout(() => void refetch(), wakeUp.waitMs);
+    return () => clearTimeout(timer);
+  }, [unanswered, refetch]);
   // signed in while a page is waiting for you (the Jarvis CLI's connect page, when you went to sign in with email)
   const returnTo = signedIn && currentRoute !== "connect-desktop" ? peekReturnTo() : null;
   const sessionUserId = session?.user.id ?? null;
-  const { ready: sessionReady, redirectTo, covered, visit } = useSessionScreens({ isPending, userId: sessionUserId, route: currentRoute, returnTo });
+  const { ready: sessionReady, redirectTo, covered, waking, visit } = useSessionScreens({ isPending, unanswered, userId: sessionUserId, route: currentRoute, returnTo });
   // your settings on this device (the side Jarvis opens on, how Enter sends, what Jarvis knows about you)
   useEffect(() => {
     if (sessionReady) setPreferencesUser(sessionUserId);
@@ -152,6 +160,12 @@ export default function RootLayout() {
       ]}
     >
       <PipLoader />
+      {/* under Pip, so he stays in the middle */}
+      {waking ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.waking, { color: PALETTE[scheme === "dark" ? "dark" : "light"].muted }]}>
+          Jarvis is waking up. This can take up to a minute.
+        </Text>
+      ) : null}
     </View>
   );
 
@@ -230,6 +244,7 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
+  waking: { position: "absolute", top: "50%", left: 24, right: 24, marginTop: 72, textAlign: "center", fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22 },
   titleStrip: { height: OVERLAY_TITLE_BAR },
 });
 

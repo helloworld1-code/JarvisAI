@@ -3,8 +3,8 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * The AI models Jarvis can answer with: three popular open models on Groq's free plan, then OpenRouter's free models
- * (checked against openrouter.ai/api/v1/models and console.groq.com/docs/models in November 2026). The chat function accepts any id ending in ":free", so a model OpenRouter retires falls back to
- * Auto on the server instead of failing.
+ * (scripts/check-models.mjs finds the ones OpenRouter took away; it runs on every push). The server accepts any id ending
+ * in ":free", so a retired model falls back to Auto there instead of failing. cli/lib/models.js has the same names.
  */
 
 export const AUTO_MODEL_ID = 'openrouter/free';
@@ -25,13 +25,13 @@ export const FREE_MODELS: JarvisModel[] = [
   { id: 'groq:openai/gpt-oss-20b', name: 'GPT-OSS 20B', maker: 'OpenAI', detail: 'By OpenAI. Smaller, very fast, searches the web', images: false },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B', maker: 'Google', detail: 'Strong all-rounder that also reads images', images: true },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra', maker: 'NVIDIA', detail: 'Largest model here, for hard questions', images: false },
-  { id: 'baidu/ernie-5.5-flash-preview:free', name: 'ERNIE 5.5 Flash', maker: 'Baidu', detail: 'Fast, good at research and writing', images: false },
+  { id: 'z-ai/glm-5.3:free', name: 'GLM 5.3', maker: 'Z.ai', detail: 'Made for coding and long tasks', images: false },
   { id: 'google/gemma-4-26b-a4b-it:free', name: 'Gemma 4 26B', maker: 'Google', detail: 'Quicker Gemma that also reads images', images: true },
   { id: 'nvidia/nemotron-3.5-super-vl:free', name: 'Nemotron 3.5 Super VL', maker: 'NVIDIA', detail: 'Reads images, documents and screenshots', images: true },
   { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning', maker: 'NVIDIA', detail: 'Built for speed', images: false },
   { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', name: 'Nemotron 3 Nano Omni', maker: 'NVIDIA', detail: 'Small model that reads images', images: true },
   { id: 'particle-ai/particle-1:free', name: 'Particle-1', maker: 'Particle AI', detail: 'Made for coding', images: true },
-  { id: 'recursive/flint-v1.0:free', name: 'Flint', maker: 'Recursive', detail: 'Made for coding', images: false },
+  { id: 'recursive/flint-v1.1:free', name: 'Flint 1.1', maker: 'Recursive', detail: 'Made for coding', images: false },
   { id: 'liquid/lfm-3-1.7b:free', name: 'LFM3 1.7B', maker: 'LiquidAI', detail: 'Tiny and quick, for simple tasks', images: false },
 ];
 
@@ -69,10 +69,9 @@ function subscribe(listener: () => void) {
       .then((stored) => {
         if (!stored) return;
         const parsed = JSON.parse(stored) as Partial<ModelChoice>;
-        current = {
-          mode: parsed.mode === 'manual' ? 'manual' : 'auto',
-          modelId: modelById(parsed.modelId) ? (parsed.modelId as string) : DEFAULT.modelId,
-        };
+        // a model that isn't offered any more: Auto chooses
+        const model = modelById(parsed.modelId);
+        current = model ? { mode: parsed.mode === 'manual' ? 'manual' : 'auto', modelId: model.id } : DEFAULT;
         for (const notify of listeners) notify();
       })
       .catch(() => undefined);

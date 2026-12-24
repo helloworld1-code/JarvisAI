@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { API_URL } from '@/lib/api-url';
 import { authClient } from '@/lib/auth-client';
 import { formatResetDay, formatResetTime } from '@/lib/usage-format';
+import { isWaking, waitToWake, wakeUp } from '@/lib/waking';
 
 /** A failed request to JarvisAI's server, with a message that can be shown as it is */
 export class ApiError extends Error {
@@ -49,31 +50,40 @@ type ApiInit = Omit<RequestInit, 'body'> & {
   owner?: string;
 };
 
-/** A request to JarvisAI's server with your session; throws ApiError with a readable message when it fails */
+/**
+ * A request to JarvisAI's server with your session; throws ApiError with a readable message when it fails. While the
+ * server is waking up, it waits and tries again.
+ */
 export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
   const { json, owner, headers, ...rest } = init;
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, {
-      ...rest,
-      // the web sends the session cookie; phones attach it themselves above
-      credentials: Platform.OS === 'web' ? 'include' : 'omit',
-      headers: {
-        ...(await sessionHeaders()),
-        ...(json !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(owner !== undefined ? { 'x-jarvis-user': owner } : {}),
-        ...(headers as Record<string, string> | undefined),
-      },
-      body: json !== undefined ? JSON.stringify(json) : init.body,
-    });
-  } catch {
-    throw new ApiError('Jarvis could not reach its server. Check your connection and try again.', 0, null);
+  for (let attempt = 1; ; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}${path}`, {
+        ...rest,
+        // the web sends the session cookie; phones attach it themselves above
+        credentials: Platform.OS === 'web' ? 'include' : 'omit',
+        headers: {
+          ...(await sessionHeaders()),
+          ...(json !== undefined ? { 'content-type': 'application/json' } : {}),
+          ...(owner !== undefined ? { 'x-jarvis-user': owner } : {}),
+          ...(headers as Record<string, string> | undefined),
+        },
+        body: json !== undefined ? JSON.stringify(json) : init.body,
+      });
+    } catch {
+      throw new ApiError('Jarvis could not reach its server. Check your connection and try again.', 0, null);
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      if (isWaking(response.status, body) && attempt < wakeUp.tries) {
+        await waitToWake(init.signal);
+        if (!init.signal?.aborted) continue;
+      }
+      throw new ApiError(errorMessage(body, response.status), response.status, body);
+    }
+    return response;
   }
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new ApiError(errorMessage(body, response.status), response.status, body);
-  }
-  return response;
 }
 
 /** Like apiFetch, returning the JSON answer (null for an empty one) */

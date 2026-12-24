@@ -8,6 +8,8 @@
  *   JARVIS_PROXY_SECRET  the same value as PROXY_SECRET on the server
  */
 
+import { WAKING_ANSWER } from '@/lib/waking';
+
 // what the browser may send on to the server; everything else (other cookies' hosts, hop-by-hop headers) is dropped
 const FORWARD_REQUEST_HEADERS = [
   'accept',
@@ -22,6 +24,9 @@ const FORWARD_REQUEST_HEADERS = [
   'expo-origin',
   'x-skip-oauth-proxy',
 ];
+
+// Render's own answers while it starts the server: plain text or a page. The server itself always answers in JSON.
+const NOT_READY = [429, 502, 503, 504];
 
 // headers the platform recomputes, or that would be wrong after the body is re-streamed
 const DROP_RESPONSE_HEADERS = ['content-encoding', 'content-length', 'transfer-encoding', 'connection'];
@@ -61,7 +66,13 @@ export async function forwardToApi(request: Request): Promise<Response> {
       redirect: 'manual',
     });
   } catch {
-    return Response.json({ error: 'Jarvis’s server is waking up. Try again in a moment.' }, { status: 503 });
+    // the server may have handled it before the connection broke: only what is safe to repeat is sent again by the app
+    const repeatable = ['GET', 'HEAD', 'PUT', 'DELETE'].includes(request.method);
+    return Response.json(repeatable ? WAKING_ANSWER : { error: WAKING_ANSWER.error }, { status: 503 });
+  }
+  if (NOT_READY.includes(upstream.status) && !upstream.headers.get('content-type')?.includes('json')) {
+    await upstream.body?.cancel();
+    return Response.json(WAKING_ANSWER, { status: 503 });
   }
 
   const responseHeaders = new Headers(upstream.headers);
