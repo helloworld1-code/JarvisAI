@@ -12,11 +12,13 @@ import {
   addFolderNotice,
   diffLines,
   listFolder,
+  openFolder,
   planEdit,
   planWrite,
   readFile,
   revertChange,
   searchProject,
+  subscribeToFolder,
   takeFolderNotices,
   type DiffLine,
   type OpenFolder,
@@ -30,7 +32,7 @@ const MAX_MESSAGES = 70; // messages sent with each step (the server accepts up 
 const MAX_ITEMS = 60; // work items kept with one reply (the server accepts up to 80)
 
 // ---- permission modes: how much Jarvis may do without asking. The folder limit and the secret-file block apply in
-// every mode. Commands never run on the website, so there is no Auto mode here.
+// every mode. Commands never run here, so Auto only differs from Accept edits in asking before a new file.
 export type CodeMode = 'manual' | 'acceptEdits' | 'auto' | 'plan';
 export const CODE_MODES: { id: CodeMode; label: string; detail: string }[] = [
   { id: 'manual', label: 'Manual', detail: 'Asks before every edit.' },
@@ -110,6 +112,12 @@ type AgentMessage =
 // Each chat's task messages (with Jarvis's tool calls and their results) while the page is open, so a follow-up
 // carries on where the task was. After a reload, a chat's task is rebuilt from its messages (see fromChat).
 const tasks = new Map<string, AgentMessage[]>();
+
+// The folder each task ran in, by its work, while the page is open. A chat from your account only has the folder's name.
+const ranIn = new WeakMap<CodeWork, OpenFolder['id']>();
+
+/** True if a task ran in this folder, so what it read and planned is about the files in it */
+export const ranHere = (work: CodeWork, folder: OpenFolder) => (ranIn.has(work) ? ranIn.get(work) === folder.id : work.folder === folder.name);
 
 /** Forgets a chat's task, so its next message starts fresh (a new chat, a deleted one) */
 export function forgetCodeTask(chatId: string) {
@@ -213,11 +221,13 @@ export function answerChange(itemId: string, allowed: boolean, note?: string) {
 
 // ---- Undo: what each change replaced, while the page is open (after a reload, changes can't be undone here)
 
-const made = new Map<string, { path: string; before: string; after: string; created: boolean }>();
+type Made = { folder: OpenFolder['id']; path: string; before: string; after: string; created: boolean };
+const made = new Map<string, Made>();
+const inOpenFolder = (change?: Made) => change !== undefined && change.folder === openFolder()?.id;
 
-/** Which of these changes can still be undone */
+/** Which of these changes can be undone now: Undo works while the folder that was changed is open */
 export function undoable(itemIds: string[]) {
-  return itemIds.filter((id) => made.has(id));
+  return itemIds.filter((id) => inOpenFolder(made.get(id)));
 }
 
 /**
@@ -232,6 +242,10 @@ export async function undoChanges(itemIds: string[]): Promise<{ undone: string[]
   for (const id of [...itemIds].reverse()) {
     const change = made.get(id);
     if (!change) continue;
+    if (!inOpenFolder(change)) {
+      leftAlone.push(change.path);
+      continue;
+    }
     try {
       if ((await revertChange(change.path, change.after, change.created ? null : change.before)) === 'reverted') {
         made.delete(id);
@@ -244,6 +258,20 @@ export async function undoChanges(itemIds: string[]): Promise<{ undone: string[]
     }
   }
   return { undone, leftAlone, deleteYourself };
+}
+
+/** A chat with these changes marked undone; the same list if it has none of them */
+export function markUndone(messages: ChatTurn[], undone: string[]): ChatTurn[] {
+  const isUndone = (item: CodeItem) => undone.includes(item.id);
+  if (!messages.some((turn) => turn.work?.items.some(isUndone))) return messages;
+  return messages.map((turn) => {
+    if (!turn.work?.items.some(isUndone)) return turn;
+    const items = turn.work.items.map((item) => (item.kind === 'change' && isUndone(item) ? { ...item, state: 'undone' as const } : item));
+    const work: CodeWork = { ...turn.work, items };
+    const folder = ranIn.get(turn.work);
+    if (folder !== undefined) ranIn.set(work, folder);
+    return { ...turn, work };
+  });
 }
 
 /** Keeps changes: they can no longer be undone from the chat */
@@ -278,10 +306,17 @@ export async function runCodeTask({
   signal,
   onUpdate,
 }: CodeTaskOptions): Promise<{ work: CodeWork; reply: string }> {
-  const messages = [...((chatId && tasks.get(chatId)) || fromChat(earlier))];
-  // what you did in the folder since Jarvis's last step (saved a file, pressed Undo), so Jarvis doesn't rely on old text
+  // in another folder than the chat's last task, Jarvis goes on from the chat's words, not from the files it read there
+  const last = earlier.findLast((turn) => turn.work)?.work;
+  const moved = last !== undefined && !ranHere(last, folder);
+  const messages = [...((!moved && chatId && tasks.get(chatId)) || fromChat(earlier))];
+  // what you did since Jarvis's last step (opened another folder, saved a file, pressed Undo), so it doesn't rely on old text
   const since = takeFolderNotices();
-  const said = since.length ? `(Since Jarvis’s last step, the user ${since.join('; ')}.)\n\n${text}` : text;
+  const news = [
+    moved ? `The user opened another project folder, “${folder.name}”. What was read, changed or planned before was in the last one, so look at the files here first.` : '',
+    since.length ? `Since Jarvis’s last step, the user ${since.join('; ')}.` : '',
+  ].filter(Boolean);
+  const said = news.length ? `(${news.join(' ')})\n\n${text}` : text;
   // a task stopped in the middle can leave Jarvis's last message last: the server wants yours or a tool result
   messages.push({ role: 'user', content: said.slice(0, 4_000) });
   const work: CodeWork = { folder: folder.name, mode: mode(), status: 'working', items: [], activity: 'Jarvis is thinking…' };
@@ -293,7 +328,13 @@ export async function runCodeTask({
     update();
   };
   const note = (textOfNote: string, tone: 'error' | 'muted' = 'error') => add({ id: nextId(), kind: 'note', text: textOfNote, tone });
-  const stopped = () => signal.aborted;
+  // the task ends when you press Stop, and when its folder is closed or another one is opened: it must not carry on there
+  const ended = new AbortController();
+  const end = () => ended.abort();
+  if (signal.aborted) end();
+  signal.addEventListener('abort', end, { once: true });
+  const stopWatchingFolder = subscribeToFolder(end);
+  const stopped = () => ended.signal.aborted;
 
   /** Shows a change and waits for Allow, or goes ahead when the mode allows it. True to save it. */
   const decide = async (change: PlannedChange) => {
@@ -318,7 +359,7 @@ export async function runCodeTask({
     const { allowed, note: yourNote } = await new Promise<Answer>((resolve) => {
       pending.set(item.id, resolve);
       const onAbort = () => answerChange(item.id, false);
-      signal.addEventListener('abort', onAbort, { once: true });
+      ended.signal.addEventListener('abort', onAbort, { once: true });
     });
     item.state = allowed ? 'allowed' : stopped() ? 'skipped' : 'declined';
     if (yourNote) item.note = yourNote;
@@ -362,6 +403,7 @@ export async function runCodeTask({
           }
           const change =
             call.name === 'edit_file' ? await planEdit(args.path, args.old_text, args.new_text) : await planWrite(args.path, args.content);
+          if (stopped()) return 'The user stopped the task.'; // while the file was read: don't ask about it any more
           const { item, allowed, note: yourNote } = await decide(change);
           const withNote = (result: string) => (yourNote ? `${result} The user added a note: “${yourNote}”` : result);
           if (!allowed) return stopped() ? 'The user stopped the task.' : withNote(`The user did not allow this change to ${change.path}.`);
@@ -369,7 +411,7 @@ export async function runCodeTask({
           if (!/^(Changed|Created|Replaced) /.test(result)) {
             item.state = 'skipped';
             note(result, 'muted');
-          } else made.set(item.id, { path: change.path, before: change.exact.before, after: change.exact.after, created: change.created });
+          } else made.set(item.id, { folder: folder.id, path: change.path, before: change.exact.before, after: change.exact.after, created: change.created });
           return withNote(result);
         }
         case 'run_command':
@@ -416,7 +458,7 @@ export async function runCodeTask({
         const response = await apiFetch('/api/code/step', {
           method: 'POST',
           json: { messages: fitted, project: { name: folder.name, ...(folder.files ? { files: folder.files } : {}) }, mode: work.mode },
-          signal,
+          signal: ended.signal,
         });
         answer = await response.json();
       } catch (error) {
@@ -469,6 +511,9 @@ export async function runCodeTask({
     if (last?.role === 'assistant' && last.tool_calls?.length) {
       for (const call of last.tool_calls) messages.push({ role: 'tool', tool_call_id: call.id, content: 'The user stopped the task.' });
     }
+    stopWatchingFolder();
+    signal.removeEventListener('abort', end);
+    if (stopped() && !signal.aborted) note(`The folder “${folder.name}” was closed, so Jarvis stopped.`, 'muted');
     if (stopped()) work.status = 'stopped';
     else if (work.status === 'working') work.status = 'done';
     // a change still waiting (stopped meanwhile) didn't happen
@@ -477,5 +522,7 @@ export async function runCodeTask({
     if (chatId) tasks.set(chatId, messages);
     update();
   }
-  return { work: { ...work, items: [...work.items] }, reply };
+  const result: CodeWork = { ...work, items: [...work.items] };
+  ranIn.set(result, folder.id);
+  return { work: result, reply };
 }

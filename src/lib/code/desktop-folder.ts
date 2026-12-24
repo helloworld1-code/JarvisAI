@@ -117,10 +117,13 @@ function fileHandle(path: string, name: string): FileHandle {
   };
 }
 
+const paths = new WeakMap<FolderHandle, string>(); // where each folder is, which only this file knows
+
 function folderHandle(path: string, name: string): FolderHandle {
-  return {
+  const handle: FolderHandle = {
     kind: 'directory',
     name,
+    isSameEntry: async (other) => paths.get(other) === path,
     async *entries() {
       const list = await call(() => tauri()!.fs.readDir(path));
       for (const entry of list) {
@@ -159,6 +162,8 @@ function folderHandle(path: string, name: string): FolderHandle {
       throw named('NoDeleteError', `The app doesn’t delete files: delete ${entryName} yourself.`);
     },
   };
+  paths.set(handle, path);
+  return handle;
 }
 
 /** The app's folder dialog. Returns the folder, or null when you back out. */

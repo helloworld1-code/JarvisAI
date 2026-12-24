@@ -46,7 +46,7 @@ app.use(
   '/api/*',
   cors({
     origin: (origin) => (env.APP_ORIGINS.includes(origin) ? origin : null),
-    allowHeaders: ['Content-Type', 'Authorization', 'x-captcha-response'],
+    allowHeaders: ['Content-Type', 'Authorization', 'x-captcha-response', 'x-jarvis-user'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
     maxAge: 600,

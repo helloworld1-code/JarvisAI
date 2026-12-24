@@ -168,12 +168,26 @@ export async function readLocalHistory(userId: string): Promise<StoredConversati
   }
 }
 
+/**
+ * Keeps the chats on this device. A browser has room for about 5 MB per site: if they don't all fit, the ones your
+ * account doesn't have yet stay, with as many of the latest others as there is room for (the account has them all).
+ */
 export async function writeLocalHistory(userId: string, conversations: StoredConversation[]) {
-  await AsyncStorage.setItem(storageKey(userId), JSON.stringify({ conversations }));
+  let kept = conversations;
+  for (;;) {
+    try {
+      return await AsyncStorage.setItem(storageKey(userId), JSON.stringify({ conversations: kept }));
+    } catch (error) {
+      const inAccount = sortConversations(kept.filter((conversation) => conversation.synced));
+      if (!inAccount.length) throw error;
+      const latest = new Set(inAccount.slice(0, Math.floor(inAccount.length / 2)));
+      kept = kept.filter((conversation) => !conversation.synced || latest.has(conversation));
+    }
+  }
 }
 
-export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
-  const rows = await apiJson<RemoteConversation[]>('/api/conversations');
+export async function fetchRemoteHistory(owner: string): Promise<StoredConversation[]> {
+  const rows = await apiJson<RemoteConversation[]>('/api/conversations', { owner });
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
@@ -191,10 +205,42 @@ export async function fetchRemoteHistory(): Promise<StoredConversation[]> {
   }));
 }
 
-/** Saves the whole chat to your account (its details and every message, replacing the previous copy) */
-export async function pushConversation(conversation: StoredConversation) {
-  await apiFetch(`/api/conversations/${conversation.id}`, {
+// A connection that is lost without a word can leave a request hanging for many minutes, and what comes next waits for
+// it. It's tried again later. (The server may need a minute to wake up.)
+const REQUEST_LIMIT = 2 * 60_000;
+
+async function giveUpInTime(path: string, init: Parameters<typeof apiFetch>[1]) {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT);
+  try {
+    await apiFetch(path, { ...init, signal: limit.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const uploads = new Map<Promise<void>, string>(); // on their way to an account, and which chat each one is
+let deletingAllOf: string | null = null; // whose chats are being deleted right now, all of them
+
+/** Saves the whole chat to its owner's account (its details and every message, replacing the previous copy) */
+export function pushConversation(conversation: StoredConversation, owner: string): Promise<void> {
+  // it would bring the chat back (and is uploaded later if the chats couldn't be deleted)
+  if (deletingAllOf === owner) return Promise.reject(new Error('Your chats are being deleted.'));
+  const upload = uploadConversation(conversation, owner).finally(() => uploads.delete(upload));
+  uploads.set(upload, conversation.id);
+  return upload;
+}
+
+/** Waits until this chat (or, without one, no chat at all) is on its way: one that arrives after its deletion would stay */
+async function uploadsEnded(chat?: string) {
+  const left = () => [...uploads].filter(([, id]) => chat === undefined || id === chat).map(([upload]) => upload);
+  while (left().length) await Promise.allSettled(left());
+}
+
+async function uploadConversation(conversation: StoredConversation, owner: string) {
+  await giveUpInTime(`/api/conversations/${conversation.id}`, {
     method: 'PUT',
+    owner,
     json: {
       title: conversation.title.trim() || 'New conversation',
       createdAt: conversation.createdAt,
@@ -214,9 +260,10 @@ export async function pushConversation(conversation: StoredConversation) {
 }
 
 /**
- * Combines both copies; whichever side changed most recently wins for each chat. Chats you deleted are left out, and
- * so is a chat that was already uploaded but is no longer in the account (deleted on another device). Chats saved
- * in the last minute are kept, in case they were uploaded just after the account was read.
+ * Combines both copies; whichever side changed most recently wins for each chat. A chat that hasn't reached your account
+ * yet stays as it is here: once it does, the server keeps its messages and those of your other devices. Chats you
+ * deleted are left out, and so is a chat that was already uploaded but is no longer in the account (deleted on another
+ * device). Chats saved in the last minute are kept, in case they were uploaded just after the account was read.
  */
 export function mergeHistories(
   local: StoredConversation[],
@@ -233,15 +280,14 @@ export function mergeHistories(
     const remoteCopy = merged.get(conversation.id);
     if (!remoteCopy && conversation.synced && Date.parse(conversation.updatedAt) < fetchedAt - 60_000) continue;
     // On a tie keep the device copy: it still has local image previews.
-    if (!remoteCopy || conversation.updatedAt >= remoteCopy.updatedAt) merged.set(conversation.id, conversation);
+    if (!remoteCopy || !conversation.synced || conversation.updatedAt >= remoteCopy.updatedAt) merged.set(conversation.id, conversation);
   }
   return sortConversations([...merged.values()]);
 }
 
-// Chats you deleted while Jarvis could not reach your account are remembered here and deleted there later.
 const deletedKey = (userId: string) => `jarvis.chatHistory.deleted.v1.${userId}`;
 
-export async function readDeletedIds(userId: string): Promise<string[]> {
+async function readDeletedIds(userId: string): Promise<string[]> {
   try {
     const raw = await AsyncStorage.getItem(deletedKey(userId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
@@ -251,18 +297,78 @@ export async function readDeletedIds(userId: string): Promise<string[]> {
   }
 }
 
-export async function writeDeletedIds(userId: string, ids: string[]) {
+async function writeDeletedIds(userId: string, ids: string[]) {
   await AsyncStorage.setItem(deletedKey(userId), JSON.stringify(ids));
 }
 
-/** Deletes a chat and its messages from the account */
-export async function deleteRemoteConversation(id: string) {
-  await apiFetch(`/api/conversations/${id}`, { method: 'DELETE' });
+/**
+ * The chats you deleted, until your account has heard about it: this device remembers them, also after a restart. Each
+ * is deleted there once. After that, a chat with the same id is another one: the server gives the extra chat it makes
+ * for two devices, "Trip (other copy)", the same id each time (server/src/lib/save-chat.ts).
+ */
+export function createDeletions() {
+  let owner: string | null = null;
+  let waiting = new Set<string>();
+  const sending = new Map<string, Promise<void>>();
+  const deletedAt = new Map<string, number>();
+
+  const remember = async () => {
+    if (owner) await writeDeletedIds(owner, [...waiting]).catch(() => undefined);
+  };
+  const send = (id: string) => {
+    const already = sending.get(id);
+    if (already) return already;
+    const whose = owner ?? undefined;
+    const request = (async () => {
+      await uploadsEnded(id);
+      await giveUpInTime(`/api/conversations/${id}`, { method: 'DELETE', owner: whose });
+      deletedAt.set(id, Date.now());
+      waiting.delete(id);
+      await remember();
+    })().finally(() => sending.delete(id));
+    sending.set(id, request);
+    return request;
+  };
+
+  return {
+    /** Whose chats these are: brings back what this account hasn't heard about yet */
+    async load(userId: string | null) {
+      owner = userId;
+      waiting = new Set();
+      const ids = userId ? await readDeletedIds(userId) : [];
+      if (owner === userId) waiting = new Set([...ids, ...waiting]);
+    },
+    /** Deletes a chat and its messages from your account; fails if it can't be reached, and sendWaiting() tries again */
+    async delete(id: string) {
+      waiting.add(id);
+      void remember();
+      await send(id);
+    },
+    async sendWaiting() {
+      for (const id of [...waiting]) await send(id);
+    },
+    /** The deleted chats that a list of your account's chats may still have, if it was asked for at this time */
+    hiddenFrom(askedAt: number): ReadonlySet<string> {
+      return new Set([...waiting, ...[...deletedAt].filter(([, time]) => time >= askedAt).map(([id]) => id)]);
+    },
+    /** Every chat was deleted: nothing is left to wait for */
+    async forget() {
+      waiting = new Set();
+      deletedAt.clear();
+      await remember();
+    },
+  };
 }
 
-// Settings → Your data → Delete all chats: told to every open chat list so it empties right away
-const clearedListeners = new Set<() => void>();
-export function onHistoryCleared(listener: () => void) {
+// Settings → Your data → Delete all chats
+type ClearedListener = {
+  /** before the chats are deleted: stop the replies being written, or they would save their chats again. The chat list says which chats there are */
+  starting?: () => string[] | void;
+  /** those chats of this person are gone: take them off the screen right away. A chat started in the meantime stays */
+  done: (gone: ReadonlySet<string>, owner: string) => void;
+};
+const clearedListeners = new Set<ClearedListener>();
+export function onHistoryCleared(listener: ClearedListener) {
   clearedListeners.add(listener);
   return () => {
     clearedListeners.delete(listener);
@@ -271,8 +377,15 @@ export function onHistoryCleared(listener: () => void) {
 
 /** Deletes every chat in the account and on this device (projects and the Library stay) */
 export async function deleteAllHistory(userId: string) {
-  await apiFetch('/api/conversations', { method: 'DELETE' });
-  await writeLocalHistory(userId, []);
-  await writeDeletedIds(userId, []);
-  clearedListeners.forEach((listener) => listener());
+  const gone = new Set([...clearedListeners].flatMap((listener) => listener.starting?.() ?? []));
+  deletingAllOf = userId;
+  try {
+    await uploadsEnded();
+    await giveUpInTime('/api/conversations', { method: 'DELETE', owner: userId });
+    await writeLocalHistory(userId, []);
+    await writeDeletedIds(userId, []);
+    clearedListeners.forEach((listener) => listener.done(gone, userId));
+  } finally {
+    deletingAllOf = null;
+  }
 }

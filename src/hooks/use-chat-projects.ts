@@ -49,11 +49,12 @@ export function useChatProjects() {
   );
 
   const uploadPending = useCallback(async () => {
-    if (syncing.current || !userIdRef.current) return;
+    const owner = userIdRef.current;
+    if (syncing.current || !owner) return;
     syncing.current = true;
     try {
       for (const project of projectsRef.current.filter((item) => !item.synced)) {
-        await pushProject(project);
+        await pushProject(project, owner);
         markSynced(project.id, project.updatedAt);
       }
     } catch (error) {
@@ -64,10 +65,10 @@ export function useChatProjects() {
   }, [markSynced]);
 
   const refresh = useCallback(async () => {
-    if (!userIdRef.current) return;
     const owner = userIdRef.current;
+    if (!owner) return;
     try {
-      const remote = await fetchRemoteProjects();
+      const remote = await fetchRemoteProjects(owner);
       if (userIdRef.current !== owner) return;
       apply(mergeProjects(projectsRef.current, remote));
       persistLocal();
@@ -88,6 +89,7 @@ export function useChatProjects() {
     })();
     return () => {
       cancelled = true;
+      userIdRef.current = null; // what is still on its way changes nothing any more
     };
   }, [userId, apply, refresh]);
 
@@ -101,7 +103,8 @@ export function useChatProjects() {
   /** Creates or updates a project and moves it to the top of the list. */
   const saveProject = useCallback(
     (id: string, name: string, instructions: string) => {
-      if (!userIdRef.current) return;
+      const owner = userIdRef.current;
+      if (!owner) return;
       const now = new Date().toISOString();
       const existing = projectsRef.current.find((project) => project.id === id);
       const updated: StoredProject = {
@@ -114,7 +117,7 @@ export function useChatProjects() {
       };
       apply(sortProjects([updated, ...projectsRef.current.filter((project) => project.id !== id)]));
       persistLocal();
-      void pushProject(updated)
+      void pushProject(updated, owner)
         .then(() => markSynced(id, now))
         .catch((error) => devWarn('Project saved on this device; upload will retry:', error));
     },

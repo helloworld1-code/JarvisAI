@@ -161,7 +161,7 @@ model ChatMessage {
 }
 
 /// A web research run behind one answer (plan, step results, final answer) as an ordered list of events, so the app can
-/// pick a run up again after a refresh while the server finishes it. Runs older than a week are cleared.
+/// pick a run up again after a refresh while the server finishes it. Starting a run deletes your runs older than a day.
 model ChatRun {
   id        String   @id @db.Uuid
   userId    String   @map("user_id")

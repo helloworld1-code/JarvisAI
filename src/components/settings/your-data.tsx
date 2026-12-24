@@ -16,10 +16,11 @@ export function YourData({ userId }: { userId: string | null }) {
   const buttonSize = compact ? 'lg' : 'md';
 
   const exportChats = async () => {
+    if (!userId) return;
     setExporting(true);
     setNote(null);
     try {
-      const chats = await fetchRemoteHistory();
+      const chats = await fetchRemoteHistory(userId);
       const file = JSON.stringify(
         {
           exportedAt: new Date().toISOString(),
@@ -67,7 +68,8 @@ export function YourData({ userId }: { userId: string | null }) {
             setNote(null);
             void deleteAllHistory(userId)
               .then(() => setNote({ text: 'All your chats were deleted.', error: false }))
-              .catch((error: unknown) => setNote({ text: error instanceof Error ? error.message : 'Your chats were not deleted.', error: true }))
+              // in a window of its own: you may have left Settings by now
+              .catch((error: unknown) => appAlert('Your chats were not deleted', error instanceof Error ? error.message : 'Please try again.'))
               .finally(() => setClearing(false));
           },
         },

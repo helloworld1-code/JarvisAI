@@ -18,9 +18,22 @@ const codeText = sgr('38;5;223', '39');
 export const accentFor = (workspace) => (workspace === 'code' ? amber : mint);
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
-export const visibleLength = (text) => text.replace(ANSI, '').length;
+export const withoutStyles = (text) => text.replace(ANSI, '');
+export const visibleLength = (text) => withoutStyles(text).length;
+/**
+ * Text from Jarvis, a file or a command, made safe to print. A terminal obeys some characters instead of printing them:
+ * they move the cursor, hide or write over what you see, or turn the order of the letters round. Here they're shown,
+ * as \x1b or \u202e, and do nothing. New lines and tabs stay.
+ */
+export const plain = (text) =>
+  String(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, (char) => {
+    const code = char.charCodeAt(0);
+    return code < 256 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u${code.toString(16)}`;
+  });
+/** The same for what is on one line, such as a file's name */
+export const plainLine = (text) => plain(text).replaceAll('\n', '\\x0a');
 export const columns = () => Math.max(30, stdout.columns || 80);
-const fit = (text, width) => (visibleLength(text) <= width ? text : `${text.replace(ANSI, '').slice(0, width - 1)}…`);
+const fit = (text, width) => (visibleLength(text) <= width ? text : `${withoutStyles(text).slice(0, width - 1)}…`);
 
 // ---- Jarvis: a little robot with an antenna and a </> code sign for a face, in line-drawing characters (they join
 // cleanly in every terminal). Every row is 7 columns wide, so the text beside it lines up.
@@ -497,7 +510,7 @@ export class AnswerWriter {
   }
 
   write(chunk) {
-    this.pending += chunk;
+    this.pending += plain(chunk.replaceAll('\r', ''));
     let newline;
     while ((newline = this.pending.indexOf('\n')) >= 0) {
       this.line(this.pending.slice(0, newline));
@@ -569,13 +582,14 @@ export function diffLines(oldText, newText, limit = 60) {
   while (tail < oldLines.length - head && tail < newLines.length - head && oldLines[oldLines.length - 1 - tail] === newLines[newLines.length - 1 - tail]) tail++;
   const out = [];
   const width = columns() - 8;
-  oldLines.slice(Math.max(0, head - 2), head).forEach((line) => out.push(dim(`    ${fit(line, width)}`)));
+  const shown = (line) => fit(plain(line.replace(/\r$/, '')), width); // \r at the end is how Windows ends a line
+  oldLines.slice(Math.max(0, head - 2), head).forEach((line) => out.push(dim(`    ${shown(line)}`)));
   const removed = oldLines.slice(head, oldLines.length - tail);
   const added = newLines.slice(head, newLines.length - tail);
-  removed.slice(0, limit).forEach((line) => out.push(red(`  − ${fit(line, width)}`)));
+  removed.slice(0, limit).forEach((line) => out.push(red(`  − ${shown(line)}`)));
   if (removed.length > limit) out.push(dim(`    …${removed.length - limit} more removed`));
-  added.slice(0, limit).forEach((line) => out.push(green(`  + ${fit(line, width)}`)));
+  added.slice(0, limit).forEach((line) => out.push(green(`  + ${shown(line)}`)));
   if (added.length > limit) out.push(dim(`    …${added.length - limit} more added`));
-  oldLines.slice(oldLines.length - tail, oldLines.length - tail + 2).forEach((line) => out.push(dim(`    ${fit(line, width)}`)));
+  oldLines.slice(oldLines.length - tail, oldLines.length - tail + 2).forEach((line) => out.push(dim(`    ${shown(line)}`)));
   return out.join('\n');
 }

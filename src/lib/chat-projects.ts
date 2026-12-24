@@ -38,14 +38,15 @@ export async function writeLocalProjects(userId: string, projects: StoredProject
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify({ projects }));
 }
 
-export async function fetchRemoteProjects(): Promise<StoredProject[]> {
-  const rows = await apiJson<RemoteProject[]>('/api/projects');
+export async function fetchRemoteProjects(owner: string): Promise<StoredProject[]> {
+  const rows = await apiJson<RemoteProject[]>('/api/projects', { owner });
   return rows.map((row) => ({ ...row, synced: true }));
 }
 
-export async function pushProject(project: StoredProject) {
+export async function pushProject(project: StoredProject, owner: string) {
   await apiFetch(`/api/projects/${project.id}`, {
     method: 'PUT',
+    owner,
     json: { name: project.name, instructions: project.instructions, createdAt: project.createdAt, updatedAt: project.updatedAt },
   });
 }

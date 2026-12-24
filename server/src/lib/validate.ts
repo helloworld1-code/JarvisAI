@@ -1,9 +1,14 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+import { storableText } from './text.js';
+
 /** Reads and checks a JSON body; on failure answers 400 with the first problem in plain words (no internals) */
 export async function readJson<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T> | Response> {
-  const raw = await c.req.json().catch(() => undefined);
+  const raw = await c.req
+    .text()
+    .then((text): unknown => JSON.parse(text, storableText))
+    .catch(() => undefined);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

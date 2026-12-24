@@ -36,16 +36,18 @@ import { CodePanel, SessionInfoSheet, type SideTab } from '@/components/chat/cod
 import { CodeWorkSummary, CodeWorkView, type CodeStatus } from '@/components/chat/code-work';
 import { DesktopTitleBar } from '@/components/chat/desktop-title-bar';
 import { RightPanel } from '@/components/chat/right-panel';
-import { canOpenFolder, closeFolder, openFolder, pickFolder, subscribeToFolder } from '@/lib/code/folder';
+import { canOpenFolder, closeFolder, openFolder, pickFolder, subscribeToFolder, type OpenFile } from '@/lib/code/folder';
 import {
   CODE_MODES,
   answerChange,
   codeModeInfo,
   keepChanges,
+  markUndone,
   runCodeTask,
   saveCodeMode,
   savedCodeMode,
   undoChanges,
+  ranHere,
   undoable,
   type CodeMode,
   type CodeWork,
@@ -124,6 +126,7 @@ import {
   type CitedSource,
   type ReplyProgress,
 } from '@/lib/jarvis-chat';
+import { createPendingReplies, TEMPORARY_CHAT, type PendingReply, type ReplyStates } from '@/lib/pending-replies';
 import { catchUpRun, stopResearchRun } from '@/lib/research-run';
 import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
@@ -158,6 +161,18 @@ const isHovered = (state: PressableStateCallbackType) => (state as PressableStat
 
 type NavigationItem = 'New chat' | 'Search' | 'Projects' | 'Library' | 'Settings';
 type SavedConversation = { id: string; title: string; messages: ChatTurn[]; projectId?: string | null; updatedAt?: string; mode?: Workspace };
+/** A reply being written, as its chat shows it */
+type LiveReply = {
+  /** a Jarvis Code task: its steps so far, and what Jarvis says */
+  code: { work: CodeWork; reply: string } | null;
+  /** an answer: the model's thinking, then its text (see streamJarvisReply) */
+  answer: ReplyProgress | null;
+  /** the model that's writing it */
+  model: string;
+  /** when you asked, for the seconds shown while you wait */
+  since?: number;
+};
+const NOTHING_YET: LiveReply = { code: null, answer: null, model: 'a free model' };
 
 function conversationTitle(messages: ChatTurn[]) {
   const firstPrompt = messages.find((turn) => turn.role === 'user')?.content.trim();
@@ -299,6 +314,21 @@ export default function HomeScreen() {
   const chatHistory = useChatHistory();
   const { saveConversation } = chatHistory;
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  // Replies being written stay with their chat (src/lib/pending-replies.ts): the screen shows the one of the chat that's
+  // open, so you can leave a chat and come back to it while Jarvis answers
+  const [replyStates, setReplyStates] = useState<ReplyStates<LiveReply>>({});
+  const [replies] = useState(() => createPendingReplies<LiveReply>(setReplyStates));
+  const openChatKey = incognitoMode ? TEMPORARY_CHAT : activeConversationId;
+  const replyState = openChatKey === null ? undefined : replyStates[openChatKey];
+  const isSending = replyState?.live !== undefined;
+  const codeLive = replyState?.live?.code ?? null;
+  const liveReply = replyState?.live?.answer ?? null;
+  const liveModelLabel = replyState?.live?.model ?? NOTHING_YET.model;
+  const replyFailure = replyState?.failure ?? null;
+  // the chat that's open at this moment, and whether the temporary one covers it, for a reply that ends later: the state
+  // that reply knows is from when you sent your message
+  const openChatNow = useRef<string | null>(null);
+  const temporaryNow = useRef(false);
   // Jarvis Chat or Jarvis Code: each has its own chats, and Code answers with programming instructions
   // null until you switch or open a chat: then the side from Settings → General (Jarvis Chat unless changed)
   // Settings → General picks the side once, when this visit starts: changing it later never moves the open chat
@@ -308,19 +338,18 @@ export default function HomeScreen() {
   const [startingWorkspace, setStartingWorkspace] = useState<Workspace | null>(null);
   if (startingWorkspace === null && preferencesLoaded) setStartingWorkspace(preferences.defaultWorkspace);
   const workspace: Workspace = workspaceChoice ?? startingWorkspace ?? 'chat';
-  // Jarvis Code's project folder (Chrome and Edge on a computer), its permission mode, and the task running now
+  // Jarvis Code's project folder (Chrome and Edge on a computer) and its permission mode
   const codeFolder = useSyncExternalStore(subscribeToFolder, openFolder, () => null);
   // the mode you picked last in this browser (only drawn once a folder is open, so the server's page needn't know it)
   const [codeMode, setCodeModeState] = useState<CodeMode>(savedCodeMode);
   const codeModeRef = useRef<CodeMode>(codeMode);
-  const [codeLive, setCodeLive] = useState<{ work: CodeWork; reply: string } | null>(null);
   // the session panel: docked beside the chat on wide screens (you can hide it), and a sheet from the bottom on narrow
   // ones; with the file open in its editor
   // the session panel on wide screens: null until you toggle it (then open only while a Code chat has something to show)
   const [panelChoice, setPanelShown] = useState<boolean | null>(null);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>('files');
-  const [codeEditing, setCodeEditing] = useState<string | null>(null);
+  const [codeEditing, setCodeEditing] = useState<OpenFile | null>(null);
   // Keep makes a reply's changes final, which the chat doesn't store: this redraws it
   const [, setKeptCount] = useState(0);
   // the server-rendered page can't know the browser, so this waits until the page is running
@@ -357,21 +386,13 @@ export default function HomeScreen() {
   const [message, setMessage] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [isPreparingAttachment, setIsPreparingAttachment] = useState(false);
-  const [isSending, setIsSending] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
   // what the last "/" command did, as a centered note in the thread (until the next message)
   const [commandNote, setCommandNote] = useState<string | null>(null);
-  // a reply being written: the model's thinking, then its answer (see streamJarvisReply)
-  const [liveReply, setLiveReply] = useState<ReplyProgress | null>(null);
-  const [liveModelLabel, setLiveModelLabel] = useState('a free model');
   // the pages an answer cites, while their list is open
   const [sourcesShown, setSourcesShown] = useState<CitedSource[] | null>(null);
-  // the last reply that failed, so its message can offer Retry
-  const [replyError, setReplyError] = useState<string | null>(null);
-  // cancels the reply being written (the send button turns into Stop)
-  const replyAbortRef = useRef<AbortController | null>(null);
   const replyEndedAt = useRef(0);
   const [expandedThoughts, setExpandedThoughts] = useState<Set<number>>(() => new Set());
   const voiceInput = useVoiceRecorder();
@@ -397,7 +418,6 @@ export default function HomeScreen() {
   // set when you send; the chat scrolls your message to the top as the room under it settles (for a moment only)
   const scrollAfterSend = useRef(false);
   const pinScrollUntil = useRef(0);
-  const requestGeneration = useRef(0);
   const conversationIdCounter = useRef(0);
   const activeMessages = incognitoMode ? incognitoMessages : normalMessages;
   // The menu lists this workspace's chats (Chat or Code); inside a project, only that project's.
@@ -617,18 +637,46 @@ export default function HomeScreen() {
     setShowAllChats(false);
   };
 
+  /** Puts a saved chat on screen, or a new one (null). A reply still on its way there comes back with it */
+  const showChat = (id: string | null, messages: ChatTurn[]) => {
+    openChatNow.current = id;
+    setActiveConversationId(id);
+    setNormalMessages(replies.reopen(id, messages));
+    setModelNotice(null);
+  };
+
+  /** Turns the temporary chat on or off. Either way it starts empty, and a reply on its way in it stops */
+  const setTemporary = (on: boolean) => {
+    temporaryNow.current = on;
+    replies.drop(TEMPORARY_CHAT);
+    setIncognitoMode(on);
+    setIncognitoMessages([]);
+    setTemporaryConversations([]);
+    setModelNotice(null);
+  };
+
+  /** Shows other messages in the temporary chat: a reply on its way to the ones before stops */
+  const showTemporaryMessages = (messages: ChatTurn[]) => {
+    replies.drop(TEMPORARY_CHAT);
+    setIncognitoMessages(messages);
+    setModelNotice(null);
+  };
+
+  /** An opened chat starts at its latest message: its rows lay out over a few frames, so it jumps there for a moment */
+  const jumpToEnd = () => {
+    jumpToLatest.current = true;
+    setTimeout(() => {
+      jumpToLatest.current = false;
+    }, 1500);
+  };
+
   const startNewChat = () => {
-    requestGeneration.current += 1;
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
     archiveConversation(activeMessages, incognitoMode);
-    if (incognitoMode) setIncognitoMessages([]);
-    else {
-      setNormalMessages([]);
-      setActiveConversationId(null);
-    }
+    if (incognitoMode) showTemporaryMessages([]);
+    else showChat(null, []);
     setDrawerOpen(false);
     Keyboard.dismiss();
   };
@@ -645,17 +693,31 @@ export default function HomeScreen() {
     }, []),
   );
 
-  // Settings → Delete all chats: leave the open chat too, without saving it again
+  // Settings → Delete all chats: leave the open chat too, without saving it again (unless you started it since)
   useEffect(
     () =>
-      onHistoryCleared(() => {
-        requestGeneration.current += 1;
-        setIsSending(false);
-        setChatError(null);
-        setNormalMessages([]);
-        setActiveConversationId(null);
+      onHistoryCleared({
+        starting: () => replies.dropSaved(),
+        done: (gone) => {
+          gone.forEach(replies.drop);
+          if (openChatNow.current === null || !gone.has(openChatNow.current)) return;
+          openChatNow.current = null;
+          setChatError(null);
+          setNormalMessages([]);
+          setActiveConversationId(null);
+        },
       }),
-    [],
+    [replies],
+  );
+
+  // You logged out, or someone else signed in: what Jarvis was still doing here stops, and it leaves your folder
+  const personId = session?.user.id;
+  useEffect(
+    () => () => {
+      replies.dropAll();
+      closeFolder();
+    },
+    [personId, replies],
   );
 
   // deleting asks first; it removes the chat from this device and from your account (so every device)
@@ -665,14 +727,12 @@ export default function HomeScreen() {
         setTemporaryConversations((current) => current.filter((item) => item.id !== conversation.id));
         return;
       }
+      // a reply still on its way stops, and doesn't save the chat again
+      replies.drop(conversation.id);
       chatHistory.deleteConversation(conversation.id);
       if (conversation.id === activeConversationId) {
-        // leave the deleted chat without saving it again
-        requestGeneration.current += 1;
-        setIsSending(false);
         setChatError(null);
-        setNormalMessages([]);
-        setActiveConversationId(null);
+        showChat(null, []);
       }
     };
     const title = conversation.title || 'this chat';
@@ -683,42 +743,26 @@ export default function HomeScreen() {
   };
 
   const toggleIncognito = () => {
-    requestGeneration.current += 1;
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
-    if (incognitoMode) {
-      setIncognitoMessages([]);
-      setTemporaryConversations([]);
-      setIncognitoMode(false);
-    } else {
-      setIncognitoMessages([]);
-      setTemporaryConversations([]);
-      setIncognitoMode(true);
-    }
+    setTemporary(!incognitoMode);
     Keyboard.dismiss();
   };
 
   const openConversation = (conversation: SavedConversation) => {
-    requestGeneration.current += 1;
     archiveConversation(activeMessages, incognitoMode);
     if (incognitoMode) {
-      setIncognitoMessages([...conversation.messages]);
+      showTemporaryMessages([...conversation.messages]);
       setTemporaryConversations((current) => current.filter((item) => item.id !== conversation.id));
     } else {
-      setNormalMessages([...conversation.messages]);
-      setActiveConversationId(conversation.id);
+      showChat(conversation.id, [...conversation.messages]);
       setActiveProjectId(conversation.projectId ?? null);
     }
-    jumpToLatest.current = true;
-    setTimeout(() => {
-      jumpToLatest.current = false;
-    }, 1500);
+    jumpToEnd();
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
     setDrawerOpen(false);
     Keyboard.dismiss();
   };
@@ -727,20 +771,17 @@ export default function HomeScreen() {
     const branchMessages = activeMessages.slice(0, messageIndex + 1);
     if (activeMessages[messageIndex]?.role !== 'assistant' || branchMessages.length === 0) return;
 
-    requestGeneration.current += 1;
     archiveConversation(activeMessages, incognitoMode);
-    if (incognitoMode) setIncognitoMessages(branchMessages);
+    if (incognitoMode) showTemporaryMessages(branchMessages);
     else {
       // A branch becomes its own saved chat; the original stays as it was.
       const branchId = createConversationId();
-      setNormalMessages(branchMessages);
-      setActiveConversationId(branchId);
+      showChat(branchId, branchMessages);
       saveConversation(branchId, `${conversationTitle(branchMessages)} (branch)`, branchMessages, activeProjectId, workspace);
     }
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
     inputRef.current?.focus();
   };
 
@@ -828,21 +869,15 @@ export default function HomeScreen() {
       appAlert('Chat not found', 'This chat has not reached this device yet. Try again in a moment.');
       return;
     }
-    requestGeneration.current += 1;
-    if (incognitoMode) {
-      setIncognitoMode(false);
-      setIncognitoMessages([]);
-      setTemporaryConversations([]);
-    }
-    setNormalMessages([...conversation.messages]);
-    setActiveConversationId(conversation.id);
+    if (incognitoMode) setTemporary(false);
+    showChat(conversation.id, [...conversation.messages]);
     setActiveProjectId(conversation.projectId ?? null);
     // a Code chat opens in Jarvis Code, a normal chat in Jarvis Chat
     setWorkspace(conversation.mode ?? 'chat');
+    jumpToEnd();
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
     setDrawerOpen(false);
   };
   const openChatByIdRef = useRef(openChatById);
@@ -866,19 +901,12 @@ export default function HomeScreen() {
 
   // Opening a project (or leaving one with null) starts a fresh chat in it.
   const enterProject = (projectId: string | null) => {
-    requestGeneration.current += 1;
-    if (incognitoMode) {
-      setIncognitoMode(false);
-      setIncognitoMessages([]);
-      setTemporaryConversations([]);
-    }
+    if (incognitoMode) setTemporary(false);
     setActiveProjectId(projectId);
-    setNormalMessages([]);
-    setActiveConversationId(null);
+    showChat(null, []);
     setMessage('');
     setPendingAttachments([]);
     setChatError(null);
-    setIsSending(false);
     setShowProjects(false);
     setDrawerOpen(false);
     Keyboard.dismiss();
@@ -1080,6 +1108,51 @@ export default function HomeScreen() {
     }
   };
 
+  /** Your message is on its way: it's saved, shown at the top of its chat, and Jarvis's reply starts under it */
+  const beginReply = (temporary: boolean, messages: ChatTurn[], live: LiveReply, emptyBox: boolean): PendingReply => {
+    const chat = temporary ? TEMPORARY_CHAT : (activeConversationId ?? createConversationId());
+    const reply = replies.start(chat, messages, live);
+    if (temporary) setIncognitoMessages(messages);
+    else {
+      // Normal chats are saved when sent and again when the reply arrives, so
+      // nothing is lost if the reply fails or the app closes in between.
+      saveConversation(chat, conversationTitle(messages), messages, activeProjectId, workspace);
+      showChat(chat, messages);
+    }
+    if (emptyBox) {
+      setMessage('');
+      setPendingAttachments([]);
+    }
+    setChatError(null);
+    setModelNotice(null);
+    setPinned({ index: messages.length - 1, content: messages[messages.length - 1]?.content ?? '' });
+    setPinnedHeights({ user: 0, reply: 0, live: 0 });
+    scrollAfterSend.current = true;
+    pip.setStatus('loading');
+    Keyboard.dismiss();
+    return reply;
+  };
+
+  /** Adds a reply (or what there is of it) to its chat, also when you're in another chat by now; not to a deleted one */
+  const keepReply = (reply: PendingReply, turn: ChatTurn) => {
+    if (reply.dropped) return;
+    const messages = [...reply.messages, turn];
+    if (reply.chat === TEMPORARY_CHAT) setIncognitoMessages(messages);
+    else {
+      saveConversation(reply.chat, conversationTitle(messages), messages);
+      if (openChatNow.current === reply.chat) setNormalMessages(messages);
+    }
+  };
+
+  const isOnScreen = (reply: PendingReply) =>
+    !reply.dropped && reply.chat === (temporaryNow.current ? TEMPORARY_CHAT : openChatNow.current);
+
+  /** However it ended, its chat stops waiting for it */
+  const endReply = (reply: PendingReply) => {
+    if (isOnScreen(reply)) replyEndedAt.current = Date.now();
+    replies.finish(reply);
+  };
+
   /** Sends your message as a task in the open folder: Jarvis reads, searches and edits files there, step by step */
   const sendCodeTask = async (
     content: string,
@@ -1105,66 +1178,35 @@ export default function HomeScreen() {
     const nextMessages: ChatTurn[] = unanswered
       ? currentMessages
       : [...currentMessages, { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) }];
-    const requestId = ++requestGeneration.current;
-    const conversationId = temporary ? null : (activeConversationId ?? createConversationId());
-    if (conversationId) {
-      if (!activeConversationId) setActiveConversationId(conversationId);
-      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId, workspace);
-    }
-    if (!unanswered && typed) {
-      setMessage('');
-      setPendingAttachments([]);
-    }
-    setChatError(null);
-    setReplyError(null);
-    setModelNotice(null);
-    setLiveReply(null);
-    setIsSending(true);
-    setPinned({ index: nextMessages.length - 1, content: nextMessages[nextMessages.length - 1]?.content ?? '' });
-    setPinnedHeights({ user: 0, reply: 0, live: 0 });
-    scrollAfterSend.current = true;
-    pip.setStatus('loading');
-    Keyboard.dismiss();
-    if (temporary) setIncognitoMessages(nextMessages);
-    else setNormalMessages(nextMessages);
-
-    const controller = new AbortController();
-    replyAbortRef.current = controller;
+    const pending = beginReply(temporary, nextMessages, NOTHING_YET, !unanswered && typed);
     try {
       const { work, reply } = await runCodeTask({
-        chatId: conversationId,
+        chatId: temporary ? null : pending.chat,
         earlier: nextMessages.slice(0, -1),
         text: taskText,
         folder,
         mode: () => codeModeRef.current,
-        signal: controller.signal,
-        onUpdate: (liveWork, liveText) => {
-          if (requestGeneration.current === requestId) setCodeLive({ work: liveWork, reply: liveText });
-        },
+        signal: pending.controller.signal,
+        onUpdate: (liveWork, liveText) => replies.update(pending, { ...NOTHING_YET, code: { work: liveWork, reply: liveText } }),
       });
-      const withReply: ChatTurn[] = [...nextMessages, { role: 'assistant', content: reply, work }];
-      if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
+      keepReply(pending, { role: 'assistant', content: reply, work });
       pip.setStatus(work.status === 'failed' ? 'idle' : 'success');
       setTimeout(() => pip.setStatus('idle'), 1400);
-      if (requestGeneration.current !== requestId) return { ok: false, error: 'This conversation changed.' };
-      if (temporary) setIncognitoMessages(withReply);
-      else setNormalMessages(withReply);
+      if (!isOnScreen(pending)) return { ok: false, error: 'This conversation changed.' };
       return reply ? { ok: true, reply } : { ok: false, error: work.status === 'stopped' ? 'Stopped.' : 'Jarvis didn’t finish this task.' };
     } finally {
-      if (requestGeneration.current === requestId) {
-        setIsSending(false);
-        setCodeLive(null);
-      }
-      replyAbortRef.current = null;
-      replyEndedAt.current = Date.now();
+      endReply(pending);
     }
   };
 
   /** The plan card's answer: carry the plan out in that mode, or keep planning */
+  /** Opens a file of the project folder in the editor, or closes the editor (null) */
+  const editCodeFile = (path: string | null) => setCodeEditing(path !== null && codeFolder ? { folder: codeFolder.id, path } : null);
+
   /** Opens the session panel (or sheet) on a tab, with a file in its editor if one is given */
   const showSide = (tab: SideTab, file: string | null = null) => {
     setSideTab(tab);
-    setCodeEditing(file);
+    editCodeFile(file);
     // wide screens: the right panel (in place of a reply's sources, if they were open); phones: a sheet
     if (width >= 1024) {
       setSourcesShown(null);
@@ -1190,20 +1232,18 @@ export default function HomeScreen() {
     if (!turn?.work) return 0;
     const { undone, leftAlone, deleteYourself } = await undoChanges(madeChanges(turn.work));
     if (undone.length) {
-      const work: CodeWork = {
-        ...turn.work,
-        items: turn.work.items.map((item) => (item.kind === 'change' && undone.includes(item.id) ? { ...item, state: 'undone' as const } : item)),
-      };
-      const updated = activeMessages.map((item, position) => (position === index ? { ...item, work } : item));
-      if (incognitoMode) setIncognitoMessages(updated);
+      // the chat may have gone on while the files were put back, so this marks the changes in the messages it has now
+      const mark = (messages: ChatTurn[]) => markUndone(messages, undone);
+      replies.amend(openChatKey, mark);
+      if (incognitoMode) setIncognitoMessages(mark);
       else {
-        setNormalMessages(updated);
-        if (activeConversationId) saveConversation(activeConversationId, conversationTitle(updated), updated);
+        setNormalMessages(mark);
+        if (activeConversationId) chatHistory.updateConversation(activeConversationId, { messages: mark });
       }
     }
     // what was undone shows under the reply; this says only what wasn't
     const notes = [
-      leftAlone.length ? `Left alone because they changed since: ${[...new Set(leftAlone)].join(', ')}.` : '',
+      leftAlone.length ? `Left alone, because they changed since or their folder was closed: ${[...new Set(leftAlone)].join(', ')}.` : '',
       deleteYourself.length ? `The app doesn’t delete files. Delete these new files yourself: ${[...new Set(deleteYourself)].join(', ')}.` : '',
     ].filter(Boolean);
     if (notes.length) setModelNotice(notes.join(' '));
@@ -1239,43 +1279,16 @@ export default function HomeScreen() {
       ? currentMessages
       : [...currentMessages, { role: 'user', content, ...(attachments.length > 0 ? { attachments } : {}) }];
     const messagesForRequest = historyForRequest(nextMessages);
-    const requestId = ++requestGeneration.current;
-    let startedAt = Date.now();
-    // Normal chats are saved when sent and again when the reply arrives, so
-    // nothing is lost if the reply fails or the app closes in between.
-    const conversationId = mode ? null : (activeConversationId ?? createConversationId());
-    if (conversationId) {
-      if (!activeConversationId) setActiveConversationId(conversationId);
-      saveConversation(conversationId, conversationTitle(nextMessages), nextMessages, activeProjectId, workspace);
-    }
-    if (!fromVoice && !unanswered) {
-      setMessage('');
-      setPendingAttachments([]);
-    }
-    setChatError(null);
-    setReplyError(null);
-    setModelNotice(null);
-    setLiveReply(null);
-    setIsSending(true);
-    // pin the message you just sent to the top of the chat
-    setPinned({ index: nextMessages.length - 1, content: nextMessages[nextMessages.length - 1]?.content ?? '' });
-    setPinnedHeights({ user: 0, reply: 0, live: 0 });
-    scrollAfterSend.current = true;
-    pip.setStatus('loading');
-    Keyboard.dismiss();
-    if (mode) setIncognitoMessages(nextMessages);
-    else setNormalMessages(nextMessages);
+    const chosenModel = modelForMessage(getModelChoice(), attachments.some((item) => item.kind === 'image'));
+    const startedAt = Date.now();
+    const live: LiveReply = { ...NOTHING_YET, since: startedAt, ...(chosenModel === AUTO_MODEL_ID ? {} : { model: modelName(chosenModel) }) };
+    const pending = beginReply(mode, nextMessages, live, !fromVoice && !unanswered);
 
     try {
-      const chosenModel = modelForMessage(getModelChoice(), attachments.some((item) => item.kind === 'image'));
-      setLiveModelLabel(chosenModel === AUTO_MODEL_ID ? 'a free model' : modelName(chosenModel));
-      startedAt = Date.now();
       let answeredAt = 0;
       let runSaved = false;
-      const controller = new AbortController();
-      replyAbortRef.current = controller;
       const answer = await streamJarvisReply(messagesForRequest, {
-        signal: controller.signal,
+        signal: pending.controller.signal,
         model: chosenModel,
         mode: workspace,
         // research runs are saved on the server so a refresh can pick them up again: not in temporary chats
@@ -1292,12 +1305,12 @@ export default function HomeScreen() {
           .slice(0, 4000) || undefined,
       }, (progress) => {
         if (progress.answer && !answeredAt) answeredAt = Date.now();
-        if (requestGeneration.current === requestId) setLiveReply(progress);
+        replies.update(pending, { ...live, answer: progress });
         // a research run started: keep it with the chat, so after a refresh the app can follow it to the end
-        if (progress.run && !runSaved && conversationId) {
+        if (progress.run && !runSaved && !mode && !pending.dropped) {
           runSaved = true;
-          const withRun: ChatTurn[] = [...nextMessages, { role: 'assistant', content: '', run: progress.run, sources: progress.sources }];
-          saveConversation(conversationId, conversationTitle(withRun), withRun);
+          const withRun: ChatTurn[] = [...pending.messages, { role: 'assistant', content: '', run: progress.run, sources: progress.sources }];
+          saveConversation(pending.chat, conversationTitle(withRun), withRun);
         }
       });
       const reply = answer.reply;
@@ -1305,78 +1318,53 @@ export default function HomeScreen() {
       const thoughtMs = (answeredAt || Date.now()) - startedAt;
       // say so when the picked model was busy or retired and Auto answered instead
       if (answer.fellBack && __DEV__) console.warn(`[jarvis] ${chosenModel} fell back: ${answer.fallbackReason}`);
-      setModelNotice(
-        answer.fellBack
-          ? `${modelName(chosenModel)} ${answer.fallbackReason?.startsWith('429') ? 'is busy right now' : 'couldn\u2019t answer this time'}, so Auto answered with ${modelName(answer.model)}.`
-          : null,
-      );
-      const withReply: ChatTurn[] = [
-        ...nextMessages,
-        {
-          role: 'assistant',
-          content: reply,
-          ...(answer.thinking ? { thinking: answer.thinking, thoughtMs } : {}),
-          ...(answer.sources.length ? { sources: answer.sources } : {}),
-          ...(answer.run ? { run: answer.run } : {}),
-        },
-      ];
-      // Keep the reply in history even if you switched chats while it was loading.
-      if (conversationId) saveConversation(conversationId, conversationTitle(withReply), withReply);
+      if (answer.fellBack && isOnScreen(pending)) {
+        const why = answer.fallbackReason?.startsWith('429') ? 'is busy right now' : 'couldn\u2019t answer this time';
+        setModelNotice(`${modelName(chosenModel)} ${why}, so Auto answered with ${modelName(answer.model)}.`);
+      }
+      keepReply(pending, {
+        role: 'assistant',
+        content: reply,
+        ...(answer.thinking ? { thinking: answer.thinking, thoughtMs } : {}),
+        ...(answer.sources.length ? { sources: answer.sources } : {}),
+        ...(answer.run ? { run: answer.run } : {}),
+      });
       pip.setStatus('success');
       setTimeout(() => pip.setStatus('idle'), 1400);
-      if (requestGeneration.current !== requestId) return { ok: false, error: 'This conversation changed.' };
-      if (mode) setIncognitoMessages(withReply);
-      else setNormalMessages(withReply);
+      if (!isOnScreen(pending)) return { ok: false, error: 'This conversation changed.' };
       return { ok: true, reply };
     } catch (error) {
       if (error instanceof RunDetachedError) {
         // the connection dropped, but the research carries on on the server: the reply follows it from here
         pip.setStatus('idle');
-        const withRun: ChatTurn[] = [...nextMessages, { role: 'assistant', content: '', run: error.run, sources: error.sources }];
-        if (conversationId) saveConversation(conversationId, conversationTitle(withRun), withRun);
-        if (requestGeneration.current === requestId) {
-          if (mode) setIncognitoMessages(withRun);
-          else setNormalMessages(withRun);
-        }
+        keepReply(pending, { role: 'assistant', content: '', run: error.run, sources: error.sources });
         return { ok: false, error: 'The connection dropped while Jarvis was researching.' };
       }
       if (error instanceof ReplyStoppedError) {
         // you stopped it: keep what was already written (and thought), like any other reply
         pip.setStatus('idle');
         const { answer: partialAnswer, thinking: partialThinking, sources: partialSources } = error.partial;
-        if (requestGeneration.current === requestId) {
-          if (partialAnswer) {
-            // only the pages the part that was written cites
-            const cited = partialSources.filter((source) => partialAnswer.includes(`[${source.id}]`));
-            const withPartial: ChatTurn[] = [
-              ...nextMessages,
-              {
-                role: 'assistant',
-                content: partialAnswer,
-                ...(partialThinking ? { thinking: partialThinking, thoughtMs: Date.now() - startedAt } : {}),
-                ...(cited.length ? { sources: cited } : {}),
-              },
-            ];
-            if (conversationId) saveConversation(conversationId, conversationTitle(withPartial), withPartial);
-            if (mode) setIncognitoMessages(withPartial);
-            else setNormalMessages(withPartial);
-          }
-          setModelNotice(partialAnswer ? 'You stopped this reply.' : 'You stopped Jarvis before it answered.');
+        if (partialAnswer) {
+          // only the pages the part that was written cites
+          const cited = partialSources.filter((source) => partialAnswer.includes(`[${source.id}]`));
+          keepReply(pending, {
+            role: 'assistant',
+            content: partialAnswer,
+            ...(partialThinking ? { thinking: partialThinking, thoughtMs: Date.now() - startedAt } : {}),
+            ...(cited.length ? { sources: cited } : {}),
+          });
         }
+        if (isOnScreen(pending)) setModelNotice(partialAnswer ? 'You stopped this reply.' : 'You stopped Jarvis before it answered.');
         return { ok: false, error: 'Stopped.' };
       }
       const failure = error instanceof Error ? error.message : 'Jarvis could not send a reply. Try again.';
       pip.setStatus('idle');
       pip.error();
-      if (requestGeneration.current === requestId) {
-        setChatError(failure);
-        setReplyError(failure);
-      }
+      // its chat shows this with a Retry button, also when you come back to it later
+      replies.fail(pending, failure);
       return { ok: false, error: failure };
     } finally {
-      if (requestGeneration.current === requestId) setIsSending(false);
-      replyAbortRef.current = null;
-      replyEndedAt.current = Date.now();
+      endReply(pending);
     }
   };
 
@@ -1384,10 +1372,10 @@ export default function HomeScreen() {
     const run = liveReply?.run;
     if (run?.status === 'running') {
       // research runs on the server, which stops it; the reply then ends with what it found so far
-      void stopResearchRun(run.id).catch(() => replyAbortRef.current?.abort());
+      void stopResearchRun(run.id).catch(() => replies.stop(openChatKey));
       return;
     }
-    replyAbortRef.current?.abort();
+    replies.stop(openChatKey);
   };
 
   // A reply whose research was still running when the page closed or the connection dropped follows the run to its
@@ -1793,7 +1781,7 @@ export default function HomeScreen() {
     works: activeMessages.map((turn) => turn.work).concat(codeLive ? [codeLive.work] : []),
     busy: isSending,
     editing: codeEditing,
-    onEdit: setCodeEditing,
+    onEdit: editCodeFile,
     onPickFolder: () => {
       if (workspace !== 'code') changeWorkspace('code');
       void pickCodeFolder();
@@ -2077,13 +2065,13 @@ export default function HomeScreen() {
                     <AssistantMarkdown content={liveReply.answer} sources={liveReply.sources} dark={dark} textColor={colors.primaryText} accent={colors.accent} border={colors.border} />
                   </View>
                 ) : isSending && !liveReply?.run ? (
-                  <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} thinking={liveReply?.thinking} activity={liveReply?.activity} />
+                  <ThinkingIndicator since={replyState?.live?.since} reduceMotion={reduceMotion} modelLabel={liveModelLabel} thinking={liveReply?.thinking} activity={liveReply?.activity} />
                 ) : isSending && liveReply?.run?.steps.every((step) => step.status !== 'queued' && step.status !== 'active') ? (
                   // every step is done: the answer is being written from what they found
                   <ThinkingIndicator reduceMotion={reduceMotion} modelLabel={liveModelLabel} activity="Writing the answer" />
                 ) : null}
-                {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
-                {chatError && chatError === replyError && !isSending && activeMessages.at(-1)?.role === 'user' ? (
+                {replyFailure ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{replyFailure}</Text> : null}
+                {replyFailure && activeMessages.at(-1)?.role === 'user' ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Retry: ask Jarvis again"
@@ -2092,6 +2080,7 @@ export default function HomeScreen() {
                     <Text style={[styles.retryLabel, { color: colors.primaryText }]}>Retry</Text>
                   </Pressable>
                 ) : null}
+                {chatError ? <Text accessibilityRole="alert" style={[styles.chatError, { color: colors.error }]}>{chatError}</Text> : null}
                 {modelNotice && !isSending ? <Text style={[styles.chatError, { color: colors.secondaryText }]}>{modelNotice}</Text> : null}
                 {commandNote && !isSending ? <SystemNote text={commandNote} /> : null}
                 </View>
@@ -2193,7 +2182,9 @@ export default function HomeScreen() {
                           onOpenFile={codeActive && codeFolder ? (path) => showSide('files', path) : undefined}
                           onViewChanges={() => showSide('changes')}
                           // a plan can be carried out from the latest reply, while its folder is open
-                          onPlanChoice={index === activeMessages.length - 1 && !isSending && codeActive && codeFolder ? carryOutPlan : undefined}
+                          onPlanChoice={
+                            index === activeMessages.length - 1 && !isSending && codeActive && codeFolder && ranHere(turn.work, codeFolder) ? carryOutPlan : undefined
+                          }
                         />
                       ) : null}
                       {turn.content && turn.sources?.length ? <SourcesButton sources={turn.sources} onPress={() => setSourcesShown(turn.sources ?? null)} /> : null}

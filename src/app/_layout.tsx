@@ -46,6 +46,10 @@ export default function RootLayout() {
   useEffect(() => {
     if (sessionReady) setPreferencesUser(sessionUserId);
   }, [sessionReady, sessionUserId]);
+  // Someone else signed in while the app was open, for example in another tab: every screen starts anew, so nothing of
+  // the last person stays on them (the open chat, a half-filled form)
+  const [person, setPerson] = useState({ id: sessionUserId, number: 0 });
+  if (sessionUserId && sessionUserId !== person.id) setPerson({ id: sessionUserId, number: person.id ? person.number + 1 : person.number });
   // the app's type (Inter, and Geist Mono inside code blocks and diffs); if a font fails, the app still opens with the system font
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -191,6 +195,7 @@ export default function RootLayout() {
                     />
                   ) : null}
                   <Stack
+                    key={person.number}
                     screenOptions={{
                       headerShown: false,
                       contentStyle: {

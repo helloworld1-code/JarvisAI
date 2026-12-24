@@ -9,7 +9,7 @@ Needs [Node.js](https://nodejs.org) 18.17 or newer.
 npm install -g jarvisai-code
 ```
 
-The same command updates it later. `jarvis --version` shows which version you have (the latest is 11.1.1).
+The same command updates it later. `jarvis --version` shows which version you have (the latest is 11.1.2).
 
 If that fails with `EACCES: permission denied` (common on Macs where Node was installed from the official
 installer), either run it without installing, with `npx jarvisai-code` in place of `jarvis`, or let npm install into
@@ -74,12 +74,15 @@ mode allows:
 |---|---|
 | Manual | Asks before every change and every command |
 | Accept edits | Changes files without asking; asks before commands |
-| Auto | Also runs simple checks (tests, builds, lint, `git status`) without asking; asks before other commands |
+| Auto | Changes files and runs simple checks (tests, builds, lint, `git status`) without asking; asks before new files and other commands |
 | Plan | Only looks around and shows a plan; changes nothing until you say go |
 
 Every change is shown as a diff before it's made. It never opens files outside the folder (links that lead outside
-are refused too) or secret files such as `.env` files, keys and the `.git` folder. A command stops after 2 minutes,
-and Ctrl+C or Esc stops it sooner. Commands run with your own permissions, so read them before you say yes.
+are refused too) or secret files such as `.env` files, keys and the `.git` folder. Started in your home folder, it
+also leaves the hidden files and app data there alone. Files that aren't UTF-8 text are never changed. A command stops
+after 2 minutes, and Ctrl+C or Esc stops it sooner. Commands run with your own permissions, so read them before you say
+yes. Tests and builds run your project's own scripts, which Jarvis may have just changed, so use Auto only in projects
+you trust.
 
 The terminal is the only place Jarvis Code runs commands. On the website (Chrome or Edge on a computer) and in the
 Mac and Windows apps it can open a folder and edit its files in the chat, but it tells you which commands to run.

@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 
-import { Prisma } from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
+import { saveChat } from '../lib/save-chat.js';
 import { userId, type SignedIn } from '../lib/session.js';
 import { id, isoDate, readJson } from '../lib/validate.js';
 
@@ -134,7 +134,7 @@ chats.get('/conversations', async (c) => {
   );
 });
 
-/** Saves a whole chat: its details and all its messages, replacing the previous copy in one transaction */
+/** Saves a whole chat: its details and all its messages. Messages this device doesn't know about are kept (save-chat.ts). */
 chats.put('/conversations/:id', async (c) => {
   const conversationId = id.safeParse(c.req.param('id'));
   if (!conversationId.success) return c.json(notFound, 404);
@@ -142,8 +142,6 @@ chats.put('/conversations/:id', async (c) => {
   if (body instanceof Response) return body;
   const owner = userId(c);
 
-  const existing = await prisma.chatConversation.findUnique({ where: { id: conversationId.data }, select: { userId: true } });
-  if (existing && existing.userId !== owner) return c.json(notFound, 404);
   if (body.projectId) {
     const project = await prisma.chatProject.findFirst({ where: { id: body.projectId, userId: owner }, select: { id: true } });
     if (!project) return c.json({ error: 'projectId: that project was not found.' }, 400);
@@ -156,46 +154,8 @@ chats.put('/conversations/:id', async (c) => {
     projectId: body.projectId ?? null,
     mode: body.mode,
   };
-  // An older app saves messages without their sources or research run: an answer it didn't change keeps what it had
-  const before = existing
-    ? await prisma.chatMessage.findMany({
-        where: { conversationId: conversationId.data, userId: owner },
-        select: { position: true, role: true, content: true, sources: true, run: true, work: true },
-      })
-    : [];
-  const kept = new Map(before.map((turn) => [turn.position, turn]));
-  const keptFor = (position: number, role: string, content: string) => {
-    const turn = kept.get(position);
-    return turn && turn.role === role && turn.content === content ? turn : undefined;
-  };
-  await prisma.$transaction([
-    prisma.chatConversation.upsert({
-      where: { id: conversationId.data },
-      create: { id: conversationId.data, userId: owner, ...details },
-      update: details,
-    }),
-    prisma.chatMessage.deleteMany({ where: { conversationId: conversationId.data, userId: owner } }),
-    prisma.chatMessage.createMany({
-      data: body.messages.map((turn, position) => {
-        const previous = turn.sources === undefined || turn.run === undefined || turn.work === undefined ? keptFor(position, turn.role, turn.content) : undefined;
-        const sources = turn.sources ?? previous?.sources;
-        const runRecord = turn.run ?? previous?.run;
-        const workRecord = turn.work ?? previous?.work;
-        return {
-          conversationId: conversationId.data,
-          position,
-          userId: owner,
-          role: turn.role,
-          content: turn.content,
-          attachments: turn.attachments?.length ? turn.attachments : Prisma.DbNull,
-          sources: Array.isArray(sources) && sources.length ? (sources as Prisma.InputJsonValue) : Prisma.DbNull,
-          run: runRecord && typeof runRecord === 'object' ? (runRecord as Prisma.InputJsonValue) : Prisma.DbNull,
-          work: workRecord && typeof workRecord === 'object' ? (workRecord as Prisma.InputJsonValue) : Prisma.DbNull,
-        };
-      }),
-    }),
-  ]);
-  return c.json({ saved: true });
+  const saved = await saveChat(owner, conversationId.data, details, body.messages);
+  return saved ? c.json({ saved: true }) : c.json(notFound, 404);
 });
 
 chats.delete('/conversations/:id', async (c) => {

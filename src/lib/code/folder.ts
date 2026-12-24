@@ -2,8 +2,7 @@
  * Jarvis Code's project folder on the website: the one folder you pick in Chrome or Edge, reached through the
  * browser's File System Access API after the browser asks you to allow editing. The browser never tells the page
  * where the folder is, only its name, and nothing outside it can be reached. Secret files (.env, keys, the .git
- * folder) are refused everywhere, as in the Mac and Windows app (desktop/src-tauri/capabilities/code.json): keep the
- * lists in step.
+ * folder) are refused everywhere: the list is in the terminal app's package (cli/lib/secrets.js), shared by both.
  *
  * In the JarvisAI app for Mac and Windows (11.1 and later) the same folder opens in the main window, through the app's
  * own folder dialog and file access instead (desktop-folder.ts).
@@ -15,11 +14,14 @@ import { Platform } from 'react-native';
 
 import { canUseDesktopFolder, pickDesktopFolder } from '@/lib/code/desktop-folder';
 
+import { holdsPrivateKey, isSecretPath, KEY_INSIDE, OFF_LIMITS } from '../../../cli/lib/secrets.js';
+
 /** The browser's folder handles, as much of them as Jarvis Code uses (the app's are made to match, desktop-folder.ts) */
 export type FileHandle = {
   kind: 'file';
   name: string;
-  getFile(): Promise<{ size: number; text(): Promise<string> }>;
+  /** The Mac and Windows app gives no bytes */
+  getFile(): Promise<{ size: number; text(): Promise<string>; arrayBuffer?(): Promise<ArrayBuffer> }>;
   createWritable(): Promise<Writable>;
 };
 export type FolderHandle = {
@@ -29,6 +31,7 @@ export type FolderHandle = {
   getFileHandle(name: string, options?: { create?: boolean }): Promise<FileHandle>;
   getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<FolderHandle>;
   removeEntry(name: string): Promise<void>;
+  isSameEntry?(other: FolderHandle): Promise<boolean>;
   queryPermission?(options: { mode: 'readwrite' }): Promise<string>;
 };
 type Writable = { write(text: string): Promise<void>; close(): Promise<void>; abort(): Promise<void> };
@@ -57,10 +60,6 @@ const SKIP_FOLDERS = new Set([
   '.gradle',
   '.idea',
 ]);
-const SECRET_NAME =
-  /^(\.env(\..*)?|\.envrc|\.dev\.vars|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.?credentials(\.json)?|secrets\.json|service-account.*\.json|id_(rsa|dsa|ecdsa|ed25519).*)$|\.(pem|key|p12|pfx|keystore|jks|env|tfstate)$|\.tfstate\./i;
-const SECRET_FOLDER = /^(\.ssh|\.aws|\.gnupg|\.git|\.docker|\.kube)$/i;
-const OFF_LIMITS = 'That file is off limits: Jarvis Code never opens secret files such as .env files, keys or the .git folder.';
 
 /** A problem Jarvis can fix itself (a wrong path, text not found): its message goes back to Jarvis as the result */
 export class ToolError extends Error {}
@@ -75,13 +74,21 @@ export function canOpenFolder() {
   );
 }
 
-export type OpenFolder = { name: string; files: string };
+export type OpenFolder = {
+  /** which of the folders you opened on this page it is: two of them can have the same name */
+  id: number;
+  name: string;
+  files: string;
+};
+
+/** A file open in the editor. It belongs to the folder it was opened in, whichever folder is open by now */
+export type OpenFile = { folder: OpenFolder['id']; path: string };
 
 let root: FolderHandle | null = null;
 let rootName = '';
-let topLevel = '';
 let handles = new Map<string, FolderHandle>(); // "src/lib" -> its handle, so long walks don't start from the top
 let current: OpenFolder | null = null; // the same object until the folder changes (React reads it as a store)
+const known: FolderHandle[] = []; // every folder opened on this page
 const listeners = new Set<() => void>();
 
 /** A file you saved or created yourself in the Files panel, with its added and removed lines so far */
@@ -163,6 +170,12 @@ function plain(error: unknown) {
   }
 }
 
+/** A folder's number on this page: its own if you open it again, otherwise the next one */
+async function numberOf(picked: FolderHandle) {
+  for (const [index, folder] of known.entries()) if (await picked.isSameEntry?.(folder).catch(() => false)) return index + 1;
+  return known.push(picked);
+}
+
 /**
  * The browser's folder picker; it also asks you to let this page edit the folder. Returns the folder, or null when
  * you back out. Throws with a readable message otherwise.
@@ -186,25 +199,26 @@ export async function pickFolder(): Promise<OpenFolder | null> {
   if (typeof picked.queryPermission === 'function' && (await picked.queryPermission({ mode: 'readwrite' })) !== 'granted') {
     throw new Error('Jarvis needs your permission to edit this folder. Pick it again and press Edit files.');
   }
+  const id = await numberOf(picked);
   root = picked;
   rootName = picked.name || 'folder';
   handles = new Map();
-  try {
-    topLevel = (await listFolder('.')).slice(0, 2_500);
-  } catch {
-    topLevel = '';
-  }
-  current = { name: rootName, files: topLevel };
   forgetSaves();
+  // said at once, before the new folder is listed: a task still running in the last one stops here (task.ts)
+  const opened: OpenFolder = { id, name: rootName, files: '' };
+  current = opened;
   listeners.forEach((listener) => listener());
-  return current;
+  opened.files = await listFolder('.').then(
+    (list) => list.slice(0, 2_500),
+    () => '',
+  );
+  return opened;
 }
 
 /** Closes the folder: Jarvis can't reach it again until you pick it */
 export function closeFolder() {
   root = null;
   rootName = '';
-  topLevel = '';
   handles = new Map();
   current = null;
   forgetSaves();
@@ -232,27 +246,28 @@ function pathParts(relative: unknown) {
   return parts;
 }
 
-function isSecret(parts: string[]) {
-  return parts.some((part, index) => (index === parts.length - 1 ? SECRET_NAME.test(part) || SECRET_FOLDER.test(part) : SECRET_FOLDER.test(part)));
-}
+/** True for a path Jarvis Code never opens (a folder's ends with "/"); the open folder's own name counts too */
+const isSecret = (path: string) => isSecretPath(`${rootName}/${path}`);
 
 /** A path's parts and how it's shown ("src/app.ts", "." for the folder), refusing secret files */
-function inside(relative: unknown) {
+function inside(relative: unknown, isFolder = false) {
   if (!root) throw new ToolError('No folder is open. Open a project folder first.');
   const parts = pathParts(relative);
-  if (isSecret(parts)) throw new ToolError(OFF_LIMITS);
-  return { parts, display: parts.join('/') || '.' };
+  const display = parts.join('/') || '.';
+  if (isSecret(isFolder || !parts.length ? `${display}/` : display)) throw new ToolError(OFF_LIMITS);
+  return { parts, display };
 }
 
 async function folderAt(parts: string[], create = false): Promise<FolderHandle> {
   let handle = root!;
+  const known = handles; // if another folder is opened meanwhile, this walk's finds must not go in that folder's list
   let key = '';
   for (const part of parts) {
     key = key ? `${key}/${part}` : part;
-    let next = handles.get(key);
+    let next = known.get(key);
     if (!next) {
       next = await handle.getDirectoryHandle(part, { create });
-      handles.set(key, next);
+      known.set(key, next);
     }
     handle = next;
   }
@@ -285,6 +300,54 @@ async function readText(handle: FileHandle) {
   }
 }
 
+const MARK = '\uFEFF'; // a byte-order mark: some files start with one (Excel needs it to show accents in a CSV)
+const withoutMark = (text: string) => (text.startsWith(MARK) ? text.slice(1) : text);
+/** The new text of a file, starting with a byte-order mark if the file does */
+const keepMark = (before: string, after: string) => (before.startsWith(MARK) ? MARK + withoutMark(after) : after);
+/** Text for the change card */
+const shown = (text: string) => withoutMark(text).replace(/\r\n/g, '\n');
+
+/**
+ * A file's text exactly as it's saved, or null when it isn't UTF-8 text: reading swaps what isn't UTF-8 for "\uFFFD",
+ * so saving that text would damage the file.
+ */
+async function exactText(handle: FileHandle): Promise<string | null> {
+  try {
+    const file = await handle.getFile();
+    const text = file.arrayBuffer ? decoded(await file.arrayBuffer()) : exactBySize(await file.text(), file.size);
+    return text?.includes('\u0000') ? null : text;
+  } catch (error) {
+    throw plain(error);
+  }
+}
+function decoded(bytes: ArrayBuffer) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); // (ignoreBOM: it stays in the text)
+  } catch {
+    return null;
+  }
+}
+/**
+ * Without the bytes, the size shows what reading changed: a byte-order mark (three bytes) is left out, and "\uFFFD" takes
+ * three bytes. Only the first three bytes of a longer character, cut off there, can't be told from it.
+ */
+function exactBySize(text: string, size: number) {
+  const leftOut = size - new TextEncoder().encode(text).length;
+  return leftOut === 0 ? text : leftOut === 3 ? MARK + text : null;
+}
+
+/** The exact text of a file to change; throws for the ones Jarvis Code leaves alone */
+async function textToChange(file: FileHandle, display: string) {
+  const text = await exactText(file);
+  if (text === null) {
+    throw new ToolError(
+      `${display} isn’t saved as UTF-8 text, so Jarvis Code leaves it as it is: saving it could break its accented letters and symbols. To change it, first save it as UTF-8 in your editor.`,
+    );
+  }
+  if (holdsPrivateKey(text)) throw new ToolError(KEY_INSIDE);
+  return text;
+}
+
 async function writeText(parts: string[], text: string) {
   try {
     const parent = await folderAt(parts.slice(0, -1), true);
@@ -307,7 +370,7 @@ async function writeText(parts: string[], text: string) {
 // ---- the tools Jarvis can use
 
 export async function listFolder(relative?: unknown) {
-  const { parts, display } = inside(relative || '.');
+  const { parts, display } = inside(relative || '.', true);
   const folder = await entryAt(parts);
   if (!folder) throw new ToolError(`There is no folder at ${display}.`);
   if (folder.kind !== 'directory') throw new ToolError(`${display} is a file; use read_file.`);
@@ -315,7 +378,7 @@ export async function listFolder(relative?: unknown) {
   try {
     for await (const [name, entry] of folder.entries()) {
       // everything is listed (Jarvis may need to know node_modules or dist exist) except the off-limits .git folder
-      if (entry.kind === 'directory' && SECRET_FOLDER.test(name)) continue;
+      if (entry.kind === 'directory' && isSecret(`${display}/${name}/`)) continue;
       names.push({ name, folder: entry.kind === 'directory' });
     }
   } catch (error) {
@@ -336,6 +399,7 @@ export async function readFile(relative: unknown, startLine?: unknown, endLine?:
   if ((await file.getFile()).size > 2_000_000) throw new ToolError(`${display} is too big to read (over 2 MB).`);
   const text = await readText(file);
   if (text.includes('\u0000')) throw new ToolError(`${display} isn’t a text file.`);
+  if (holdsPrivateKey(text)) throw new ToolError(KEY_INSIDE);
   const lines = text.split(/\r?\n/);
   const start = Math.max(1, Number.isInteger(startLine) ? (startLine as number) : 1);
   const end = Math.min(lines.length, Number.isInteger(endLine) ? (endLine as number) : start + READ_LINES - 1, start + READ_LINES - 1);
@@ -356,7 +420,7 @@ export async function readFile(relative: unknown, startLine?: unknown, endLine?:
 export async function searchProject(query: unknown, relative?: unknown) {
   if (typeof query !== 'string' || !query.trim()) throw new ToolError('Say what text to search for.');
   const needle = query.toLowerCase();
-  const start = inside(relative || '.');
+  const start = inside(relative || '.', true);
   const first = await entryAt(start.parts);
   if (!first || first.kind !== 'directory') throw new ToolError(`There is no folder at ${start.display}.`);
   const matches: string[] = [];
@@ -374,11 +438,11 @@ export async function searchProject(query: unknown, relative?: unknown) {
       if (matches.length >= 40 || filesSeen >= 1_500) return;
       const childDisplay = display === '.' ? name : `${display}/${name}`;
       if (entry.kind === 'directory') {
-        if (SKIP_FOLDERS.has(name) || SECRET_FOLDER.test(name)) continue;
+        if (SKIP_FOLDERS.has(name) || isSecret(`${childDisplay}/`)) continue;
         await walk(entry, childDisplay);
         continue;
       }
-      if (SECRET_NAME.test(name)) continue;
+      if (isSecret(childDisplay)) continue;
       let text: string;
       try {
         const blob = await entry.getFile();
@@ -388,7 +452,7 @@ export async function searchProject(query: unknown, relative?: unknown) {
       } catch {
         continue;
       }
-      if (text.includes('\u0000')) continue;
+      if (text.includes('\u0000') || holdsPrivateKey(text)) continue;
       const lines = text.split(/\r?\n/);
       for (let index = 0; index < lines.length && matches.length < 40; index++) {
         if (lines[index]!.toLowerCase().includes(needle)) matches.push(`${childDisplay}:${index + 1}: ${lines[index]!.trim().slice(0, 160)}`);
@@ -414,14 +478,18 @@ export type PlannedChange = {
   apply(): Promise<string>;
 };
 
+/** The answer of apply() when the folder was closed, or another one opened, before the change was saved */
+const folderClosed = (display: string) => `${display} wasn’t changed: its folder was closed.`;
+
 /** Works out an edit (old_text replaced by new_text, once) without saving it */
 export async function planEdit(relative: unknown, oldText: unknown, newText: unknown): Promise<PlannedChange> {
   if (typeof oldText !== 'string' || !oldText) throw new ToolError('old_text is needed: copy the exact text to replace from the file.');
   if (typeof newText !== 'string') throw new ToolError('new_text is needed.');
   const { parts, display } = inside(relative);
+  const from = root;
   const file = await entryAt(parts);
   if (!file || file.kind !== 'file') throw new ToolError(`There is no file at ${display}. Use write_file to create one.`);
-  const before = await readText(file);
+  const before = await textToChange(file, display);
   // files with Windows line endings: match the model's text the same way
   const crlf = before.includes('\r\n');
   const find = crlf ? oldText.replace(/\r?\n/g, '\r\n') : oldText;
@@ -432,16 +500,18 @@ export async function planEdit(relative: unknown, oldText: unknown, newText: unk
   const after = before.replace(find, () => replacement);
   return {
     path: display,
-    before: before.replace(/\r\n/g, '\n'),
-    after: after.replace(/\r\n/g, '\n'),
+    before: shown(before),
+    after: shown(after),
     created: false,
     replacing: false,
     exact: { before, after },
     async apply() {
+      if (root !== from) return folderClosed(display);
       // the file may have changed while you were deciding: don't overwrite your own edits
       const now = await entryAt(parts);
-      if (!now || now.kind !== 'file' || (await readText(now)) !== before)
+      if (!now || now.kind !== 'file' || (await exactText(now)) !== before)
         return `${display} changed while waiting, so the edit was not made. Read it again first.`;
+      if (root !== from) return folderClosed(display); // checked again right before the write
       await writeText(parts, after);
       return `Changed ${display}.`;
     },
@@ -454,21 +524,25 @@ export async function planWrite(relative: unknown, content: unknown): Promise<Pl
   if (content.length > 200_000) throw new ToolError('That file is too big to write in one go.');
   const { parts, display } = inside(relative);
   if (!parts.length) throw new ToolError('A file name is needed.');
+  const from = root;
   const existing = await entryAt(parts);
   if (existing?.kind === 'directory') throw new ToolError(`${display} is a folder.`);
-  const before = existing ? await readText(existing) : '';
+  const before = existing ? await textToChange(existing, display) : '';
+  const after = keepMark(before, content);
   return {
     path: display,
-    before: before.replace(/\r\n/g, '\n'),
-    after: content.replace(/\r\n/g, '\n'),
+    before: shown(before),
+    after: shown(after),
     created: !existing,
     replacing: Boolean(existing),
-    exact: { before, after: content },
+    exact: { before, after },
     async apply() {
+      if (root !== from) return folderClosed(display);
       const now = await entryAt(parts);
-      if ((now ? (now.kind === 'file' ? await readText(now) : null) : '') !== before)
+      if ((now ? (now.kind === 'file' ? await exactText(now) : null) : '') !== before)
         return `${display} changed while waiting, so it was not written. Read it again first.`;
-      await writeText(parts, content);
+      if (root !== from) return folderClosed(display);
+      await writeText(parts, after);
       return existing ? `Replaced ${display}.` : `Created ${display}.`;
     },
   };
@@ -530,7 +604,7 @@ export type FolderEntry = { name: string; path: string; folder: boolean; secret:
 
 /** A folder's entries for the file tree, folders first ("." is the project folder itself) */
 export async function folderEntries(relative: string): Promise<FolderEntry[]> {
-  const { parts, display } = inside(relative);
+  const { parts, display } = inside(relative, true);
   const folder = await entryAt(parts);
   if (!folder || folder.kind !== 'directory') throw new ToolError(`There is no folder at ${display}.`);
   const entries: FolderEntry[] = [];
@@ -538,7 +612,7 @@ export async function folderEntries(relative: string): Promise<FolderEntry[]> {
     for await (const [name, entry] of folder.entries()) {
       const path = display === '.' ? name : `${display}/${name}`;
       const isFolder = entry.kind === 'directory';
-      entries.push({ name, path, folder: isFolder, secret: isFolder ? SECRET_FOLDER.test(name) : SECRET_NAME.test(name) });
+      entries.push({ name, path, folder: isFolder, secret: isSecret(isFolder ? `${path}/` : path) });
     }
   } catch (error) {
     throw plain(error);
@@ -546,26 +620,30 @@ export async function folderEntries(relative: string): Promise<FolderEntry[]> {
   return entries.sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name));
 }
 
-/** A whole text file for the editor; throws for secret, binary or very big files */
-export async function openTextFile(relative: string) {
-  const { parts, display } = inside(relative);
+/** A whole text file for the editor; throws for secret and very big files, and for those that aren't UTF-8 text */
+export async function openTextFile({ folder, path }: OpenFile) {
+  if (current?.id !== folder) throw new ToolError(`${path} can’t be opened: its folder was closed.`);
+  const { parts, display } = inside(path);
   const file = await entryAt(parts);
   if (!file || file.kind !== 'file') throw new ToolError(`There is no file at ${display}.`);
   if ((await file.getFile()).size > 1_000_000) throw new ToolError(`${display} is too big to edit here (over 1 MB).`);
-  const text = await readText(file);
-  if (text.includes('\u0000')) throw new ToolError(`${display} isn’t a text file.`);
-  return text;
+  return withoutMark(await textToChange(file, display));
 }
 
 /**
  * Saves your edit from the editor. If the file changed since you opened it (Jarvis edited it, say), nothing is saved
  * and the answer says so, so neither version is lost.
  */
-export async function saveTextFile(relative: string, openedText: string, text: string): Promise<'saved' | 'changed'> {
-  const { parts } = inside(relative);
+export async function saveTextFile({ folder, path }: OpenFile, openedText: string, text: string): Promise<'saved' | 'changed'> {
+  if (current?.id !== folder) throw new ToolError(folderClosed(path));
+  const from = root;
+  const { parts, display } = inside(path);
   const now = await entryAt(parts);
-  if (!now || now.kind !== 'file' || (await readText(now)) !== openedText) return 'changed';
-  await writeText(parts, text);
+  const before = now?.kind === 'file' ? await exactText(now) : null;
+  if (root !== from) throw new ToolError(folderClosed(display));
+  if (before === null || withoutMark(before) !== openedText) return 'changed';
+  await writeText(parts, keepMark(before, text));
+  if (root !== from) return 'saved'; // another folder is open by now: this isn't one of the changes there
   const { added, removed } = diffLines(openedText, text);
   recordSave(parts.join('/'), added, removed, false);
   addFolderNotice(`edited ${parts.join('/')} themselves`);
@@ -574,15 +652,18 @@ export async function saveTextFile(relative: string, openedText: string, text: s
 
 /** Creates an empty file, or a folder, at a path inside the folder (missing folders on the way are made too) */
 export async function createEntry(relative: string, kind: 'file' | 'folder') {
-  const { parts, display } = inside(relative);
+  const { parts, display } = inside(relative, kind === 'folder');
   if (!parts.length) throw new ToolError('Type a name, like "notes.md" or "src/new-file.ts".');
+  const from = root;
   if (await entryAt(parts)) throw new ToolError(`There’s already something at ${display}.`);
+  if (root !== from) throw new ToolError(`${display} wasn’t created: its folder was closed.`);
   try {
     if (kind === 'folder') await folderAt(parts, true);
     else await writeText(parts, '');
   } catch (error) {
     throw plain(error);
   }
+  if (root !== from) return display; // another folder is open by now, as in saveTextFile
   if (kind === 'file') recordSave(display, 0, 0, true);
   addFolderNotice(`created the ${kind} ${display}`);
   return display;
@@ -594,8 +675,9 @@ export async function createEntry(relative: string, kind: 'file' | 'folder') {
  */
 export async function revertChange(relative: string, expected: string, restore: string | null): Promise<'reverted' | 'changed'> {
   const { parts } = inside(relative);
+  const from = root;
   const now = await entryAt(parts);
-  if (!now || now.kind !== 'file' || (await readText(now)) !== expected) return 'changed';
+  if (!now || now.kind !== 'file' || (await exactText(now)) !== expected || root !== from) return 'changed';
   try {
     if (restore === null) await (await folderAt(parts.slice(0, -1))).removeEntry(parts[parts.length - 1]!);
     else await writeText(parts, restore);

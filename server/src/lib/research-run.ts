@@ -4,6 +4,7 @@ import { env } from '../env.js';
 import { todayInWords } from './ai.js';
 import { createCitationWriter, createSourceBook, droppedNote, type BrowserTool, type CitedSource, type SourceBook } from './citations.js';
 import { prisma } from './prisma.js';
+import { storableText } from './text.js';
 
 /**
  * Research runs. A request with several things to look up ("find the original declaration, report what it confirmed,
@@ -372,7 +373,7 @@ export async function runResearch(input: RunInput): Promise<RunEnd> {
     seq += 1;
     const full = { ...event, seq } as RunEvent;
     input.emit(full);
-    await prisma.$executeRaw`UPDATE chat_runs SET events = events || ${JSON.stringify([full])}::jsonb, status = ${status}, updated_at = now() WHERE id = ${runId}::uuid`.catch(
+    await prisma.$executeRaw`UPDATE chat_runs SET events = events || ${JSON.stringify([full], storableText)}::jsonb, status = ${status}, updated_at = now() WHERE id = ${runId}::uuid`.catch(
       (error: unknown) => console.warn('[ai] could not save a research run event:', error instanceof Error ? error.message : error),
     );
   };

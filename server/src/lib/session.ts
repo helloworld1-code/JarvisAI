@@ -14,6 +14,10 @@ export const requireSession: MiddlewareHandler<SignedIn> = async (c, next) => {
   const headers = await withAppToken(c.req.raw.headers);
   const session = await auth.api.getSession({ headers }).catch(() => null);
   if (!session?.user) return c.json({ error: 'Sign in to continue.' }, 401);
+  // An app can say whose data a request is about. Someone else may have signed in there since, in another tab or while
+  // the request waited: it must not touch theirs.
+  const about = c.req.header('x-jarvis-user');
+  if (about && about !== session.user.id) return c.json({ error: 'You’re signed in with another account now, so nothing was changed.' }, 409);
   c.set('userId', session.user.id);
   await next();
 };

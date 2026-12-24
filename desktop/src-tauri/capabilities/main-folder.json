@@ -32,6 +32,15 @@
           "path": "**/.env.*"
         },
         {
+          "path": "**/.env-*"
+        },
+        {
+          "path": "**/.env_*"
+        },
+        {
+          "path": "**/.env~"
+        },
+        {
           "path": "**/*.pem"
         },
         {
@@ -86,25 +95,22 @@
           "path": "**/.git/**"
         },
         {
-          "path": "**/.npmrc"
+          "path": "**/.npmrc*"
         },
         {
-          "path": "**/.netrc"
+          "path": "**/.netrc*"
         },
         {
-          "path": "**/.pypirc"
+          "path": "**/.pypirc*"
         },
         {
           "path": "**/credentials"
         },
         {
-          "path": "**/credentials.json"
+          "path": "**/credentials.json*"
         },
         {
-          "path": "**/secrets.json"
-        },
-        {
-          "path": "**/.envrc"
+          "path": "**/.envrc*"
         },
         {
           "path": "**/*.env"
@@ -113,19 +119,7 @@
           "path": "**/.dev.vars"
         },
         {
-          "path": "**/.git-credentials"
-        },
-        {
-          "path": "**/.docker"
-        },
-        {
-          "path": "**/.docker/**"
-        },
-        {
-          "path": "**/.kube"
-        },
-        {
-          "path": "**/.kube/**"
+          "path": "**/.git-credentials*"
         },
         {
           "path": "**/*.tfstate"
@@ -140,10 +134,331 @@
           "path": "**/.config/gh/**"
         },
         {
-          "path": "**/service-account*.json"
+          "path": "**/.dev.vars.*"
         },
         {
-          "path": "**/.claude/.credentials.json"
+          "path": "**/_netrc*"
+        },
+        {
+          "path": "**/.pgpass*"
+        },
+        {
+          "path": "**/.my.cnf*"
+        },
+        {
+          "path": "**/.htpasswd*"
+        },
+        {
+          "path": "**/.vault-token*"
+        },
+        {
+          "path": "**/.yarnrc.yml"
+        },
+        {
+          "path": "**/.s3cfg"
+        },
+        {
+          "path": "**/.terraformrc"
+        },
+        {
+          "path": "**/terraform.rc"
+        },
+        {
+          "path": "**/rootkey.csv"
+        },
+        {
+          "path": "**/*accessKeys.csv"
+        },
+        {
+          "path": "**/*.kdb"
+        },
+        {
+          "path": "**/*.kdbx"
+        },
+        {
+          "path": "**/.credentials"
+        },
+        {
+          "path": "**/secret.json"
+        },
+        {
+          "path": "**/secret.toml"
+        },
+        {
+          "path": "**/secret.yml"
+        },
+        {
+          "path": "**/secret.yaml"
+        },
+        {
+          "path": "**/.secrets"
+        },
+        {
+          "path": "**/.secret*.json"
+        },
+        {
+          "path": "**/.secret*.toml"
+        },
+        {
+          "path": "**/.secret*.yml"
+        },
+        {
+          "path": "**/.secret*.yaml"
+        },
+        {
+          "path": "**/client_secret*.json"
+        },
+        {
+          "path": "**/*service-account*.json"
+        },
+        {
+          "path": "**/*service_account*.json"
+        },
+        {
+          "path": "**/*serviceaccount*.json"
+        },
+        {
+          "path": "**/*serviceAccount*.json"
+        },
+        {
+          "path": "**/*firebase-adminsdk*.json"
+        },
+        {
+          "path": "**/*.p8"
+        },
+        {
+          "path": "**/*.ppk"
+        },
+        {
+          "path": "**/key.properties"
+        },
+        {
+          "path": "**/keystore.properties"
+        },
+        {
+          "path": "**/*.tfvars"
+        },
+        {
+          "path": "**/*.tfvars.json"
+        },
+        {
+          "path": "**/.config/gcloud"
+        },
+        {
+          "path": "**/.config/gcloud/**"
+        },
+        {
+          "path": "**/.config/jarvisai"
+        },
+        {
+          "path": "**/.config/jarvisai/**"
+        },
+        {
+          "path": "**/.docker/config.json"
+        },
+        {
+          "path": "**/.kube/config"
+        },
+        {
+          "path": "**/.kube/config.*"
+        },
+        {
+          "path": "**/.kube/config-*"
+        },
+        {
+          "path": "**/.kube/config_*"
+        },
+        {
+          "path": "**/.azure/accessTokens*"
+        },
+        {
+          "path": "**/.azure/msal_*"
+        },
+        {
+          "path": "**/.azure/service_principal_*"
+        },
+        {
+          "path": "**/.envs"
+        },
+        {
+          "path": "**/.envs/**"
+        },
+        {
+          "path": "**/*credentials*.json"
+        },
+        {
+          "path": "**/*credentials*.csv"
+        },
+        {
+          "path": "**/*credentials*.toml"
+        },
+        {
+          "path": "**/*credentials*.yml"
+        },
+        {
+          "path": "**/*credentials*.yaml"
+        },
+        {
+          "path": "**/*credentials*.ini"
+        },
+        {
+          "path": "**/*credentials*.txt"
+        },
+        {
+          "path": "**/*credentials*.xml"
+        },
+        {
+          "path": "**/*credentials*.properties"
+        },
+        {
+          "path": "**/*Credentials*.json"
+        },
+        {
+          "path": "**/*Credentials*.csv"
+        },
+        {
+          "path": "**/*Credentials*.toml"
+        },
+        {
+          "path": "**/*Credentials*.yml"
+        },
+        {
+          "path": "**/*Credentials*.yaml"
+        },
+        {
+          "path": "**/*Credentials*.ini"
+        },
+        {
+          "path": "**/*Credentials*.txt"
+        },
+        {
+          "path": "**/*Credentials*.xml"
+        },
+        {
+          "path": "**/*Credentials*.properties"
+        },
+        {
+          "path": "**/local.settings.json"
+        },
+        {
+          "path": "**/token.json"
+        },
+        {
+          "path": "**/token.pickle"
+        },
+        {
+          "path": "**/pgpass.conf"
+        },
+        {
+          "path": "**/.mylogin.cnf*"
+        },
+        {
+          "path": "**/.databrickscfg*"
+        },
+        {
+          "path": "**/.clasprc.json*"
+        },
+        {
+          "path": "**/.vault_pass*"
+        },
+        {
+          "path": "**/.vault-pass*"
+        },
+        {
+          "path": "**/vault_pass"
+        },
+        {
+          "path": "**/vault-pass"
+        },
+        {
+          "path": "**/.secret"
+        },
+        {
+          "path": "**/passwords.txt"
+        },
+        {
+          "path": "**/password.csv"
+        },
+        {
+          "path": "**/passwords.csv"
+        },
+        {
+          "path": "**/*kubeconfig"
+        },
+        {
+          "path": "**/*kubeconfig*.json"
+        },
+        {
+          "path": "**/*kubeconfig*.yml"
+        },
+        {
+          "path": "**/*kubeconfig*.yaml"
+        },
+        {
+          "path": "**/secrets*.json*"
+        },
+        {
+          "path": "**/secrets*.toml"
+        },
+        {
+          "path": "**/secrets*.yml"
+        },
+        {
+          "path": "**/secrets*.yaml"
+        },
+        {
+          "path": "**/secrets/*.txt"
+        },
+        {
+          "path": "**/password.txt"
+        },
+        {
+          "path": "**/*db_password.txt"
+        },
+        {
+          "path": "**/*db-password.txt"
+        },
+        {
+          "path": "**/*root_password.txt"
+        },
+        {
+          "path": "**/*root-password.txt"
+        },
+        {
+          "path": "**/vault_pass*.txt"
+        },
+        {
+          "path": "**/vault-pass*.txt"
+        },
+        {
+          "path": "**/*api_key.txt"
+        },
+        {
+          "path": "**/*api_keys.txt"
+        },
+        {
+          "path": "**/*api-key.txt"
+        },
+        {
+          "path": "**/*api-keys.txt"
+        },
+        {
+          "path": "**/*apikey.txt"
+        },
+        {
+          "path": "**/*apikeys.txt"
+        },
+        {
+          "path": "**/.boto"
+        },
+        {
+          "path": "**/.dockercfg"
+        },
+        {
+          "path": "**/.sentryclirc"
+        },
+        {
+          "path": "**/sentry.properties"
         },
         {
           "path": "$HOME/.*"

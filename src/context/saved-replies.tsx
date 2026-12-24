@@ -58,7 +58,8 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const uploadPending = useCallback(async () => {
-    if (syncing.current || !userIdRef.current) return;
+    const owner = userIdRef.current;
+    if (syncing.current || !owner) return;
     syncing.current = true;
     try {
       // Repeats so saves or unsaves made while uploading are picked up too.
@@ -67,13 +68,13 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
         const unsynced = stateRef.current.replies.filter((item) => !item.synced);
         if (removals.length === 0 && unsynced.length === 0) break;
         for (const sourceKey of removals) {
-          await deleteRemoteSavedReply(sourceKey);
+          await deleteRemoteSavedReply(sourceKey, owner);
           apply({ ...stateRef.current, pendingRemovals: stateRef.current.pendingRemovals.filter((key) => key !== sourceKey) });
           persistLocal();
         }
         for (const reply of unsynced) {
           if (!stateRef.current.replies.some((item) => item.sourceKey === reply.sourceKey)) continue;
-          await pushSavedReply(reply);
+          await pushSavedReply(reply, owner);
           apply({
             ...stateRef.current,
             replies: stateRef.current.replies.map((item) => (item.sourceKey === reply.sourceKey ? { ...item, synced: true } : item)),
@@ -89,10 +90,10 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
   }, [apply, persistLocal]);
 
   const refresh = useCallback(async () => {
-    if (!userIdRef.current) return;
     const owner = userIdRef.current;
+    if (!owner) return;
     try {
-      const remote = await fetchRemoteSavedReplies();
+      const remote = await fetchRemoteSavedReplies(owner);
       if (userIdRef.current !== owner) return;
       apply({ ...stateRef.current, replies: mergeSavedReplies(stateRef.current, remote) });
       persistLocal();
@@ -113,6 +114,7 @@ export function SavedRepliesProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       cancelled = true;
+      userIdRef.current = null; // what is still on its way changes nothing any more
     };
   }, [userId, apply, refresh]);
 

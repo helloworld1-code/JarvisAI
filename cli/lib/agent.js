@@ -1,14 +1,17 @@
 // Jarvis Code in the terminal: works on the folder you started Jarvis in, a step at a time. Each step goes to Jarvis's
 // server, which asks a free AI model what to do next (server/src/lib/code-agent.ts); this file carries out the step
 // here: reading, listing and searching straight away, and edits and commands as your mode allows. The same rules as
-// the desktop Jarvis Code window (desktop/code-window/app.js): only inside this folder, never secret files.
-import { spawn } from 'node:child_process';
+// on the website and in the Mac and Windows app (src/lib/code/folder.ts): only inside this folder, never secret files.
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { platform } from 'node:os';
+import { homedir, platform } from 'node:os';
 import { env, stdout } from 'node:process';
+import { promisify } from 'node:util';
 
-import { amber, AnswerWriter, bold, diffLines, dim, red, spinner } from './tui.js';
+import { holdsPrivateKey, isSecretPath, KEY_INSIDE, OFF_LIMITS } from './secrets.js';
+import { amber, AnswerWriter, bold, diffLines, dim, plain, plainLine, red, spinner, withoutStyles } from './tui.js';
 
 const STEP_BUDGET = 15_000; // characters sent with each step (the server accepts up to 18,000)
 const MAX_MESSAGES = 70; // messages sent with each step (the server accepts up to 80)
@@ -17,8 +20,8 @@ const READ_LINES = 200;
 const RESULT_CHARS = 6_000;
 const COMMAND_TIMEOUT_MS = 120_000;
 const SKIP_FOLDERS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.expo', '.turbo', '.cache', 'target', 'vendor', 'coverage', '__pycache__', '.venv', 'venv', 'Pods', 'DerivedData', '.gradle', '.idea']);
-const SECRET_NAME = /^(\.env(\..*)?|\.npmrc|\.netrc|\.pypirc|credentials(\.json)?|secrets\.json|id_(rsa|dsa|ecdsa|ed25519).*)$|\.(pem|key|p12|pfx|keystore|jks)$/i;
-const SECRET_FOLDER = /^(\.ssh|\.aws|\.gnupg|\.git)$/i;
+const HOME_OFF_LIMITS =
+  'That is off limits: in your home folder, Jarvis Code doesn’t open hidden files or app data, which hold sign-ins and history. For a project, start jarvis in its own folder.';
 
 export const MODES = [
   { id: 'manual', label: 'Manual', detail: 'asks before every edit and every command' },
@@ -28,26 +31,56 @@ export const MODES = [
 ];
 export const modeInfo = (id) => MODES.find((mode) => mode.id === id) ?? MODES[0];
 
-/** The commands Auto runs without asking: one test, build, lint or read-only git command; nothing chained */
+/**
+ * The commands Auto runs without asking: one test, build, lint or read-only git command; nothing chained. Only the
+ * options listed here: others can write over a file, run another program or show what's in a secret file.
+ */
 const SIMPLE_CHECKS = [
-  /^(npm|pnpm|yarn|bun) (run )?(test|lint|build|typecheck|type-check|check|format:check)( --?[\w-]+)*$/,
-  /^node --test( [\w./-]+)*$/,
-  /^(python3? -m )?pytest( --?[\w-]+| [\w./:-]+)*$/,
-  /^go (test|build|vet)( --?[\w-]+| [\w./-]+)*$/,
-  /^cargo (test|build|check|clippy)( --?[\w-]+)*$/,
-  /^dotnet (build|test)( --?[\w-]+)*$/,
-  /^git (status|diff|log|show)( --?[\w-]+| [\w./-]+)*$/,
+  /^(npm|pnpm|yarn|bun) (run )?(test|lint|build|typecheck|type-check|check|format:check)( (-s|--(?= |$)|--(silent|if-present|ci|coverage|verbose|bail|run)))*$/,
+  /^node --test( (?!-)[\w./-]+)*$/,
+  /^(python3? -m )?pytest( -[qvxsl]+| --(quiet|verbose|exitfirst|lf|last-failed|ff|failed-first|co|collect-only)| -[km] \w+| (?!-)[\w./:-]+)*$/,
+  /^go (test|build|vet)( -(v|race|short|cover|failfast)| -run \w+| -count \d+| (?!-)[\w./-]+)*$/,
+  /^cargo (test|build|check|clippy)( (-q|-v|-vv|--(?= )|--(quiet|verbose|release|all|workspace|all-targets|all-features|no-default-features|lib|bins|tests|doc|no-run|no-fail-fast|locked|offline|nocapture|ignored|include-ignored)))*$/,
+  /^dotnet (build|test)( --(no-restore|no-build|no-incremental|nologo))*$/,
+  // names and commits, never what's in the files: with -v or -p, git prints a secret file that was saved in it
+  /^git status( (-s|-b|-sb|--short|--branch|--porcelain|--ignored|--(?= ))| (?!-)[\w./-]+)*$/,
+  /^git log( (-\d+|-n\d*|--(oneline|stat|shortstat|name-only|name-status|graph|all|decorate|no-merges|reverse|first-parent)|--(?= ))| (?!-)[\w./-]+)*$/,
+  // one name at most: given two, git can compare any files, a whole folder with its secret files included
+  /^git diff( --(cached|staged|stat|shortstat|numstat|name-only|name-status))*( (?!-)[\w./-]+( --(cached|staged|stat|shortstat|numstat|name-only|name-status))*| -- (?!-)[\w./-]+)?$/,
 ];
+/** With one of these, git diff shows names and counts, not what's in the files */
+const NAMES_ONLY = /^--(stat|shortstat|numstat|name-only|name-status)$/;
 export function isSimpleCheck(command) {
   const text = command.trim().replace(/[ \t]+/g, ' ');
   if (/[;&|<>`$(){}\\\n\r*?]/.test(text)) return false;
   if (/(^|[\s/])\.\.(?=[\s/]|$)|~|(^| )\//.test(text)) return false;
-  if (/--(output|ext-diff|textconv|exec|upload-pack|config)\b| -c /.test(text)) return false;
   return SIMPLE_CHECKS.some((pattern) => pattern.test(text));
 }
 const PLAN_REFUSAL = 'Plan mode is on, so files are not changed and commands are not run. Finish looking around, then present your plan.';
 
 class ToolError extends Error {}
+
+/**
+ * A file's text exactly as it's saved, or null when it isn't UTF-8 text: reading swaps every byte that isn't UTF-8 for
+ * "\uFFFD", so saving that text would damage the file.
+ */
+async function exactText(path) {
+  const bytes = await readFile(path);
+  const text = bytes.toString('utf8');
+  return text.includes('\u0000') || !Buffer.from(text).equals(bytes) ? null : text;
+}
+
+/** The exact text of a file Jarvis wants to change; throws for the ones it leaves alone */
+async function textToChange(path, display) {
+  const text = await exactText(path);
+  if (text === null) {
+    throw new ToolError(
+      `${display} isn’t saved as UTF-8 text, so Jarvis Code leaves it as it is: saving it could break its accented letters and symbols. To change it, first save it as UTF-8 in your editor.`,
+    );
+  }
+  if (holdsPrivateKey(text)) throw new ToolError(KEY_INSIDE);
+  return text;
+}
 
 export class CodeSession {
   /**
@@ -117,11 +150,17 @@ export class CodeSession {
     return parts;
   }
 
-  async resolve(relativePath) {
+  /** Why Jarvis Code won't open this path, or null. A folder's path ends with the separator. */
+  async offLimits(path) {
+    if (isSecretPath(path.split(sep).join('/'))) return OFF_LIMITS;
+    // started in your home folder, or above it: your settings, sign-ins and history there stay closed
+    this.home ??= (await realpath(homedir()).catch(homedir)) + sep;
+    const inHome = this.home.startsWith(this.root + sep) && path.startsWith(this.home) ? path.slice(this.home.length).split(sep)[0] : '';
+    return /^(\..*|Library|AppData)$/i.test(inHome) ? HOME_OFF_LIMITS : null;
+  }
+
+  async resolve(relativePath, isFolder = false) {
     const parts = this.parts(relativePath);
-    if (parts.some((part, index) => SECRET_FOLDER.test(part) || (index === parts.length - 1 && SECRET_NAME.test(part)))) {
-      throw new ToolError('That file is off limits: Jarvis Code never opens secret files such as .env files, keys or the .git folder.');
-    }
     const full = join(this.root, ...parts);
     // the nearest part that exists must really be inside the folder (a link could point anywhere)
     let existing = full;
@@ -133,19 +172,25 @@ export class CodeSession {
         existing = dirname(existing);
       }
     }
-    const real = await realpath(existing).catch(() => existing);
+    const real = await realpath(existing).catch(() => null);
+    // a new file would be made wherever the link leads
+    if (real === null) throw new ToolError('That path goes through a link to something that isn’t there, so Jarvis Code won’t use it.');
     if (real !== this.root && !real.startsWith(this.root + sep)) {
       throw new ToolError('That path goes through a link that leads outside the project folder, so Jarvis Code won’t use it.');
     }
+    // the path as given, and where it really leads (a link or another spelling could lead to a secret file)
+    const end = isFolder || full === this.root ? sep : '';
+    const reason = (await this.offLimits(full + end)) ?? (await this.offLimits(real + (existing === full ? end : sep)));
+    if (reason) throw new ToolError(reason);
     return { full, display: parts.join('/') || '.' };
   }
 
   // ---- the tools
   async listFolder(relativePath) {
-    const { full, display } = await this.resolve(relativePath || '.');
+    const { full, display } = await this.resolve(relativePath || '.', true);
     const entries = await readdir(full, { withFileTypes: true });
     const names = entries
-      .filter((entry) => !(entry.isDirectory() && SECRET_FOLDER.test(entry.name)))
+      .filter((entry) => !(entry.isDirectory() && isSecretPath(`${display}/${entry.name}/`)))
       .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
       .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.isSymbolicLink() ? `${entry.name} (link)` : entry.name));
     const shown = names.slice(0, 200);
@@ -162,6 +207,7 @@ export class CodeSession {
     if (info.size > 2_000_000) throw new ToolError(`${display} is too big to read (over 2 MB).`);
     const text = await readFile(full, 'utf8');
     if (text.includes('\u0000')) throw new ToolError(`${display} isn’t a text file.`);
+    if (holdsPrivateKey(text)) throw new ToolError(KEY_INSIDE);
     const lines = text.split(/\r?\n/);
     if (lines.length > 1 && lines.at(-1) === '') lines.pop();
     const start = Math.max(1, Number.isInteger(startLine) ? startLine : 1);
@@ -183,7 +229,7 @@ export class CodeSession {
   async search(query, relativePath) {
     if (typeof query !== 'string' || !query.trim()) throw new ToolError('Say what text to search for.');
     const needle = query.toLowerCase();
-    const start = await this.resolve(relativePath || '.');
+    const start = await this.resolve(relativePath || '.', true);
     const matches = [];
     let filesSeen = 0;
     const walk = async (folder) => {
@@ -199,15 +245,15 @@ export class CodeSession {
         if (entry.isSymbolicLink()) continue;
         const full = join(folder, entry.name);
         if (entry.isDirectory()) {
-          if (!SKIP_FOLDERS.has(entry.name) && !SECRET_FOLDER.test(entry.name)) await walk(full);
+          if (!SKIP_FOLDERS.has(entry.name) && !(await this.offLimits(full + sep))) await walk(full);
           continue;
         }
-        if (SECRET_NAME.test(entry.name)) continue;
+        if (await this.offLimits(full)) continue;
         const info = await stat(full).catch(() => null);
         if (!info || info.size > 300_000) continue;
         filesSeen++;
         const text = await readFile(full, 'utf8').catch(() => null);
-        if (text === null || text.includes('\u0000')) continue;
+        if (text === null || text.includes('\u0000') || holdsPrivateKey(text)) continue;
         const lines = text.split(/\r?\n/);
         const shown = relative(this.root, full).split(sep).join('/');
         for (let index = 0; index < lines.length && matches.length < 40; index++) {
@@ -222,18 +268,57 @@ export class CodeSession {
   }
 
   /** What the mode says about an edit or a command: 'ask', 'go' (without asking) or 'refuse' (Plan) */
-  gate(kind, command) {
+  gate(kind, simpleCheck = false) {
     const mode = this.getMode();
     if (mode === 'plan') return 'refuse';
     if (kind === 'create') return mode === 'manual' || mode === 'auto' ? 'ask' : 'go';
     if (kind === 'edit') return mode === 'manual' ? 'ask' : 'go';
-    return mode === 'auto' && isSimpleCheck(command) ? 'go' : 'ask';
+    return mode === 'auto' && simpleCheck ? 'go' : 'ask';
+  }
+
+  /** True for a simple check that shows no file Jarvis Code may not open: tests and git can print what they're given */
+  async isSafeCheck(command) {
+    if (!isSimpleCheck(command)) return false;
+    const words = command.trim().split(/\s+/);
+    // without a package.json here, they run the scripts of a folder above this one
+    if (/^(npm|pnpm|yarn|bun)$/.test(words[0]) && !existsSync(join(this.root, 'package.json'))) return false;
+    try {
+      for (const word of words) await this.resolve(word.split('::')[0]); // pytest: "test_shop.py::test_total"
+      const showsContents = words[0] === 'git' && words[1] === 'diff' && !words.some((word) => NAMES_ONLY.test(word));
+      return !showsContents || (await this.isOpenDiff(words.slice(2)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** True if this git diff shows only files Jarvis Code may open: git is asked first which ones, and what's in them */
+  async isOpenDiff(words) {
+    const git = async (...options) => (await promisify(execFile)('git', options, { cwd: this.root, timeout: 10_000, maxBuffer: 32_000_000 })).stdout;
+    // with no renames, a file that got another name is listed under both. Paths start at the Git project's top folder.
+    const diff = (...options) => git('-c', 'diff.relative=false', 'diff', '--no-renames', ...options, ...words);
+    // A name that isn't a file here has to be a commit, or git says no. The files and folders saved in Git have an id of
+    // their own as well, and asked for one of those, git doesn't say which file it shows.
+    const name = words.includes('--') ? undefined : words.find((word) => !word.startsWith('-'));
+    if (name && !existsSync(join(this.root, name))) {
+      for (const commit of name.split(/\.{2,3}/)) if (commit) await git('rev-parse', '--verify', '--quiet', `${commit}^{commit}`);
+    }
+    const inProject = (await git('rev-parse', '--show-prefix')).replace(/\n$/, '');
+    const list = (await diff('--raw', '-z')).split('\0');
+    for (let index = 0; index + 1 < list.length; index += 2) {
+      const [kind, path] = [list[index], list[index + 1]];
+      // another Git project inside this one, or a merge that isn't finished: git may show more than one file's text
+      if (kind.includes('160000') || !/ [ADMT]$/.test(kind)) return false;
+      if (!path.startsWith(inProject) || (await this.offLimits(join(this.root, path.slice(inProject.length))))) return false;
+    }
+    // all the lines of each file, because a change inside a private key doesn't show the line that says what it is
+    const files = (await diff('--no-ext-diff', '--no-color', '-U100000')).split(/^diff --git /m);
+    return !files.some(holdsPrivateKey);
   }
 
   /** Shows the change or command, then asks or goes ahead as the mode says. True to go ahead. */
-  async allowed(kind, title, body, command) {
-    stdout.write(`${amber('●')} ${bold(title)}\n${body}\n`);
-    if (this.gate(kind, command) === 'go') {
+  async allowed(kind, title, body, simpleCheck) {
+    stdout.write(`${amber('●')} ${bold(plainLine(title))}\n${body}\n`);
+    if (this.gate(kind, simpleCheck) === 'go') {
       stdout.write(dim(`  ↳ done without asking (${modeLabelFor(this.getMode())} mode)\n`));
       return true;
     }
@@ -256,8 +341,9 @@ export class CodeSession {
     if (typeof oldText !== 'string' || !oldText) throw new ToolError('old_text is needed: copy the exact text to replace from the file.');
     if (typeof newText !== 'string') throw new ToolError('new_text is needed.');
     const { full, display } = await this.resolve(relativePath);
-    const before = await readFile(full, 'utf8').catch(() => null);
-    if (before === null) throw new ToolError(`There is no file at ${display}. Use write_file to create one.`);
+    const info = await stat(full).catch(() => null);
+    if (!info?.isFile()) throw new ToolError(`There is no file at ${display}. Use write_file to create one.`);
+    const before = await textToChange(full, display);
     const crlf = before.includes('\r\n');
     const find = crlf ? oldText.replace(/\r?\n/g, '\r\n') : oldText;
     const replacement = crlf ? newText.replace(/\r?\n/g, '\r\n') : newText;
@@ -268,7 +354,7 @@ export class CodeSession {
     if (!(await this.allowed('edit', `Change ${display}`, diffLines(before.replace(/\r\n/g, '\n'), after.replace(/\r\n/g, '\n'))))) {
       return `The user did not allow this change to ${display}.`;
     }
-    if ((await readFile(full, 'utf8')) !== before) return `${display} changed while waiting, so the edit was not made. Read it again first.`;
+    if ((await exactText(full)) !== before) return `${display} changed while waiting, so the edit was not made. Read it again first.`;
     await writeFile(full, after);
     return `Changed ${display}.`;
   }
@@ -280,73 +366,101 @@ export class CodeSession {
     const { full, display } = await this.resolve(relativePath);
     const info = await stat(full).catch(() => null);
     if (info?.isDirectory()) throw new ToolError(`${display} is a folder.`);
-    const before = info ? await readFile(full, 'utf8') : '';
-    if (!(await this.allowed(info ? 'edit' : 'create', `${info ? 'Replace all of' : 'Create'} ${display}`, diffLines(before.replace(/\r\n/g, '\n'), content)))) {
+    const before = info ? await textToChange(full, display) : '';
+    // a byte-order mark at the start of the file stays (Excel needs it to show accents in a CSV)
+    const after = before.startsWith('\uFEFF') && !content.startsWith('\uFEFF') ? `\uFEFF${content}` : content;
+    if (!(await this.allowed(info ? 'edit' : 'create', `${info ? 'Replace all of' : 'Create'} ${display}`, diffLines(before.replace(/\r\n/g, '\n'), after)))) {
       return `The user did not allow writing ${display}.`;
     }
+    if ((await exactText(full).catch(() => '')) !== before) return `${display} changed while waiting, so it was not written. Read it again first.`;
     await mkdir(dirname(full), { recursive: true });
-    await writeFile(full, content);
+    await writeFile(full, after);
     return info ? `Replaced ${display}.` : `Created ${display}.`;
   }
 
   async runCommand(command) {
     if (typeof command !== 'string' || !command.trim()) throw new ToolError('Say which command to run.');
-    if (this.gate('command', command) === 'refuse') return PLAN_REFUSAL;
+    if (this.gate('command') === 'refuse') return PLAN_REFUSAL;
     if (command.length > 2_000) throw new ToolError('That command is too long.');
-    if (!(await this.allowed('command', 'Run a command', dim(`  $ ${command}`), command))) return `The user did not allow running: ${command}`;
+    // only in Auto: looking what a git diff would show runs git, and nothing runs in the other modes before you answer
+    const safe = this.getMode() === 'auto' && (await this.isSafeCheck(command));
+    if (!(await this.allowed('command', 'Run a command', dim(`  $ ${plain(command).replaceAll('\n', '\n    ')}`), safe))) {
+      return `The user did not allow running: ${command}`;
+    }
     const windows = platform() === 'win32';
     const shell = windows ? 'cmd.exe' : env.SHELL || '/bin/sh';
     let output = '';
     let timedOut = false;
+    let leftRunning = false;
     let lineStart = true;
+    let returned = false;
     const code = await new Promise((resolve) => {
-      this.child = spawn(shell, windows ? ['/d', '/s', '/c', command] : ['-c', command], {
+      const child = spawn(shell, windows ? ['/d', '/s', '/c', command] : ['-c', command], {
         cwd: this.root,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: !windows, // its own process group, so stopping it stops what it started too
         windowsHide: true,
       });
+      this.child = child;
       const show = (data) => {
         const text = data.toString();
         output += text;
         if (output.length > 200_000) output = output.slice(-100_000);
-        // indented under the command, so it's clear what printed it
+        // indented under the command, so it's clear what printed it; going back to the start of a line starts a new one
+        const lines = (returned ? text.replace(/^\n/, '') : text).replace(/\r\n?/g, '\n');
+        returned = text.endsWith('\r');
         let shown = '';
-        for (const char of text) {
+        for (const char of plain(withoutStyles(lines))) {
           if (lineStart && char !== '\n') shown += '    ';
           shown += char;
           lineStart = char === '\n';
         }
         stdout.write(dim(shown));
       };
-      this.child.stdout.setEncoding('utf8'); // a character split between two pieces of output stays whole
-      this.child.stderr.setEncoding('utf8');
-      this.child.stdout.on('data', show);
-      this.child.stderr.on('data', show);
+      const outputs = [child.stdout, child.stderr];
+      for (const from of outputs) {
+        from.setEncoding('utf8'); // a character split between two pieces of output stays whole
+        from.on('data', show);
+      }
       const timer = setTimeout(() => {
         timedOut = true;
         this.killCommand();
       }, COMMAND_TIMEOUT_MS);
-      this.child.on('error', (error) => {
-        output += `\n${error.message}\n`;
+      let rest;
+      const end = (exitCode) => {
         clearTimeout(timer);
-        resolve(null); // it couldn't start
-      });
-      this.child.on('close', (exitCode) => {
-        clearTimeout(timer);
+        clearTimeout(rest);
         resolve(exitCode);
+      };
+      child.on('error', (error) => {
+        output += `\n${error.message}\n`;
+        end(null); // it couldn't start
+      });
+      child.on('close', end); // it ended, and all it printed is here
+      child.on('exit', (exitCode) => {
+        // a program it started in the background ("npm start &") can go on, with the same output: that isn't waited for
+        rest = setTimeout(() => {
+          leftRunning = true;
+          for (const from of outputs) {
+            from.off('data', show);
+            from.resume(); // still read, not shown: with nobody reading, that program would stop at its next line
+            from.unref();
+          }
+          end(exitCode);
+        }, 1_000);
       });
     });
     this.child = null;
     if (!lineStart) stdout.write('\n');
-    const ending = timedOut
+    const result = timedOut
       ? 'It was stopped after 2 minutes.'
       : this.stopRequested
         ? 'You stopped it.'
         : code === null
           ? 'It didn’t finish (it couldn’t start, or something stopped it).'
           : `It finished with exit code ${code}.`;
+    const ending = leftRunning ? `${result} Something it started is still running in the background.` : result;
     stdout.write(dim(`  ↳ ${ending}\n`));
     const tail = output.length > RESULT_CHARS - 300 ? `…${output.slice(-(RESULT_CHARS - 300))}` : output;
     return `Ran: ${command}\n${ending}\nOutput:\n${tail || '(no output)'}`;
@@ -360,7 +474,7 @@ export class CodeSession {
       return 'Those tool arguments weren’t valid JSON. Try again.';
     }
     if (!args || typeof args !== 'object' || Array.isArray(args)) return 'Tool arguments must be a JSON object. Try again.';
-    const activity = (verb, what) => stdout.write(`${amber('●')} ${bold(verb)} ${dim(what)}\n`);
+    const activity = (verb, what) => stdout.write(`${amber('●')} ${bold(verb)} ${dim(plainLine(what))}\n`);
     const found = (text) => {
       stdout.write(dim(`  ↳ ${text}\n`));
     };
@@ -396,7 +510,7 @@ export class CodeSession {
               : call.name === 'write_file'
                 ? await this.writeFile(args.path, args.content)
                 : await this.runCommand(args.command);
-          if (result === PLAN_REFUSAL) stdout.write(dim(`  ↳ plan mode: ${call.name === 'run_command' ? 'no commands yet' : `${args.path} left as it is`}\n`));
+          if (result === PLAN_REFUSAL) stdout.write(dim(`  ↳ plan mode: ${call.name === 'run_command' ? 'no commands yet' : `${plainLine(args.path)} left as it is`}\n`));
           return result;
         }
         default:
@@ -404,7 +518,7 @@ export class CodeSession {
       }
     } catch (error) {
       const message = error instanceof ToolError ? error.message : `That didn’t work: ${error instanceof Error ? error.message : String(error)}`;
-      stdout.write(dim(`  ↳ ${message}\n`));
+      stdout.write(dim(`  ↳ ${plainLine(message)}\n`));
       return message;
     }
   }

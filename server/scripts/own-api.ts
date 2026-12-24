@@ -25,6 +25,10 @@ export async function startOwnApi(port: number, extraEnv: Record<string, string>
       SMTP_PORT: '1025',
       SMTP_USER: '',
       SMTP_PASS: '',
+      // your own .env may have these for the real server: without the first, checks could email through Brevo, and with
+      // the second the API turns away callers that don't come through the website
+      BREVO_API_KEY: '',
+      PROXY_SECRET: '',
       REQUIRE_EMAIL_VERIFICATION: 'true',
       TURNSTILE_SECRET_KEY: TURNSTILE_TEST_SECRET,
       ...extraEnv,

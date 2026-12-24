@@ -13,10 +13,11 @@ import {
   subscribeToSaves,
   yourSaves,
   type FolderEntry,
+  type OpenFile,
   type OpenFolder,
   type YourSave,
 } from '@/lib/code/folder';
-import type { CodeWork } from '@/lib/code/task';
+import { ranHere, type CodeWork } from '@/lib/code/task';
 import { canUseDesktopFolder } from '@/lib/code/desktop-folder';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -36,7 +37,7 @@ export type CodeSideProps = {
   /** Jarvis is working, so the folder can't be closed */
   busy: boolean;
   /** the file open in the editor, if any */
-  editing: string | null;
+  editing: OpenFile | null;
   onEdit: (path: string | null) => void;
   onPickFolder: () => void;
   onCloseFolder: () => void;
@@ -67,6 +68,9 @@ function statusLetters(works: (CodeWork | undefined)[], saves: YourSave[]) {
   for (const save of saves) if (!letters.has(save.path)) letters.set(save.path, save.created ? 'A' : 'M');
   return letters;
 }
+
+/** The work done in the open folder: the chat may have changed files of the same name in another one */
+const worksIn = (folder: OpenFolder | null, works: (CodeWork | undefined)[]) => works.filter((work) => folder && work && ranHere(work, folder));
 
 /** All of this chat's changes: Jarvis's and your own saves, as one count */
 function changeTotals(works: (CodeWork | undefined)[], saves: YourSave[]) {
@@ -407,6 +411,7 @@ function ChangesList({
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const files = changedFiles(works);
   const totals = changeTotals(works, saves);
+  const inThisFolder = new Set(changedFiles(worksIn(folder, works)).map((file) => file.path));
   const toggle = (path: string) =>
     setOpen((before) => {
       const next = new Set(before);
@@ -439,7 +444,7 @@ function ChangesList({
                 {file.created ? <NewBadge /> : null}
                 <Counts added={file.added} removed={file.removed} />
               </Pressable>
-              {folder ? <SmallButton touch={touch} label="Open" onPress={() => onEdit(file.path)} /> : null}
+              {inThisFolder.has(file.path) ? <SmallButton touch={touch} label="Open" onPress={() => onEdit(file.path)} /> : null}
             </View>
             {expanded ? <DiffBox lines={file.lines} /> : null}
           </View>
@@ -468,15 +473,16 @@ function ChangesList({
 }
 
 /** A file open in the editor: you change it and press Save. A file Jarvis changed meanwhile isn't overwritten. */
-function FileEditor({ path, onClose, touch }: { path: string; onClose: () => void; touch?: boolean }) {
+function FileEditor({ file, folder, onClose, touch }: { file: OpenFile; folder: OpenFolder; onClose: () => void; touch?: boolean }) {
   const c = usePipColors();
+  const { path } = file;
   const [opened, setOpened] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     let current = true;
-    openTextFile(path)
+    openTextFile(file)
       .then((value) => {
         if (!current) return;
         setOpened(value);
@@ -486,17 +492,22 @@ function FileEditor({ path, onClose, touch }: { path: string; onClose: () => voi
     return () => {
       current = false;
     };
-  }, [path, loads]);
+  }, [file, loads]);
   const load = () => {
     setStatus('');
     setOpened(null);
     setLoads((count) => count + 1);
   };
   const dirty = opened !== null && text !== opened;
+  // you opened another folder: the editor stays only for text you haven't saved, so you can copy it
+  const folderClosed = file.folder !== folder.id;
+  useEffect(() => {
+    if (folderClosed && !dirty) onClose();
+  }, [folderClosed, dirty, onClose]);
   const save = async () => {
     if (opened === null || !dirty) return;
     try {
-      if ((await saveTextFile(path, opened, text)) === 'changed') {
+      if ((await saveTextFile(file, opened, text)) === 'changed') {
         setStatus('This file changed since you opened it (Jarvis may have edited it), so it wasn’t saved. Copy your text, then reload.');
         return;
       }
@@ -515,11 +526,18 @@ function FileEditor({ path, onClose, touch }: { path: string; onClose: () => voi
         </Text>
       </View>
       <View style={styles.row}>
-        <SmallButton touch={touch} label="Save" primary onPress={() => void save()} hint="Saves your changes to the file in your folder" />
+        {folderClosed || (opened === null && status) ? null : (
+          // (not beside a file that couldn't be opened: there is nothing to save)
+          <SmallButton touch={touch} label="Save" primary onPress={() => void save()} hint="Saves your changes to the file in your folder" />
+        )}
         {dirty ? <SmallButton touch={touch} label="Revert" onPress={() => opened !== null && (setText(opened), setStatus(''))} /> : null}
-        <SmallButton touch={touch} label="Reload" onPress={load} />
+        {folderClosed ? null : <SmallButton touch={touch} label="Reload" onPress={load} />}
       </View>
-      {status ? (
+      {folderClosed ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.help, { color: c.error }]}>
+          This file’s folder was closed, so your changes can’t be saved. Copy your text, or open that folder again.
+        </Text>
+      ) : status ? (
         <Text accessibilityLiveRegion="polite" style={[styles.help, { color: status === 'Saved.' ? c.success : c.error }]}>
           {status}
         </Text>
@@ -557,14 +575,14 @@ function FileEditor({ path, onClose, touch }: { path: string; onClose: () => voi
 export function CodePanel(props: CodeSideProps & { narrow?: boolean; onClose?: () => void; fill?: boolean }) {
   const c = usePipColors();
   const saves = useSaves();
-  const letters = statusLetters(props.works, saves);
+  const letters = statusLetters(worksIn(props.folder, props.works), saves);
   return (
     <View
       accessibilityLabel="Session panel"
       // fill: inside the wide window's right panel, which gives the width, the edge and the background
       style={props.fill ? styles.fillPanel : [styles.panel, props.narrow && styles.narrowPanel, { borderColor: c.rim, backgroundColor: c.sidebar }]}>
       {props.editing && props.folder ? (
-        <FileEditor key={props.editing} path={props.editing} onClose={() => props.onEdit(null)} />
+        <FileEditor key={`${props.editing.folder}/${props.editing.path}`} file={props.editing} folder={props.folder} onClose={() => props.onEdit(null)} />
       ) : (
         <ScrollView contentContainerStyle={styles.panelContent}>
           {props.onClose ? (
@@ -578,7 +596,7 @@ export function CodePanel(props: CodeSideProps & { narrow?: boolean; onClose?: (
           <EnvironmentSection {...props} first />
           {props.folder ? (
             <Section title="Files">
-              <FilesTree letters={letters} editing={props.editing} onEdit={props.onEdit} />
+              <FilesTree key={props.folder.id} letters={letters} editing={props.editing?.path ?? null} onEdit={props.onEdit} />
             </Section>
           ) : null}
           <Section title="Changes">
@@ -602,10 +620,8 @@ export function SessionInfoSheet(props: CodeSideProps & { visible: boolean; tab:
   const insets = useSafeAreaInsets();
   const saves = useSaves();
   const branch = useBranch(props.folder);
-  const letters = statusLetters(props.works, saves);
+  const letters = statusLetters(worksIn(props.folder, props.works), saves);
   const totals = changeTotals(props.works, saves);
-  const editing = props.editing && props.folder ? props.editing : null;
-
   return (
     <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
       <View style={styles.sheetRoot}>
@@ -648,8 +664,8 @@ export function SessionInfoSheet(props: CodeSideProps & { visible: boolean; tab:
               );
             })}
           </ScrollView>
-          {editing ? (
-            <FileEditor key={editing} touch path={editing} onClose={() => props.onEdit(null)} />
+          {props.editing && props.folder ? (
+            <FileEditor key={`${props.editing.folder}/${props.editing.path}`} touch file={props.editing} folder={props.folder} onClose={() => props.onEdit(null)} />
           ) : (
             <ScrollView style={styles.sheetBody} contentContainerStyle={styles.sheetContent}>
               {props.tab === 'environment' ? <EnvironmentSection {...props} touch first /> : null}
@@ -670,7 +686,7 @@ export function SessionInfoSheet(props: CodeSideProps & { visible: boolean; tab:
                       </View>
                       <SmallButton touch label="Change" onPress={props.onPickFolder} />
                     </View>
-                    <FilesTree touch letters={letters} editing={props.editing} onEdit={props.onEdit} />
+                    <FilesTree key={props.folder.id} touch letters={letters} editing={props.editing?.path ?? null} onEdit={props.onEdit} />
                   </View>
                 ) : (
                   <EnvironmentSection {...props} touch first />

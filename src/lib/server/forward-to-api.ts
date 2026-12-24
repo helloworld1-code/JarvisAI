@@ -18,6 +18,7 @@ const FORWARD_REQUEST_HEADERS = [
   'origin',
   'user-agent',
   'x-captcha-response',
+  'x-jarvis-user',
   'expo-origin',
   'x-skip-oauth-proxy',
 ];

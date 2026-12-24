@@ -55,15 +55,16 @@ export async function writeLocalSavedReplies(userId: string, state: SavedReplies
   await AsyncStorage.setItem(storageKey(userId), JSON.stringify(state));
 }
 
-export async function fetchRemoteSavedReplies(): Promise<SavedReply[]> {
-  const rows = await apiJson<RemoteSavedReply[]>('/api/saved-replies');
+export async function fetchRemoteSavedReplies(owner: string): Promise<SavedReply[]> {
+  const rows = await apiJson<RemoteSavedReply[]>('/api/saved-replies', { owner });
   return rows.map((row) => ({ ...row, synced: true }));
 }
 
 /** Saving the same reply twice (e.g. from two phones) keeps the first copy */
-export async function pushSavedReply(reply: SavedReply) {
+export async function pushSavedReply(reply: SavedReply, owner: string) {
   await apiFetch('/api/saved-replies', {
     method: 'POST',
+    owner,
     json: {
       id: reply.id,
       sourceKey: reply.sourceKey,
@@ -75,8 +76,8 @@ export async function pushSavedReply(reply: SavedReply) {
   });
 }
 
-export async function deleteRemoteSavedReply(sourceKey: string) {
-  await apiFetch(`/api/saved-replies/by-source/${encodeURIComponent(sourceKey)}`, { method: 'DELETE' });
+export async function deleteRemoteSavedReply(sourceKey: string, owner: string) {
+  await apiFetch(`/api/saved-replies/by-source/${encodeURIComponent(sourceKey)}`, { method: 'DELETE', owner });
 }
 
 export function mergeSavedReplies(local: SavedRepliesState, remote: SavedReply[]) {

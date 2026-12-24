@@ -6,13 +6,13 @@ import { formatResetDay, formatResetTime } from '@/lib/usage-format';
 
 /** A failed request to JarvisAI's server, with a message that can be shown as it is */
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly body: unknown,
-  ) {
+  readonly status: number;
+  readonly body: unknown;
+  constructor(message: string, status: number, body: unknown) {
     super(message);
     this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -41,11 +41,16 @@ export function errorMessage(body: unknown, status: number) {
   return `Jarvis’s server returned an error (HTTP ${status}). Please try again.`;
 }
 
-type ApiInit = Omit<RequestInit, 'body'> & { json?: unknown; body?: BodyInit };
+type ApiInit = Omit<RequestInit, 'body'> & {
+  json?: unknown;
+  body?: BodyInit;
+  /** Whose data this is about: the server refuses the request (409) if someone else has signed in here by then */
+  owner?: string;
+};
 
 /** A request to JarvisAI's server with your session; throws ApiError with a readable message when it fails */
 export async function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
-  const { json, headers, ...rest } = init;
+  const { json, owner, headers, ...rest } = init;
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -55,6 +60,7 @@ export async function apiFetch(path: string, init: ApiInit = {}): Promise<Respon
       headers: {
         ...(await sessionHeaders()),
         ...(json !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(owner !== undefined ? { 'x-jarvis-user': owner } : {}),
         ...(headers as Record<string, string> | undefined),
       },
       body: json !== undefined ? JSON.stringify(json) : init.body,

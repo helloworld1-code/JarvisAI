@@ -13,9 +13,9 @@ import { argv, cwd, env, exit, stderr, stdin, stdout } from 'node:process';
 import { CodeSession, MODES, modeInfo } from '../lib/agent.js';
 import { commandPrompt, findCommand, parseCommandLine } from '../lib/commands.js';
 import { MODELS, modelLabel } from '../lib/models.js';
-import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, red, shortPath, spinner, Terminal } from '../lib/tui.js';
+import { amber, AnswerWriter, bold, COMMANDS, dim, header, mint, plain, red, shortPath, spinner, Terminal } from '../lib/tui.js';
 
-const VERSION = '11.1.1';
+const VERSION = '11.1.2';
 // where the sign-in page and the API live (JARVIS_SITE and JARVIS_API point a test copy elsewhere)
 const SITE = (env.JARVIS_SITE || 'https://jarvisai.expo.app').replace(/\/+$/, '');
 const API = (env.JARVIS_API || SITE).replace(/\/+$/, '');
@@ -275,7 +275,9 @@ async function once(question, { workspace, model }) {
     stderr.write('\nStopped.\n');
     exit(130);
   });
-  const answer = await ask(session, chat.turns, { mode: workspace, model, signal: controller.signal, onText: (text) => stdout.write(text) });
+  // on your screen, nothing in the answer can move the cursor or hide text; in a file or a pipe it's kept as it came
+  const onText = (text) => stdout.write(stdout.isTTY ? plain(text.replaceAll('\r', '')) : text);
+  const answer = await ask(session, chat.turns, { mode: workspace, model, signal: controller.signal, onText });
   if (!answer.endsWith('\n')) stdout.write('\n');
   chat.turns.push({ role: 'assistant', content: answer });
   await saveChat(session, chat).catch(() => false);

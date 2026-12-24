@@ -27,11 +27,14 @@ function eyeValue(c: number, r: number, t: number) {
 }
 
 export function ThinkingIndicator({
+  since,
   reduceMotion = false,
   modelLabel,
   thinking = '',
   activity = null,
 }: {
+  /** when you asked, so the seconds go on if you leave the chat and come back; without it, they count from now */
+  since?: number;
   reduceMotion?: boolean;
   /** the model being asked, e.g. "Gemma 4 31B" or "a free model" */
   modelLabel: string;
@@ -70,10 +73,10 @@ export function ThinkingIndicator({
   }, [levels, reduceMotion, tick]);
 
   useEffect(() => {
-    const started = Date.now();
+    const started = since ?? Date.now();
     const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [since]);
 
   // the real stage: waiting for the model to start, looking something up, then thinking (with its reasoning below)
   const caption = activity ?? (thinking ? 'Thinking' : `Asking ${modelLabel}`);
