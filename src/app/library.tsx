@@ -10,9 +10,9 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import Head from 'expo-router/head';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import Head from '@/components/page-head';
 import { DotGrid } from '@/components/dot-grid';
 import { appAlert } from '@/components/app-dialog';
 import { ScreenTopBar } from '@/components/screen-top-bar';

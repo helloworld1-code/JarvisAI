@@ -37,9 +37,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useNetworkState } from 'expo-network';
-import Head from 'expo-router/head';
 import { SymbolView } from 'expo-symbols';
 
+import Head from '@/components/page-head';
 import { DotGrid } from '@/components/dot-grid';
 import { BOX, CARD_EDGE } from '@/components/pip/geometry';
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';

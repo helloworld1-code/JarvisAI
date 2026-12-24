@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
-import Head from 'expo-router/head';
 import { ChevronRight, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import Head from '@/components/page-head';
 import { appAlert, isDialogOpen } from '@/components/app-dialog';
 import { DotGrid } from '@/components/dot-grid';
 import { usePip } from '@/components/pip/use-pip';

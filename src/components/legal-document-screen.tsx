@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import Head from 'expo-router/head';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import Head from '@/components/page-head';
 import { GlassBackdrop, glassPressed, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { DotGrid } from '@/components/dot-grid';
 import { LEGAL_UPDATED, type LegalDocument } from '@/lib/legal';

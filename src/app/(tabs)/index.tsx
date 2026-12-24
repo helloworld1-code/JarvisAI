@@ -26,8 +26,8 @@ import { useNetworkState } from 'expo-network';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import Head from 'expo-router/head';
 
+import Head from '@/components/page-head';
 import { HomeCodeNote } from '@/components/chat/code-folder-note';
 import { ComposerFooterLine } from '@/components/chat/composer-footer-line';
 import { HomeHero } from '@/components/chat/home-hero';
