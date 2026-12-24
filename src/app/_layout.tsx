@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
 import { DefaultTheme, Stack, ThemeProvider, router, useSegments, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -21,14 +21,15 @@ import { clearReturnTo, peekReturnTo } from "@/lib/return-to";
 import { PipLoader } from "@/components/loading/pip-loader";
 import { DataView } from "@/components/loading/data-view";
 import { OVERLAY_TITLE_BAR, dragRegion, followAppTheme, setAppScheme, useAppScheme, useDesktopChrome, useSeeThroughPage } from "@/hooks/use-desktop-chrome";
-
-// screens you can use while signed out
-// (desktop-signin: the Mac and Windows apps waiting while you sign in with Google in your browser)
-const AUTH_ROUTES = ["login", "register", "forgot-password", "reset-password", "desktop-signin"];
+import { useSessionScreens } from "@/hooks/use-session-screens";
 
 // The desktop app with a see-through window (macOS vibrancy, Windows 11 Mica): screens draw their own colour, so only
 // the home screen's sidebar shows the window's material
 const SEE_THROUGH_THEME = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: "transparent" } };
+
+// iPhones: Settings is a screen like the others. Over a see-through window iOS would show every screen opened from it
+// (Profile, the Terms) as a card that starts too low
+const SETTINGS_IS_A_WINDOW = !(Platform.OS === "ios" && !Platform.isPad);
 
 export default function RootLayout() {
   const scheme = useStableColorScheme();
@@ -39,17 +40,15 @@ export default function RootLayout() {
   const readingDocument = currentRoute === "terms" || currentRoute === "privacy";
   // your session on JarvisAI's server (on phones a saved copy opens the app offline too)
   const { data: session, isPending, refetch } = authClient.useSession();
-  const sessionReady = !isPending;
   const signedIn = Boolean(session);
-  // your settings on this device (the side Jarvis opens on, how Enter sends, what Jarvis knows about you)
+  // signed in while a page is waiting for you (the Jarvis CLI's connect page, when you went to sign in with email)
+  const returnTo = signedIn && currentRoute !== "connect-desktop" ? peekReturnTo() : null;
   const sessionUserId = session?.user.id ?? null;
+  const { ready: sessionReady, redirectTo, covered, visit } = useSessionScreens({ isPending, userId: sessionUserId, route: currentRoute, returnTo });
+  // your settings on this device (the side Jarvis opens on, how Enter sends, what Jarvis knows about you)
   useEffect(() => {
     if (sessionReady) setPreferencesUser(sessionUserId);
   }, [sessionReady, sessionUserId]);
-  // Someone else signed in while the app was open, for example in another tab: every screen starts anew, so nothing of
-  // the last person stays on them (the open chat, a half-filled form)
-  const [person, setPerson] = useState({ id: sessionUserId, number: 0 });
-  if (sessionUserId && sessionUserId !== person.id) setPerson({ id: sessionUserId, number: person.id ? person.number + 1 : person.number });
   // the app's type (Inter, and Geist Mono inside code blocks and diffs); if a font fails, the app still opens with the system font
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
@@ -121,26 +120,6 @@ export default function RootLayout() {
     }
   };
 
-  // signed out: only the sign-in screens (and the Terms and Privacy pages); signed in: not the sign-in screens
-  const route = String(segments[0] ?? "");
-  // the Terms of Use and Privacy Policy are open to everyone, signed in or not, and so is the page the email
-  // confirmation link lands on (it decides itself where to go), and the browser page that connects the desktop app
-  const openToAll = route === "terms" || route === "privacy" || route === "verified" || route === "connect-desktop";
-  const inAuthRoute = AUTH_ROUTES.includes(route);
-  // signed in while a page is waiting for you (the Jarvis CLI's connect page, when you went to sign in with email)
-  const returnTo = sessionReady && signedIn && route !== "connect-desktop" ? peekReturnTo() : null;
-  const redirectTo = !sessionReady
-    ? null
-    : returnTo
-      ? returnTo
-      : openToAll
-        ? null
-        : !signedIn && !inAuthRoute
-          ? "/login"
-          : // a password-reset link works even while signed in
-            signedIn && inAuthRoute && route !== "reset-password"
-            ? "/"
-            : null;
   useEffect(() => {
     if (!redirectTo) return;
     if (redirectTo === peekReturnTo()) clearReturnTo();
@@ -151,10 +130,10 @@ export default function RootLayout() {
   // macOS app: the page runs under the window buttons. The wide home screen draws its own title bar there (its sidebar
   // header and title bar leave room for the buttons and move the window); every other screen gets an empty title bar
   // strip to drag the window by. Settings opens over the home screen, so it adds none.
-  const titleStrip = chrome.overlay && !(route === "(tabs)" && width >= 1024) && route !== "settings";
+  const titleStrip = chrome.overlay && !(currentRoute === "(tabs)" && width >= 1024) && currentRoute !== "settings";
 
   // web: when you confirm your email in a new tab, the signed-out tab you left opens Jarvis
-  useTakeOverVerifiedSignIn(sessionReady && !signedIn && route !== "verified", refetch);
+  useTakeOverVerifiedSignIn(sessionReady && !signedIn && currentRoute !== "verified", refetch);
 
   // the plain page with Pip's loading face (a light going round each LED ring eye, as on the sign-in screen), shown
   // while loading and over a screen you're about to be sent away from, such as the sign-in page once you're signed in
@@ -195,7 +174,7 @@ export default function RootLayout() {
                     />
                   ) : null}
                   <Stack
-                    key={person.number}
+                    key={visit}
                     screenOptions={{
                       headerShown: false,
                       contentStyle: {
@@ -215,7 +194,11 @@ export default function RootLayout() {
                         background is see-through, or the page colour would hide the chat; phones draw their own page) */}
                     <Stack.Screen
                       name="settings"
-                      options={{ presentation: "transparentModal", animation: "fade", contentStyle: { backgroundColor: "transparent" } }}
+                      options={
+                        SETTINGS_IS_A_WINDOW
+                          ? { presentation: "transparentModal", animation: "fade", contentStyle: { backgroundColor: "transparent" } }
+                          : undefined
+                      }
                     />
                     <Stack.Screen name="library" />
                     <Stack.Screen name="profile" />
@@ -236,7 +219,7 @@ export default function RootLayout() {
               />
               {/* Jarvis's own alerts and confirmations, above every screen */}
               <AppDialogHost />
-              {redirectTo ? cover : null}
+              {covered ? cover : null}
             </>
           )}
         </SavedRepliesProvider>

@@ -2,6 +2,7 @@ import { Search } from 'lucide-react-native';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
+import { useAfterClose } from '@/hooks/use-after-close';
 import { FONT, usePipColors } from '@/theme/pip';
 
 import { CommandMenu, type CommandItem } from './command-menu';
@@ -32,8 +33,9 @@ export function CommandSheet({
     setQuery('');
     onClose();
   };
+  const { run, onDismissed } = useAfterClose(close);
   return (
-    <ComposerPopover visible={visible} onClose={close} label="Commands" anchorRef={anchorRef} sheet size="large">
+    <ComposerPopover visible={visible} onClose={close} label="Commands" anchorRef={anchorRef} sheet size="large" onDismissed={onDismissed}>
       <View style={[styles.search, { backgroundColor: c.field }]}>
         <Search size={18} color={c.muted} strokeWidth={1.75} />
         <TextInput
@@ -57,8 +59,7 @@ export function CommandSheet({
         onPick={(index) => {
           const item = items[index];
           if (!item || item.disabledReason) return;
-          close();
-          onPick(item);
+          run(() => onPick(item));
         }}
       />
     </ComposerPopover>

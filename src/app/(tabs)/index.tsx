@@ -130,6 +130,7 @@ import { createPendingReplies, TEMPORARY_CHAT, type PendingReply, type ReplyStat
 import { catchUpRun, stopResearchRun } from '@/lib/research-run';
 import { transcribeRecording } from '@/lib/jarvis-voice';
 import { markdownToPlainText } from '@/lib/markdown-text';
+import { whenOnScreen } from '@/lib/on-screen';
 import { readPickedTextFile } from '@/lib/read-picked-text';
 
 /** React Native Web reports hover to Pressable styles; React Native's types leave it out */
@@ -395,8 +396,6 @@ export default function HomeScreen() {
   const [sourcesShown, setSourcesShown] = useState<CitedSource[] | null>(null);
   const replyEndedAt = useRef(0);
   const [expandedThoughts, setExpandedThoughts] = useState<Set<number>>(() => new Set());
-  const voiceInput = useVoiceRecorder();
-  const { stop: stopVoiceInput } = voiceInput;
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -1417,11 +1416,14 @@ export default function HomeScreen() {
     };
   }, [activeConversationId, followedRun, saveConversation]);
 
-  const finishVoiceInput = useCallback(async () => {
+  // Dictation: what was recorded goes into the message box as text. A call or leaving the app ends it early, and
+  // what was said until then is still written down.
+  const writeDown = useCallback(async (recording: Promise<string | null>) => {
     setIsTranscribing(true);
     try {
-      const uri = await stopVoiceInput();
+      const uri = await recording;
       if (!uri) return;
+      await whenOnScreen();
       const text = await transcribeRecording(uri);
       if (!text) {
         setChatError("Jarvis didn't catch any words. Try again.");
@@ -1434,7 +1436,10 @@ export default function HomeScreen() {
     } finally {
       setIsTranscribing(false);
     }
-  }, [stopVoiceInput]);
+  }, []);
+  const voiceInput = useVoiceRecorder(writeDown);
+  const { stop: stopVoiceInput } = voiceInput;
+  const finishVoiceInput = useCallback(() => writeDown(stopVoiceInput()), [writeDown, stopVoiceInput]);
 
   const showMicrophoneSettingsAlert = (error: unknown) => {
     if (error instanceof MicrophonePermissionError) {
@@ -1958,7 +1963,8 @@ export default function HomeScreen() {
         style={[styles.screen, seeThrough && { backgroundColor: colors.background, experimental_backgroundImage: colors.glow }]}
         // "padding" on both platforms: Android apps are edge-to-edge, so only padding lifts the composer
         behavior="padding"
-        keyboardVerticalOffset={0}>
+        // an iPhone's keyboard covers the home bar, so the message box needs no room for that bar while you type
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 - Math.max(insets.bottom, 12) : 0}>
         {seeThrough ? <DotGrid /> : null}
         {floatingBar ? (
           // phones and tablets in portrait: [☰] · the title with the model under it · [⋯] [✎], floating over the thread

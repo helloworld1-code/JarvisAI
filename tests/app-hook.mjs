@@ -6,8 +6,10 @@ globalThis.window ??= { HTMLIFrameElement: class {} }; // React looks for these 
 const nothing = () => {};
 const page = { nodeType: 9, addEventListener: nothing };
 
-/** Long enough for React, and for requests that are answered at once */
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+/** Long enough for React, and for requests that are answered at once: turns of work, so a busy computer gets them all too */
+export async function settle() {
+  for (let turn = 0; turn < 12; turn++) await new Promise((resolve) => setTimeout(resolve, 2));
+}
 
 /** `now()` is what the hook returned last, and `leave()` takes its screen away */
 export async function openScreen(hook) {

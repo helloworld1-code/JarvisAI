@@ -1,9 +1,8 @@
-import { useRef } from 'react';
-import { Platform } from 'react-native';
 import { Bookmark, BookmarkCheck, Copy, GitBranch, Globe, Share } from 'lucide-react-native';
 
 import { MenuActionRow, MenuLayoutProvider } from '@/components/composer/menu-rows';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { useAfterClose } from '@/hooks/use-after-close';
 
 export type MessageSheetActions = {
   onCopy: () => void;
@@ -21,23 +20,7 @@ export type MessageSheetActions = {
  * sheet, then runs.
  */
 export function MessageActionsSheet({ actions, onClose }: { actions: MessageSheetActions | null; onClose: () => void }) {
-  // iOS: Share and Search the web open over the app, so they wait until the sheet has gone (opened while it is still
-  // closing, iOS would close them with it)
-  const pending = useRef<(() => void) | null>(null);
-  const run = (action: () => void) => {
-    if (Platform.OS === 'ios') {
-      pending.current = action;
-      onClose();
-      return;
-    }
-    onClose();
-    action();
-  };
-  const onDismissed = () => {
-    const action = pending.current;
-    pending.current = null;
-    action?.();
-  };
+  const { run, onDismissed } = useAfterClose(onClose);
   return (
     <BottomSheet visible={actions !== null} onClose={onClose} onDismissed={onDismissed} label="Message actions" role="menu" size="small">
       {actions ? (

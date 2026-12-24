@@ -25,6 +25,13 @@ input:focus, input:focus-visible, textarea:focus, textarea:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
+/* iPhone and iPad browsers zoom the page into any text box with letters under 16px, and stay zoomed. Only they know
+   -webkit-touch-callout, so everywhere else the boxes keep their own size */
+@supports (-webkit-touch-callout: none) {
+  input, textarea { font-size: 16px !important; }
+  /* the hint stays as it was, or "How can I help you today?" no longer fits on a phone */
+  textarea::placeholder { font-size: 15px; }
+}
 /* browser autofill paints fields light blue; keep the field's own colours */
 input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
   -webkit-text-fill-color: currentColor;

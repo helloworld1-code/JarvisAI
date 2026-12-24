@@ -1,0 +1,144 @@
+# Builds JarvisAI for iPhone on GitHub's Mac, so nobody needs Xcode at home. Run it from the Actions tab ("Run
+# workflow"). It gives you JarvisAI-unsigned.ipa, which you sign and install on your own phone: docs/ios-install.md.
+# Nothing is published, and no Apple account, password or secret is used here.
+#
+# It needs two repository variables (Settings → Secrets and variables → Actions → Variables). Both are public: they
+# are inside every copy of the app.
+#   EXPO_PUBLIC_API_URL             the address the app reaches the server at: https://jarvisai.expo.app
+#   EXPO_PUBLIC_TURNSTILE_SITE_KEY  the site key (not the secret key) of JarvisAI's Cloudflare Turnstile widget
+#
+# The same app is also started on a simulated iPhone 11 Pro, to see that it opens. Those pictures are only a check.
+name: ios-personal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+  EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+  EXPO_NO_TELEMETRY: 1
+  # Expo can put the website's server part online while it builds an app; never from here
+  EXPO_NO_DEPLOY: 1
+  # CocoaPods stops without it
+  LANG: en_US.UTF-8
+
+# written out, bash also stops when the first of two piped commands fails
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Install file for an iPhone
+            sdk: iphoneos
+            destination: generic/platform=iOS
+            # you sign the app yourself, on your own computer
+            signing: CODE_SIGNING_ALLOWED=NO
+          - name: Start it on a simulated iPhone
+            sdk: iphonesimulator
+            destination: generic/platform=iOS Simulator
+            # "-" is a signature without an account, the usual one for the simulator
+            signing: CODE_SIGN_IDENTITY=-
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the tools (Expo SDK 58 needs Xcode 26.4 and Node 22.13)
+        run: |
+          xcodebuild -version
+          echo "Node $(node --version), CocoaPods $(pod --version)"
+          node -e '
+            const old = (have, need) => have.localeCompare(need, "en", { numeric: true }) < 0;
+            const [xcode, node] = [process.argv[1], process.versions.node];
+            if (old(xcode, "26.4")) throw new Error(`Xcode ${xcode} is too old`);
+            if (old(node, "22.13")) throw new Error(`Node ${node} is too old`);
+          ' "$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+
+      - name: Check the settings the app is built with
+        run: node scripts/check-release-config.mjs
+
+      - name: Install the packages in package-lock.json
+        run: npm ci --no-audit --no-fund
+
+      - name: Make the Xcode project from app.json
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Get the native parts
+        run: pod install --project-directory=ios
+
+      - name: Build (release)
+        env:
+          SDK: ${{ matrix.sdk }}
+          DESTINATION: ${{ matrix.destination }}
+          SIGNING: ${{ matrix.signing }}
+        run: |
+          workspaces=(ios/*.xcworkspace)
+          schemes=(ios/*.xcodeproj/xcshareddata/xcschemes/*.xcscheme)
+          if [ ${#workspaces[@]} != 1 ] || [ ${#schemes[@]} != 1 ]; then
+            echo "::error::Expected one workspace and one scheme, found: ${workspaces[*]} ${schemes[*]}"
+            exit 1
+          fi
+          scheme=$(basename "${schemes[0]}" .xcscheme)
+          echo "Building $scheme from ${workspaces[0]} for $SDK"
+          if ! xcodebuild build -workspace "${workspaces[0]}" -scheme "$scheme" -configuration Release \
+            -sdk "$SDK" -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/build" \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO "$SIGNING" > "$RUNNER_TEMP/xcodebuild.log" 2>&1; then
+            grep -E '(error|fatal error|Error): ' "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -40 || true
+            echo "The last lines of Xcode's log (all of it is in the run's artifacts):"
+            tail -80 "$RUNNER_TEMP/xcodebuild.log"
+            exit 1
+          fi
+          tail -3 "$RUNNER_TEMP/xcodebuild.log"
+          echo "APP=$RUNNER_TEMP/build/Build/Products/Release-$SDK/$scheme.app" >> "$GITHUB_ENV"
+
+      - name: Check the app and pack it
+        if: matrix.sdk == 'iphoneos'
+        run: node scripts/pack-ios-app.mjs "$APP" "$RUNNER_TEMP/ipa" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Start it and take pictures
+        if: matrix.sdk == 'iphonesimulator'
+        run: |
+          # asking the server first wakes it up: it sleeps when nobody uses JarvisAI
+          node scripts/check-release-config.mjs
+          bash scripts/try-ios-app.sh "$APP" "$RUNNER_TEMP/pictures"
+
+      # anyone signed in to GitHub can download these from a public repository
+      - uses: actions/upload-artifact@v7
+        if: matrix.sdk == 'iphoneos'
+        with:
+          name: JarvisAI-iPhone
+          path: ${{ runner.temp }}/ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.sdk == 'iphonesimulator'
+        with:
+          name: JarvisAI-simulator-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: xcode-log-${{ matrix.sdk }}
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7

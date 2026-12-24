@@ -28,6 +28,8 @@ export type ComposerPopoverProps = {
   pageKey?: string;
   /** phones: how tall the sheet may get (the content decides under that) */
   size?: BottomSheetSize;
+  /** iOS: once the menu has fully gone (see hooks/use-after-close) */
+  onDismissed?: () => void;
   children: ReactNode;
 };
 
@@ -51,6 +53,7 @@ export function ComposerPopover({
   width = 300,
   pageKey,
   size = 'medium',
+  onDismissed,
   children,
 }: ComposerPopoverProps) {
   const c = usePipColors();
@@ -140,7 +143,15 @@ export function ComposerPopover({
   if (sheet) {
     // phones: the shared bottom sheet (handle, drag down or tap the scrim to close)
     return (
-      <BottomSheet visible={visible} onClose={close} onBack={onBack} label={label} role="menu" size={size} contentRef={menuRef}>
+      <BottomSheet
+        visible={visible}
+        onClose={close}
+        onBack={onBack}
+        label={label}
+        role="menu"
+        size={size}
+        contentRef={menuRef}
+        onDismissed={onDismissed}>
         <MenuLayoutProvider value="sheet">{children}</MenuLayoutProvider>
       </BottomSheet>
     );
@@ -152,6 +163,7 @@ export function ComposerPopover({
       transparent
       animationType={reduceMotion ? 'none' : 'fade'}
       onRequestClose={onBack ?? close}
+      onDismiss={onDismissed}
       statusBarTranslucent
       navigationBarTranslucent>
       <Pressable accessible={false} focusable={false} aria-hidden onPress={close} style={StyleSheet.absoluteFill} />

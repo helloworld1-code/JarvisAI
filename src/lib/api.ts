@@ -38,6 +38,7 @@ export function errorMessage(body: unknown, status: number) {
   }
   if (typeof error === 'string') return error;
   if (status === 401) return 'Your session has ended. Sign in again to continue.';
+  if (status === 429) return 'Jarvis is getting too many requests right now. Wait a minute, then try again.';
   return `Jarvis’s server returned an error (HTTP ${status}). Please try again.`;
 }
 

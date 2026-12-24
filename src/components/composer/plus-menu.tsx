@@ -3,6 +3,7 @@ import { useState, type ComponentRef, type RefObject } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { focusRingStyle, useFocusRing, useWebTitle } from '@/components/ui/focus-ring';
+import { useAfterClose } from '@/hooks/use-after-close';
 import type { CodeMode } from '@/lib/code/task';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -109,10 +110,8 @@ export function PlusMenu({
     onClose();
   };
   // an action closes the menu first, then runs (a picker opening over an open menu is confusing)
-  const run = (action: () => void) => () => {
-    close();
-    action();
-  };
+  const { run: closeThen, onDismissed } = useAfterClose(close);
+  const run = (action: () => void) => () => closeThen(action);
   const attachReason = actions.attachDisabledReason;
   const imageReason = attachReason ?? actions.imagesDisabledReason;
 
@@ -127,7 +126,8 @@ export function PlusMenu({
       sheet={sheet}
       size="large"
       width={300}
-      pageKey={page}>
+      pageKey={page}
+      onDismissed={onDismissed}>
       {page === 'model' ? (
         <>
           <MenuBackRow title="Model" onBack={() => setPage('root')} />

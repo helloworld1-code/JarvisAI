@@ -12,15 +12,27 @@ const STAND_INS = {
   'react-native': code(`
     const listeners = new Set();
     export const Platform = { OS: 'web' };
-    export const AppState = { addEventListener: (_, listener) => (listeners.add(listener), { remove: () => listeners.delete(listener) }) };
-    export const comeBackToTheApp = () => listeners.forEach((listener) => listener('active'));`),
+    export const AppState = {
+      currentState: 'active',
+      addEventListener: (_, listener) => (listeners.add(listener), { remove: () => listeners.delete(listener) }),
+    };
+    const appIs = (state) => {
+      AppState.currentState = state;
+      listeners.forEach((listener) => listener(state));
+    };
+    export const leaveTheApp = () => appIs('background');
+    export const comeBackToTheApp = () => appIs('active');`),
+  'expo-audio': file('microphone.mjs'),
   'expo-constants': code('export default {};'),
   '@react-native-async-storage/async-storage': file('device-storage.mjs'),
   '@/lib/auth-client': file('signed-in.mjs'),
+  'expo/fetch': code('export const fetch = (...request) => globalThis.streamingFetch(...request);'),
   '@/lib/api': code(`
     export class ApiError extends Error {
       constructor(message, status) { super(message); this.status = status; }
     }
+    export const sessionHeaders = async () => ({});
+    export const errorMessage = (body, status) => body?.error ?? 'HTTP ' + status;
     export const apiFetch = (...request) => globalThis.jarvis(...request);
     export const apiJson = async (...request) => (await apiFetch(...request)).json();`),
 };

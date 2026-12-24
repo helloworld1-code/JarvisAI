@@ -135,9 +135,11 @@ const emptyProgress = (): ReplyProgress => ({ thinking: '', answer: '', activity
 
 /** Thrown when you stop a reply; carries what was thought and written before you stopped it */
 export class ReplyStoppedError extends Error {
-  constructor(readonly partial: ReplyProgress) {
+  readonly partial: ReplyProgress;
+  constructor(partial: ReplyProgress) {
     super('Stopped');
     this.name = 'ReplyStoppedError';
+    this.partial = partial;
   }
 }
 
@@ -146,12 +148,13 @@ export class ReplyStoppedError extends Error {
  * with catchUpRun (see research-run.ts).
  */
 export class RunDetachedError extends Error {
-  constructor(
-    readonly run: ResearchRun,
-    readonly sources: CitedSource[],
-  ) {
+  readonly run: ResearchRun;
+  readonly sources: CitedSource[];
+  constructor(run: ResearchRun, sources: CitedSource[]) {
     super('The connection dropped while Jarvis was researching.');
     this.name = 'RunDetachedError';
+    this.run = run;
+    this.sources = sources;
   }
 }
 
@@ -219,12 +222,13 @@ export async function streamJarvisReply(
       let chunk: ReadableStreamReadResult<string>;
       try {
         chunk = await reader.read();
-      } catch (error) {
+      } catch {
         // stopping cancels the request; hand back what had arrived
         if (options.signal?.aborted) throw new ReplyStoppedError(partial());
         // a research run carries on without the connection
         if (run?.status === 'running') throw new RunDetachedError(run, sources);
-        throw error instanceof Error ? error : new Error('The connection to Jarvis dropped. Please try again.');
+        // not the phone's or browser's own words for it ("The network connection was lost")
+        throw new Error('The connection to Jarvis dropped. Please try again.');
       }
       const { done, value } = chunk;
       if (options.signal?.aborted) throw new ReplyStoppedError(partial());

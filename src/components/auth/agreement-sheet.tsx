@@ -28,6 +28,7 @@ export function AgreementSheet({
   onAgree,
   onDisagree,
   onOpenDocument,
+  onDismissed,
 }: {
   visible: boolean;
   /** the account is being created */
@@ -36,6 +37,8 @@ export function AgreementSheet({
   onDisagree: () => void;
   /** open the full document (the sheet closes; your switches stay as you left them) */
   onOpenDocument: (document: 'terms' | 'privacy') => void;
+  /** iOS: once the sheet has fully gone (see hooks/use-after-close) */
+  onDismissed?: () => void;
 }) {
   const c = usePipColors();
   const glass = useGlassMode();
@@ -72,7 +75,12 @@ export function AgreementSheet({
   );
 
   return (
-    <Modal visible={visible} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={busy ? undefined : onDisagree}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType={wide ? 'fade' : 'slide'}
+      onRequestClose={busy ? undefined : onDisagree}
+      onDismiss={onDismissed}>
       <View style={[styles.backdrop, wide && styles.backdropWide, { backgroundColor: c.scrim }]}>
         <View
           accessibilityViewIsModal

@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
+import { useAfterClose } from '@/hooks/use-after-close';
 import type { OpenFolder } from '@/lib/code/folder';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -98,6 +99,7 @@ export function ComposerOptions({
   );
 
   const close = () => setSheet(null);
+  const { run, onDismissed } = useAfterClose(close);
 
   return (
     <>
@@ -120,7 +122,11 @@ export function ComposerOptions({
         </View>
       ) : null}
 
-      <OptionSheet visible={sheet !== null} title={sheet === 'project' ? 'Project' : 'Project folder'} onClose={close}>
+      <OptionSheet
+        visible={sheet !== null}
+        title={sheet === 'project' ? 'Project' : 'Project folder'}
+        onClose={close}
+        onDismissed={onDismissed}>
         {sheet === 'folder' && code ? (
           <>
             <Text style={[styles.note, { color: c.muted }]}>
@@ -153,10 +159,7 @@ export function ComposerOptions({
             )}
             <Pressable
               accessibilityRole="button"
-              onPress={() => {
-                close();
-                onNewProject();
-              }}
+              onPress={() => run(onNewProject)}
               style={(state) => [styles.option, hovered(state) && { backgroundColor: c.field }, state.pressed && styles.pressed]}>
               <View style={styles.optionTitleRow}>
                 {icon('plus', c.ink, 15)}
@@ -171,7 +174,20 @@ export function ComposerOptions({
 }
 
 /** A list that rises from the bottom on phones and sits as a centred card on wide screens */
-function OptionSheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+function OptionSheet({
+  visible,
+  title,
+  onClose,
+  onDismissed,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  /** iOS: once the list has fully gone (see hooks/use-after-close) */
+  onDismissed: () => void;
+  children: ReactNode;
+}) {
   const c = usePipColors();
   const glass = useGlassMode();
   const dark = useIsDark();
@@ -179,7 +195,7 @@ function OptionSheet({ visible, title, onClose, children }: { visible: boolean; 
   const { width } = useWindowDimensions();
   const wide = width >= 768;
   return (
-    <Modal visible={visible} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={onClose} onDismiss={onDismissed}>
       <View style={[styles.backdrop, wide && styles.backdropWide]}>
         <Pressable
           accessibilityRole="button"

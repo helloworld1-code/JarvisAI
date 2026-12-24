@@ -15,6 +15,7 @@ import { CaptchaCancelled, useCaptcha } from "@/components/auth/captcha";
 import { AGREEMENT_VERSION, AgreementSheet } from "@/components/auth/agreement-sheet";
 import { SocialButtons, type SocialProvider } from "@/components/auth/social-buttons";
 import { usePip } from "@/components/pip/use-pip";
+import { useAfterClose } from "@/hooks/use-after-close";
 import {
   appLink,
   authErrorMessage,
@@ -40,6 +41,9 @@ export default function RegisterScreen() {
   const [mismatch, setMismatch] = useState(false);
   // the agreement opens after the form checks out; nothing is created until you agree
   const [agreementOpen, setAgreementOpen] = useState(false);
+  // it closes before anything else opens: the security check (Cloudflare Turnstile, usually invisible) or the browser
+  // for Google and GitHub
+  const agreement = useAfterClose(() => setAgreementOpen(false));
   const { captcha, getToken } = useCaptcha();
   // Google and GitHub: whether the server offers them, whether it's waiting for your agreement, and whether it's starting
   const [providers, setProviders] = useState<SocialProvider[]>([]);
@@ -88,7 +92,6 @@ export default function RegisterScreen() {
   };
 
   const continueWithSocial = async (provider: SocialProvider) => {
-    setAgreementOpen(false);
     setSocialBusy(provider);
     pip.setStatus("loading");
     // recorded on the new account when you come back, so the agreement isn't asked for twice
@@ -110,8 +113,6 @@ export default function RegisterScreen() {
     setLoading(true);
     pip.setStatus("loading");
     try {
-      // close the agreement first so the security check (Cloudflare Turnstile, usually invisible) can show if it needs to
-      setAgreementOpen(false);
       const captchaToken = await getToken();
       const signUp = {
         email: email.trim(),
@@ -134,7 +135,6 @@ export default function RegisterScreen() {
       const gmail = /@(gmail|googlemail)\.com$/i.test(email.trim());
       setTimeout(() => router.replace({ pathname: "/login", params: { signup: "confirm", ...(gmail ? { mailbox: "gmail" } : {}) } }), 900);
     } catch (e) {
-      setAgreementOpen(false);
       pip.setStatus("idle");
       if (e instanceof CaptchaCancelled) {
         setError(e.message);
@@ -217,7 +217,8 @@ export default function RegisterScreen() {
       <AgreementSheet
         visible={agreementOpen}
         busy={loading}
-        onAgree={() => void (pendingSocial ? continueWithSocial(pendingSocial) : createAccount())}
+        onAgree={() => agreement.run(() => void (pendingSocial ? continueWithSocial(pendingSocial) : createAccount()))}
+        onDismissed={agreement.onDismissed}
         onDisagree={disagree}
         onOpenDocument={(document) => {
           // the sheet closes so the page can show; tap Create account again to come back to it

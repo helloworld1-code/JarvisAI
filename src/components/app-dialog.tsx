@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import { DialogWindow } from '@/components/dialog-window';
 import { GlassBackdrop, glassSurface, useGlassMode, useIsDark } from '@/components/glass';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -68,7 +69,7 @@ export function AppDialogHost() {
   const stacked = ordered.length > 2;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => close(dialog, cancel)}>
+    <DialogWindow onClose={() => close(dialog, cancel)}>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityRole="button"
@@ -107,7 +108,7 @@ export function AppDialogHost() {
           </View>
         </View>
       </View>
-    </Modal>
+    </DialogWindow>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Speech from 'expo-speech';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +14,7 @@ import { VoiceTopBar } from '@/components/voice/voice-top-bar';
 import { VoiceVisual } from '@/components/voice/voice-visual';
 import { MAX_VOICE_RECORDING_MS, MicrophonePermissionError, normalizeMicLevel, useVoiceRecorder } from '@/hooks/use-voice-recorder';
 import { transcribeRecording } from '@/lib/jarvis-voice';
+import { whenOnScreen } from '@/lib/on-screen';
 import { TONES, accentName, speakAsJarvis, useSpeakingVoice } from '@/lib/speaking-voice';
 import { FONT, usePipColors } from '@/theme/pip';
 
@@ -44,8 +45,6 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
   const c = usePipColors();
   const { width, height } = useWindowDimensions();
   const pip = usePip();
-  const voice = useVoiceRecorder();
-  const { start: startRecording, stop: stopRecording } = voice;
   const [phase, setPhase] = useState<VoicePhase>('listening');
   const [muted, setMuted] = useState(false);
   const [heard, setHeard] = useState('');
@@ -58,6 +57,21 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
   const speechDetectedRef = useRef(false);
   const onSubmitRef = useRef(onSubmit);
   const spokenRef = useRef(0);
+
+  // a call, Siri or leaving the app: Jarvis stops listening until you unmute, and half a sentence isn't sent
+  const microphoneOff = useCallback(() => {
+    mutedRef.current = true;
+    setMuted(true);
+  }, []);
+  const onCutShort = useCallback(
+    (recording: Promise<string | null>) => {
+      void recording.catch(() => null);
+      microphoneOff();
+    },
+    [microphoneOff],
+  );
+  const voice = useVoiceRecorder(onCutShort);
+  const { start: startRecording, stop: stopRecording } = voice;
 
   useEffect(() => {
     onSubmitRef.current = onSubmit;
@@ -106,6 +120,8 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
         return;
       }
 
+      await whenOnScreen();
+      if (!mountedRef.current) return;
       const spoken = toSpeech(result.reply).slice(0, Speech.maxSpeechInputLength);
       setReply(spoken);
       setPhase('speaking');
@@ -173,6 +189,20 @@ export function VoiceModeOverlay({ reduceMotion, temporary, onSubmit, toSpeech, 
       void Speech.stop();
     };
   }, [listen]);
+
+  // phones: you left the app while Jarvis was thinking or speaking. He stops talking, and doesn't listen when you
+  // come back until you unmute (while he listens, the recorder notices by itself: onCutShort)
+  useEffect(() => {
+    if (Platform.OS === 'web' || phase === 'listening') return;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'background') return;
+      microphoneOff();
+      if (phase !== 'speaking') return;
+      void Speech.stop();
+      setPhase('listening');
+    });
+    return () => subscription.remove();
+  }, [phase, microphoneOff]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {

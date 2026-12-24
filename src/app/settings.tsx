@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import Head from 'expo-router/head';
 import { ChevronRight, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
@@ -134,6 +134,12 @@ export default function SettingsScreen() {
     });
     return () => subscription.remove();
   }, [wide, section]);
+
+  // iPhone: with a section open, a swipe from the edge would leave Settings altogether; the back button goes to the list
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !section });
+  }, [navigation, section]);
 
   useFocusEffect(
     useCallback(() => {
